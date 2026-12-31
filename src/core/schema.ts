@@ -17,7 +17,7 @@ const hyp = Math.hypot, sgn = Math.sign;
 /** Gares traversées par une ligne, entre ses terminus, à partir de son parcours réel. */
 export function traverse(els: { t: string; key: number }[], end: number): number[] { const o: number[] = []; for (let i = 0; i <= end; i++) if (els[i].t === 'p' && o[o.length - 1] !== els[i].key) o.push(els[i].key); return o; }
 
-export function schema(net: Pick<Network, 'stations' | 'links'>, input: Trace[]): Schema {
+export function schema(net: Pick<Network, 'stations' | 'links'>, input: Trace[], ample = 1): Schema { // ample : départ plus ou moins étalé
   // gares reliées à pied, ou de modes différents et voisines : un seul point sur le plan
   const up = new Map<number, number>(), root = (i: number): number => { let r = i; while (up.has(r)) r = up.get(r)!; return r; }, join = (a: number, b: number) => { const x = root(a), y = root(b); if (x !== y) up.set(net.stations.get(x)!.mode === 'rail' ? y : x, net.stations.get(x)!.mode === 'rail' ? x : y); };
   const used = new Set(input.flatMap((l) => [...l.stops])), US = [...used].map((i) => net.stations.get(i)!).filter(Boolean); for (const l of net.links) if (used.has(l.a) && used.has(l.b)) join(l.a, l.b); for (let i = 0; i < US.length; i++) for (let j = i + 1; j < US.length; j++) if (US[i].mode !== US[j].mode && hyp(US[i].x - US[j].x, US[i].y - US[j].y) < 200) join(US[i].id, US[j].id);
@@ -40,7 +40,7 @@ export function schema(net: Pick<Network, 'stations' | 'links'>, input: Trace[])
   }
 
   // ───────── Départ : positions réelles, centre dilaté ─────────
-  const all = [...N.values()], med = (f: (n: Noeud) => number) => all.map(f).sort((a, b) => a - b)[all.length >> 1], cx = med((n) => n.gx), cy = med((n) => n.gy), R = all.map((n) => ({ n, r: hyp(n.gx - cx, n.gy - cy) })).sort((a, b) => a.r - b.r), top = R[R.length - 1].r || 1, big = Math.sqrt(all.length) * 1.75 + 2, home = new Map<number, Point>(); R.forEach(({ n, r }, i) => { const q = big * (0.72 * Math.sqrt(i / R.length) + 0.28 * (r / top)) * (r ? 1 : 0); home.set(n.id, { x: r ? ((n.gx - cx) / r) * q : 0, y: r ? (-(n.gy - cy) / r) * q : 0 }); });
+  const all = [...N.values()], med = (f: (n: Noeud) => number) => all.map(f).sort((a, b) => a - b)[all.length >> 1], cx = med((n) => n.gx), cy = med((n) => n.gy), R = all.map((n) => ({ n, r: hyp(n.gx - cx, n.gy - cy) })).sort((a, b) => a.r - b.r), top = R[R.length - 1].r || 1, big = (Math.sqrt(all.length) * 1.75 + 2) * ample, home = new Map<number, Point>(); R.forEach(({ n, r }, i) => { const q = big * (0.72 * Math.sqrt(i / R.length) + 0.28 * (r / top)) * (r ? 1 : 0); home.set(n.id, { x: r ? ((n.gx - cx) / r) * q : 0, y: r ? (-(n.gy - cy) / r) * q : 0 }); });
   const K = [...keys], pos = new Map<number, Point>(), taken = new Map<string, number>(), cell = (p: Point) => `${p.x},${p.y}`, inc = new Map<number, Chaine[]>(K.map((k) => [k, C.filter((c) => c.a === k || c.b === k)]));
   for (const k of K.slice().sort((a, b) => adj.get(b)!.size - adj.get(a)!.size)) { const h = home.get(k)!; let best: Point | null = null, bd = Infinity; for (let r = 0; r < 12 && !best; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { const p = { x: Math.round(h.x) + i, y: Math.round(h.y) + j }, d = hyp(p.x - h.x, p.y - h.y); if (!taken.has(cell(p)) && d < bd) { bd = d; best = p; } } pos.set(k, best!); taken.set(cell(best!), k); }
 
