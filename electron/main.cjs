@@ -73,3 +73,10 @@ ipcMain.handle('installUpdate', async () => {
     app.quit(); return null;
   } catch (e) { return `Mise à jour impossible : ${e.message}. La version actuelle reste en place.`; } finally { busy = false; }
 });
+
+if (process.env.JOURNAL) { // diagnostic provisoire de la fermeture
+  const t0 = Date.now(), dit = (t) => console.log(`   ${((Date.now() - t0) / 1000).toFixed(2)} ${t}`);
+  for (const e of ['before-quit', 'will-quit', 'quit', 'window-all-closed', 'child-process-gone', 'render-process-gone']) app.on(e, (_, a, b) => dit(`${e} ${JSON.stringify(e.endsWith('gone') ? b ?? a : '')} en attente ${pending}`));
+  app.on('browser-window-created', (_, w) => { for (const e of ['close', 'closed', 'unresponsive', 'responsive']) w.on(e, () => dit(`fenêtre ${e}`)); });
+  const h = ipcMain._invokeHandlers?.get('write'); if (h) { ipcMain.removeHandler('write'); ipcMain.handle('write', async (...a) => { dit('écriture reçue'); try { return await h(...a); } finally { dit('écriture finie'); } }); }
+}
