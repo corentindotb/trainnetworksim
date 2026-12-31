@@ -191,16 +191,17 @@ function fit(W: number, H: number) { if (cv.width < W || cv.height < H) { cv.wid
 /** x, y : centre au sol en pixels ; a : cap à l'écran (y vers le bas) ; len, w : longueur et largeur en pixels. */
 export interface Car { x: number; y: number; a: number; len: number; w: number; tun: boolean; i: number; T: TrainType; liv: Livery | null; sel: boolean; col?: string }
 const VERT = 0.72; // raccourci vertical de la projection
+let fine = 1, cost = 0; // sans carte graphique, la finesse baisse pour garder une image fluide
 /** Dessine les caisses proches sur le canevas du jeu. Faux si le volume est impossible sur cette machine. */
 export function drawCars(c: CanvasRenderingContext2D, cars: Car[], w: number, h: number, dpr: number, night: number): boolean {
-  if (!cars.length) return true; if (!init()) return false; const W = Math.round(w * dpr), H = Math.round(h * dpr); fit(W, H);
+  if (!cars.length) return true; if (!init()) return false; const t0 = performance.now(), W = Math.round(w * dpr * fine), H = Math.round(h * dpr * fine); fit(W, H);
   const items = cars.map((q): Item => {
     const s = q.T.look.cars[q.i], rev = facing(q.T, q.i).rev, a = q.a + (rev ? Math.PI : 0), ca = Math.cos(a), sa = Math.sin(a), ku = q.len / s.l, kv = q.w / q.T.w, kz = kv * VERT, X = 2 / w, Y = -2 / h; // profondeur : le plus haut est le plus proche
     return { T: q.T, i: q.i, liv: q.liv, sel: q.sel, col: q.col, al: q.tun ? 0.35 : 1, r: [ca, sa], m: [ku * ca * X, ku * sa * Y, 0, 0, -kv * sa * X, kv * ca * Y, 0, 0, 0, -kz * Y, -0.1, 0, q.x * X - 1, q.y * Y + 1, 0.5, 1] };
   });
   // ombre portée
   c.fillStyle = `rgba(20,28,36,${0.26 * (1 - night * 0.6)})`; for (const q of cars) if (!q.tun) { const ca = Math.cos(q.a), sa = Math.sin(q.a), l = q.len / 2, v = q.w / 2, d = (q.w / q.T.w) * q.T.look.h * 0.36; c.beginPath(); for (const [x, y] of [[l, -v * 0.7], [l, v * 0.7], [l - v, v], [-l, v], [-l, -v], [l - v, -v]]) c.lineTo(q.x + x * ca - y * sa + d, q.y + x * sa + y * ca + d * 0.3); c.closePath(); c.fill(); }
-  render(items, W, H, night, [0, VERT, 1], [-0.5, 0.2, 0.85]); c.drawImage(cv, 0, 0, W, H, 0, 0, w, h); return true;
+  render(items, W, H, night, [0, VERT, 1], [-0.5, 0.2, 0.85]); c.drawImage(cv, 0, 0, W, H, 0, 0, w, h); cost += (Math.min(200, performance.now() - t0) - cost) * 0.04; if (cost > 24 && fine > 0.45) { fine *= 0.7; cost = 0; } return true;
 }
 /** Caméra des portraits : azimut et site en radians, visée en mètres, champ. */
 function camera(az: number, el: number, dist: number, aim: V3, fov: number, asp: number, shift: [number, number] = [0, 0]): { m: number[]; v: V3 } {

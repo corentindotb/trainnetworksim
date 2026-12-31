@@ -116,7 +116,7 @@ export const DEPOT: Record<Mode, { base: number; slot: number; bay: number; len:
   tram: { base: 6, slot: 1, bay: 2.5, len: 60, r: 28, v: 15, maint: 22, label: 'Dépôt de tramway' },
 };
 /** Places occupées au dépôt : une rame longue en prend deux. */
-export const slotsOf = (t: TrainType) => (t.len > 130 ? 2 : 1);
+export const slotsOf = (t: TrainType) => (t.len > 270 ? 4 : t.len > 130 ? 2 : 1);
 export const LINE_COLORS = ['#d1382e', '#1c6fb0', '#2a9d6f', '#e08b1a', '#7a4fb0', '#0f8f9c', '#b8336a', '#7d8b1f', '#8a5a34', '#44546a', '#d95f87', '#3f51b5'];
 
 export interface Difficulty { id: string; label: string; desc: string; money: number; grant: number; subsidy: number; loan: number; fail: boolean; infinite: boolean }
