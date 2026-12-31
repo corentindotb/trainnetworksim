@@ -11,10 +11,10 @@ export class Camera {
   pan(dx: number, dy: number) { this.x = this.tx = this.lim(this.x - dx / this.k); this.y = this.ty = this.lim(this.y + dy / this.k); }
   private lim(v: number) { return clamp(v, -this.half, this.half); }
   zoom(f: number, px: number, py: number) {
-    const k = clamp(this.tk * f, this.min(), 7), wx = this.wx(px), wy = this.wy(py);
+    const k = clamp(this.tk * f, this.min(), 16), wx = this.wx(px), wy = this.wy(py);
     this.tk = k; this.tx = this.lim(wx - (px - this.w / 2) / k); this.ty = this.lim(wy - (this.h / 2 - py) / k);
   }
-  goto(x: number, y: number, k?: number) { this.tx = this.lim(x); this.ty = this.lim(y); if (k) this.tk = clamp(k, this.min(), 7); }
+  goto(x: number, y: number, k?: number) { this.tx = this.lim(x); this.ty = this.lim(y); if (k) this.tk = clamp(k, this.min(), 16); }
   fit(x0: number, y0: number, x1: number, y1: number) { this.goto((x0 + x1) / 2, (y0 + y1) / 2, Math.min((this.w * 0.55) / Math.max(200, x1 - x0), (this.h * 0.6) / Math.max(200, y1 - y0))); }
   follow(x: number, y: number) { this.tx = this.x = x; this.ty = this.y = y; }
   /** Amortit vers la cible ; renvoie vrai si la vue a bougé. */

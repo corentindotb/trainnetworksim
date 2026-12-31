@@ -1,9 +1,11 @@
 // Parties et régions : fichiers en application de bureau, IndexedDB dans un simple navigateur.
 import type { Region } from '../core/region';
-export interface SaveMeta { id: string; name: string; region: string; regionName: string; diff: string; day: number; money: number; when: number; km: number; lines: number }
+export interface SaveMeta { id: string; name: string; region: string; regionName: string; diff: string; day: number; money: number; when: number; km: number; lines: number; pax?: number }
 export interface RegionMeta { id: string; name: string; area: string; lon: number; lat: number; pop: number; stations: number; km: number }
 interface Store { list(): Promise<SaveMeta[]>; read(id: string): Promise<string>; write(id: string, meta: string | null, data: string): Promise<void>; remove(id: string): Promise<void>; quit?(): void }
-declare global { interface Window { bureau?: Store } }
+export interface Update { version: string; size: number; portable: boolean; page: string }
+interface Desk extends Store { zoom(f: number): void; fullscreen(on: boolean): Promise<void>; onFullscreen(f: (on: boolean) => void): () => void; version: string; checkUpdate(): Promise<{ update: Update | null; error?: string }>; installUpdate(): Promise<string | null>; onProgress(f: (p: number) => void): () => void }
+declare global { interface Window { bureau?: Desk } const __VERSION__: string }
 
 const idb = (): Promise<IDBDatabase> => new Promise((ok, ko) => { const q = indexedDB.open('grand-reseau', 1); q.onupgradeneeded = () => q.result.createObjectStore('f'); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); });
 const op = async <T,>(m: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) => { const d = await idb(); return new Promise<T>((ok, ko) => { const q = f(d.transaction('f', m).objectStore('f')); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); }); };
