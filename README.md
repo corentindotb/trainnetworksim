@@ -19,15 +19,19 @@ npm start
 
 - **13 régions prêtes, hors ligne** : Strasbourg, Mulhouse, Genève, Lyon, Marseille, Toulouse, Lille, Bordeaux, Nantes, Rennes, Brest, Grenoble, Annecy et Chambéry (100 × 100 km chacune).
 - **N'importe où au monde** : recherche d'un lieu, puis téléchargement depuis OpenStreetMap (70 × 70 km), conservé ensuite hors ligne.
-- **Départ au choix** : carte vierge ou réseau réel importé ; argent illimité, budget confortable ou budget réaliste avec faillite.
+- **Partie libre** : carte vierge ou réseau réel importé ; argent illimité, budget confortable ou budget réaliste avec faillite.
+- **Défis** : au moins un par région prête, avec un budget, une échéance et trois étoiles à gagner. Villes et industriels proposent aussi des contrats, avec prime ou pénalité.
 - **Tracé assisté** : Maj pour poser droit, Ctrl pour suivre la ligne réelle, voies déjà posées modifiables à la poignée, courbes lissées (une courbe serrée ralentit les trains), ponts sur l'eau et sur les voies croisées, viaducs, tunnels, coût du foncier selon la densité.
+- **Sections de 1 à 6 voies**, chantiers qui durent plusieurs jours, passages à pied entre gares voisines.
 - **Signalisation** : cantons, voie unique et croisements, bifurcations, occupation des quais, retards en chaîne.
-- **Voyageurs** : population réelle, domicile-travail, heures de pointe, correspondances, choix entre train et voiture.
-- **17 matériels réels**, du Citadis au TGV M, dessinés en 2,5D d'après leurs vraies caisses. Leurs caractéristiques sont arrondies ; les prix et les coûts sont des valeurs de jeu.
+- **Voyageurs** : population réelle, domicile-travail, heures de pointe, correspondances, choix entre train et voiture ; tarifs au kilomètre, par zones ou au forfait ; quartiers bien desservis qui grandissent.
+- **Fret** : ports, usines et entrepôts réels à relier par des terminaux, avec conteneurs, citernes, vrac, automobiles et acier.
+- **44 matériels**, du Citadis au TGV M, dont 10 pour le fret, dessinés en 2,5D d'après leurs vraies caisses, avec livrées à personnaliser. Leurs caractéristiques sont arrondies ; les prix et les coûts sont des valeurs de jeu.
 - **Conduite réaliste** : accélération et freinage propres à chaque rame, ralentissement en courbe, en ville, aux aiguilles et à l'entrée des terminus.
 - **Dépôts** : obligatoires, reliés à la ligne et limités en places ; les rames en sortent le matin et y rentrent le soir.
-- **Exploitation** : tableau des départs en gare, graphique de circulation par ligne, nuit et météo.
-- **Options de partie**, modifiables à tout moment : horaires à la minute, usure et entretien, événements.
+- **Exploitation** : omnibus et express, rames accouplées, quais attribués par ligne, tableau des départs, graphique de circulation, nuit et météo.
+- **Analyse** : cartes des voyageurs, de la saturation, de la desserte et des trajets en voiture ; plan schématique du réseau, dessiné tout seul et enregistrable en image.
+- **Options de partie**, modifiables à tout moment : horaires à la minute, usure et entretien, événements, chantiers, villes qui évoluent, contrats.
 
 Un jour simulé compte pour un mois dans les comptes.
 
@@ -36,13 +40,14 @@ Un jour simulé compte pour un mois dans les comptes.
 - Le relief n'est pas pris en compte (ni pentes, ni coût associé).
 - Dans les régions préparées, les données ne disent pas si une voie est électrifiée : le réseau importé est considéré comme électrifié.
 - Les emplois sont estimés à partir des commerces, services et zones d'activité.
-- Les voies parallèles réelles sont fusionnées en lignes à une ou deux voies.
+- Les voies parallèles réelles sont fusionnées en lignes à une ou deux voies ; tu peux en ajouter.
+- Les tonnages des sites de fret sont estimés d'après leur activité et leur surface.
 
 ## Organisation du code
 
 | Dossier | Rôle |
 |---|---|
-| `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`) |
+| `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`), marchandises (`fret.ts`), chantiers, tarifs, défis (`defis.ts`), contrats et plan schématique (`schema.ts`) |
 | `src/ui` | Carte, dessin des trains, outils et panneaux |
 | `electron` | Application de bureau, sauvegardes et mise à jour (`maj.cjs`) |
 | `build` | Icône et réglages de l'installateur (`installer.nsh`) |

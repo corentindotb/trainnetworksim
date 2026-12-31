@@ -14,8 +14,8 @@ export function suivi(s: Sim, c: Contrat): number | null {
 }
 export const rempli = (s: Sim, c: Contrat) => { const v = suivi(s, c); return v !== null && (c.k === 'liaison' ? v <= c.n + 0.5 : v >= c.n); };
 const nf = (n: number) => Math.round(n).toLocaleString('fr-FR');
-export const demande = (c: Contrat) => c.k === 'desserte' ? `Au moins ${nf(c.n)} trains par jour` : c.k === 'liaison' ? `${c.hub} en ${c.n} min, attente comprise` : c.k === 'affluence' ? `${nf(c.n)} voyageurs par jour au départ` : `${nf(c.n)} tonnes par jour sur le rail`;
-export const etat = (c: Contrat, v: number | null) => v === null ? 'pas encore relié' : c.k === 'desserte' ? `${nf(v)} trains hier` : c.k === 'liaison' ? `${nf(v)} min aujourd’hui` : c.k === 'affluence' ? `${nf(v)} voyageurs hier` : `${nf(v)} tonnes hier`;
+export const demande = (c: Contrat) => c.k === 'desserte' ? `Une gare desservie par ${nf(c.n)} trains par jour` : c.k === 'liaison' ? `${c.hub} en ${c.n} min, attente comprise` : c.k === 'affluence' ? `${nf(c.n)} voyageurs par jour au départ` : `${nf(c.n)} tonnes par jour sur le rail`;
+export const etat = (c: Contrat, v: number | null) => v === null ? 'pas encore relié' : !v ? (c.k === 'desserte' ? 'aucun train hier' : c.k === 'fret' ? 'rien de livré hier' : 'aucun voyageur hier') : c.k === 'desserte' ? `${nf(v)} trains hier` : c.k === 'liaison' ? `${nf(v)} min aujourd’hui` : c.k === 'affluence' ? `${nf(v)} voyageurs hier` : `${nf(v)} tonnes hier`;
 
 /** Une nouvelle demande, adaptée au réseau existant : villes oubliées à desservir, villes desservies à servir mieux. */
 export function proposer(s: Sim, id: number, rnd = Math.random): Contrat | null {

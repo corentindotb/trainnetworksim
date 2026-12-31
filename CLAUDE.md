@@ -10,5 +10,7 @@ Jeu en français (interface, commentaires et messages de commit). Voir `README.m
 - Un jour simulé vaut un mois dans les comptes (`MONTH`).
 - L'interface se rafraîchit plusieurs fois par seconde : déclarer les composants hors des panneaux (`parts.tsx`) et garder une saisie en cours dans un état local, sinon champs et curseurs se réinitialisent.
 - Une ligne ne roule qu'avec un dépôt relié (`Line.dep`) ayant assez de places ; `dir` vaut 0 ou 1 en ligne, 2 à 5 pour les trajets de dépôt.
+- Fret (`fret.ts`) : un terminal est une gare avec `Station.site`, et `cap` compte des tonnes si `TrainType.fret` est défini ; voyageurs et marchandises ne partagent ni lignes ni arrêts, sauf garage.
+- Défis (`defis.ts`) : vérifier qu'un nouvel objectif est atteignable en simulant une partie avant de le publier ; un lieu cité doit exister dans la région (testé).
 - Une sauvegarde d'une version précédente doit toujours se rouvrir (`Sim.load`, `tests/donnees`).
 - Publier : monter la version dans `package.json`, puis créer la version `vX.Y.Z` sur GitHub ; le workflow y joint les fichiers.
