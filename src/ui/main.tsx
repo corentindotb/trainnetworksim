@@ -41,7 +41,7 @@ function Menu({ open }: { open: Open }) {
   }, 'Téléchargement impossible'); };
   const reopen = (k: Known) => { setR(null); void task(`Ouverture de ${k.name}`, async (sig) => { const x = await loadRegion(k.id); if (!sig.aborted) setR(x); }, 'Lieu illisible'); };
   const km = r && Math.round(r.real.edges.reduce((s, e) => { let l = 0; for (let i = 2; i < e.pts.length; i += 2) l += Math.hypot(e.pts[i] - e.pts[i - 2], e.pts[i + 1] - e.pts[i - 1]); return s + l; }, 0) / 1000), mine = tab === 'world' ? known() : [], tabs = ([['load', 'Mes parties'], ['new', 'Régions prêtes'], ['world', 'Ailleurs']] as [Tab, string][]).filter((t) => t[0] !== 'load' || saves.length);
-  return <main class="accueil"><div class="quai"><h1>Grand Réseau</h1><p>Choisis un lieu réel, trace tes lignes, fais rouler tes trains.</p>
+  return <main class="accueil"><div class="colonne"><h1>Grand Réseau</h1><p>Choisis un lieu réel, trace tes lignes, fais rouler tes trains.</p>
     <div class="onglets" role="tablist">{tabs.map(([k, t]) => <button key={k} role="tab" aria-selected={tab === k} class={tab === k ? 'on' : ''} onClick={() => { if (k === tab) return; setTab(k); setErr(''); if (k === 'world') setR(null); }}>{t}</button>)}</div>
     <div class="page" key={tab}>
       {tab === 'new' && <ol class="plan-ligne">{regs.map((m, i) => <li key={m.id} class={m.id === id ? 'on' : ''} style={{ '--i': i }}><button aria-pressed={m.id === id} onClick={() => setId(m.id)}><b>{m.name}</b><span>{m.area}</span></button></li>)}</ol>}
