@@ -4,7 +4,7 @@ import { angDiff, at, Projection } from '../core/geo';
 import type { Anchor, DepotPlan, Level, Plan, Reshape } from '../core/network';
 import type { Mode, Region } from '../core/region';
 import { buildPath } from '../core/routing';
-import { Sim } from '../core/sim';
+import { GANTRY, Sim } from '../core/sim';
 import type { Tarif } from '../core/tarif';
 import { Basemap } from './basemap';
 import { Camera } from './camera';
@@ -20,10 +20,11 @@ export const SPEEDS = [0, 1, 10, 60, 400, 2000];
 export class Game {
   cam = new Camera(); speed = 0; lastSpeed = 2; tool: Tool = 'select'; sel: Sel = null; hover: Sel = null; follow = false;
   track: { kind: TrackKind; tracks: number; elec: boolean; level: Level } = { kind: 'rail', tracks: 2, elec: true, level: 'auto' };
-  station = { platforms: 2, len: 220, mode: 'rail' as Mode }; stationInfo: { cost: number; name: string } | null = null;
+  station: { platforms: number; len: number; mode: Mode; fret?: boolean } = { platforms: 2, len: 220, mode: 'rail' }; stationInfo: { cost: number; name: string; site?: number } | null = null; stationWhy = '';
   anchors: Anchor[] = []; cursor: Anchor | null = null; plan: Plan | null = null;
-  line = { picks: [] as number[], omni: true, type: 'regio', edit: 0 }; lineErr = ''; lineStops: number[] = []; linePath: { e: number }[] | null = null;
-  layers = { ghost: true, density: false, lines: true, labels: true }; panel: Panel = 'help'; menu: 'pause' | 'reglages' | 'partie' | null = null; graph = 0; gare = 0; carte: Carte | null = null; zones: Tarif | null = null; tip: { x: number; y: number; l: string[] } | null = null; tab: 'service' | 'arrets' | 'voies' | 'comptes' = 'service'; under = false; deep: boolean | null = null; liv: number | null = null; dock = true; pickFor = 0; // catalogue : 0 pour consulter, -1 pour l'outil Ligne, sinon la ligne à équiper
+  line = { picks: [] as number[], omni: true, type: 'regio', edit: 0, own: false }; // own : modèle choisi à la main
+  lineErr = ''; lineStops: number[] = []; linePath: { e: number }[] | null = null;
+  layers = { ghost: true, density: false, lines: true, labels: true, fret: false }; panel: Panel = 'help'; menu: 'pause' | 'reglages' | 'partie' | null = null; graph = 0; gare = 0; carte: Carte | null = null; zones: Tarif | null = null; tip: { x: number; y: number; l: string[] } | null = null; tab: 'service' | 'arrets' | 'voies' | 'comptes' = 'service'; under = false; deep: boolean | null = null; liv: number | null = null; dock = true; pickFor = 0; // catalogue : 0 pour consulter, -1 pour l'outil Ligne, sinon la ligne à équiper
   depot = { mode: 'rail' as Mode, slots: 6, bays: 1 }; depotPlan: DepotPlan | null = null; shift = false; ctrl = false; private turn = 0;
   edit: { id: number; own: Map<number, [number, number]>; moves: Map<number, [number, number]>; r: Reshape | null; on: number } | null = null; private played = 0; private clock = 0;
   toasts: { id: number; text: string; bad: boolean }[] = []; saveId: string; saveName: string; savedAt = 0; unsaved = false; fps = 0;
@@ -70,7 +71,8 @@ export class Game {
   private view(): View {
     const T = this.tool, l = this.sel?.t === 'line' ? this.sim.paths.get(this.sel.id)?.[0].legs : null;
     const c = this.cursor, seen = this.mouse.in, l0 = this.anchors[this.anchors.length - 1], E = this.edit && this.sim.net.edges.get(this.edit.id);
-    return { layers: this.layers, sel: this.sel, hover: this.hover, plan: T === 'track' ? this.plan : null, pts: T === 'track' ? this.anchors : [], cursor: T === 'track' && c && seen ? { x: c.x, y: c.y, on: !!c.snap, real: !!c.real } : null, stationGhost: T === 'station' && c && seen ? { x: c.x, y: c.y, ok: !!this.stationInfo } : null, linePick: T === 'line' ? this.lineStops : [], linePath: T === 'line' ? this.linePath : l ?? null, tool: T,
+    const ring = T === 'station' && !!this.station.fret, freight = ring || (T === 'line' && !!TRAIN[this.line.type].fret && this.line.picks.length > 0);
+    return { ring, layers: freight ? { ...this.layers, fret: true } : this.layers, sel: this.sel, hover: this.hover, plan: T === 'track' ? this.plan : null, pts: T === 'track' ? this.anchors : [], cursor: T === 'track' && c && seen ? { x: c.x, y: c.y, on: !!c.snap, real: !!c.real } : null, stationGhost: T === 'station' && c && seen ? { x: c.x, y: c.y, ok: !!this.stationInfo } : null, linePick: T === 'line' ? this.lineStops : [], linePath: T === 'line' ? this.linePath : l ?? null, tool: T,
       magnet: T === 'track' && this.ctrl, ray: T === 'track' && this.shift && !this.ctrl && l0 && c && seen ? { x0: l0.x, y0: l0.y, x1: c.x, y1: c.y, turn: this.turn } : null, depot: T === 'depot' && seen ? this.depotPlan : null, night: settings.night, anim: settings.anim, filet: settings.filet, t: this.clock, carte: this.carte, zones: this.zones,
       reshape: T === 'reshape' && this.edit && E ? { r: this.edit.r, id: E.id, pts: this.grips(), on: this.edit.on } : null };
   }
@@ -84,7 +86,7 @@ export class Game {
   setSpeed(i: number) { if (i) this.lastSpeed = i; this.speed = i; this.emit(); }
   select(s: Sel, center = false) {
     this.sel = s; this.follow = false; if (s && this.panel) this.panel = null;
-    if (center && s) { if (s.t === 'station') { const q = this.sim.net.stations.get(s.id)!; this.cam.goto(q.x, q.y, Math.max(this.cam.k, 0.12)); } if (s.t === 'line') { const l = this.sim.lines.get(s.id)!, S = l.stops.map((i) => this.sim.net.stations.get(i)!).filter(Boolean); if (S.length) this.cam.fit(Math.min(...S.map((q) => q.x)), Math.min(...S.map((q) => q.y)), Math.max(...S.map((q) => q.x)), Math.max(...S.map((q) => q.y))); } }
+    if (center && s) { if (s.t === 'station') { const q = this.sim.net.stations.get(s.id)!; this.cam.goto(q.x, q.y, Math.max(this.cam.k, 0.12)); } if (s.t === 'site') { const q = this.sim.sites[s.id]; this.cam.goto(q.x, q.y, this.cam.k); } if (s.t === 'line') { const l = this.sim.lines.get(s.id)!, S = l.stops.map((i) => this.sim.net.stations.get(i)!).filter(Boolean); if (S.length) this.cam.fit(Math.min(...S.map((q) => q.x)), Math.min(...S.map((q) => q.y)), Math.max(...S.map((q) => q.x)), Math.max(...S.map((q) => q.y))); } }
     this.emit();
   }
   setKind(k: TrackKind) { this.track.kind = k; const m = KINDS[k].mode; this.station = { mode: m, platforms: 2, len: STATION[m].len }; this.depot.mode = m; if (this.anchors.length) this.replan(); this.emit(); }
@@ -101,16 +103,16 @@ export class Game {
     const { picks, omni, type } = this.line, T = TRAIN[type]; this.lineErr = ''; this.lineStops = picks.slice(); this.linePath = null; if (picks.length < 2) return;
     const p = buildPath(this.sim.net, picks, T); if ('why' in p) { this.lineErr = p.why; return; } this.linePath = p.legs; if (!omni) return;
     const out: number[] = []; const last = p.stopEl[p.stopEl.length - 1];
-    p.els.forEach((e, i) => { if (e.t !== 'p' || i > last) return; const s = this.sim.net.stations.get(e.key)!; if (p.stopEl.includes(i) || (T.modes.includes(s.mode) && s.len >= T.len - 5)) if (out[out.length - 1] !== s.id) out.push(s.id); }); this.lineStops = out;
+    p.els.forEach((e, i) => { if (e.t !== 'p' || i > last) return; const s = this.sim.net.stations.get(e.key)!; if (p.stopEl.includes(i) || (T.modes.includes(s.mode) && s.len >= T.len - 5 && !!T.fret === (s.site !== undefined))) if (out[out.length - 1] !== s.id) out.push(s.id); }); this.lineStops = out;
   }
   finishLine() {
     if (this.lineStops.length < 2 || this.lineErr) return this.toast(this.lineErr || 'Choisis au moins deux gares', true);
     const ed = this.line.edit && this.sim.lines.get(this.line.edit), stops = this.lineStops.slice(); let id: number;
     if (ed) { this.sim.updateLine(ed, { stops }); id = ed.id; }
     else { const used = [...this.sim.lines.values()].map((l) => l.color), l = this.sim.addLine(stops, this.line.type, LINE_COLORS.find((c) => !used.includes(c)) ?? LINE_COLORS[this.sim.lines.size % LINE_COLORS.length]); id = l.id; }
-    this.setTool('select'); this.select({ t: 'line', id }); this.dock = true; const l = this.sim.lines.get(id)!; if (l.error) this.toast(l.error, true);
+    this.line.own = false; this.setTool('select'); this.select({ t: 'line', id }); this.dock = true; const l = this.sim.lines.get(id)!; if (l.error) this.toast(l.error, true);
   }
-  editLine(id: number) { const l = this.sim.lines.get(id)!; this.setTool('line'); this.line = { picks: l.stops.slice(), omni: false, type: l.type, edit: id }; this.refreshLine(); this.emit(); }
+  editLine(id: number) { const l = this.sim.lines.get(id)!; this.setTool('line'); this.line = { picks: l.stops.slice(), omni: false, type: l.type, edit: id, own: true }; this.refreshLine(); this.emit(); }
 
   /** Dépôt placé tout seul près d'un terminus de la ligne, si l'endroit s'y prête. */
   autoDepot(id: number) {
@@ -121,7 +123,7 @@ export class Game {
   // ───────── Souris et clavier ─────────
   private hit(px: number, py: number): Sel {
     const c = this.cam; if (this.tool === 'select') for (const t of this.sim.trains) { if (t.st === 'depot' || t.st === 'um') continue; const q = this.paint.target(this.sim, t, c); if (q && Math.hypot(q.x - px, q.y - py) < q.r) return { t: 'train', id: t.id }; }
-    let b: Sel = null, d = 1e9; for (const h of this.paint.hits) { const q = Math.hypot(h.x - px, h.y - py); if (q < h.r + 3 && q < d && !(this.tool === 'line' && this.sim.net.stations.get(h.id)?.depot)) { d = q; b = { t: 'station', id: h.id }; } } if (b) return b;
+    let b: Sel = null, d = 1e9; for (const h of this.paint.hits) { const q = Math.hypot(h.x - px, h.y - py); if (q < h.r + 3 && q < d && !(h.site ? this.tool !== 'select' : this.tool === 'line' && this.sim.net.stations.get(h.id)?.depot)) { d = q; b = { t: h.site ? 'site' : 'station', id: h.id }; } } if (b) return b;
     const a = this.sim.net.snap(c.wx(px), c.wy(py), 9 / c.k); return a.snap?.t === 'edge' ? { t: 'edge', id: a.snap.id } : null;
   }
   point() {
@@ -129,7 +131,7 @@ export class Game {
     if (this.tool === 'track') { this.cursor = this.aim(wx, wy); this.replan(); }
     else if (this.tool === 'depot') { const D = this.depot; this.cursor = { x: wx, y: wy, snap: null }; this.depotPlan = net.planDepot(wx, wy, D.mode, D.slots, D.bays); if (this.depotPlan.cost) this.depotPlan.cost = this.sim.net_(this.depotPlan.cost); }
     else if (this.tool === 'reshape') { this.cursor = null; const G = this.grips(), i = G.findIndex(([gx, gy]) => Math.hypot(c.sx(gx) - x, c.sy(gy) - y) < 15); if (this.edit) this.edit.on = i; this.cv.style.cursor = i >= 0 ? 'grab' : 'default'; return; }
-    else if (this.tool === 'station') { const S = this.station; this.cursor = net.snap(wx, wy, 18 / c.k, S.mode); const a = this.cursor; this.deep = net.deepAt(a); const busy = a.snap?.t === 'node' && net.nodes.get(a.snap.id)!.st; this.stationInfo = busy || Math.max(Math.abs(wx), Math.abs(wy)) > this.region.half ? null : { cost: this.sim.net_(net.stationCost(S.mode, S.platforms, S.len, a.x, a.y, this.deep ?? this.under)), name: net.stationName(a.x, a.y) }; }
+    else if (this.tool === 'station') { const S = this.station; this.cursor = net.snap(wx, wy, 18 / c.k, S.mode); const a = this.cursor; this.deep = net.deepAt(a); const busy = a.snap?.t === 'node' && net.nodes.get(a.snap.id)!.st; const site = S.fret ? this.sim.siteAt(a.x, a.y) : null; this.stationWhy = busy ? 'Emplacement déjà occupé.' : S.fret && !site ? 'Vise dans l’un des cercles : le terminal doit être proche du site qu’il dessert.' : ''; this.stationInfo = this.stationWhy || Math.max(Math.abs(wx), Math.abs(wy)) > this.region.half ? null : { cost: this.sim.net_(net.stationCost(S.mode, S.platforms, S.len, a.x, a.y, !site && (this.deep ?? this.under)) + (site ? GANTRY : 0)), name: site ? site.name : net.stationName(a.x, a.y), site: site?.id }; }
     else { this.cursor = null; const h = this.hit(x, y); this.hover = this.tool === 'line' && h?.t !== 'station' ? null : h; this.cv.style.cursor = this.hover ? 'pointer' : this.tool === 'select' ? 'grab' : 'crosshair'; return; }
     this.cv.style.cursor = 'crosshair';
   }
@@ -148,10 +150,15 @@ export class Game {
     if (T === 'depot') { const p = this.depotPlan, D = this.depot; if (!p) return; if (p.error) return this.toast(p.error, true); const r = this.sim.buildDepot(this.sim.net.planDepot(this.cursor!.x, this.cursor!.y, D.mode, D.slots, D.bays), D.slots, D.bays); if (typeof r === 'string') return this.toast(r, true); this.toast(`${r.name} construit : ${D.slots} places`); this.setTool('select'); this.select({ t: 'station', id: r.id }); return; }
     if (T === 'select') { this.select(this.hover); return; }
     if (T === 'track') { const a = this.cursor!, l = this.anchors[this.anchors.length - 1]; if (l && Math.hypot(l.x - a.x, l.y - a.y) * this.cam.k < 6) { this.build(); return; } this.anchors.push(a); this.replan(); this.emit(); return; }
-    if (T === 'station') { if (!this.stationInfo) return this.toast('Il y a déjà une gare ici', true); const r = this.sim.buildStation(this.cursor!, this.station.mode, this.station.platforms, this.station.len, this.under); typeof r === 'string' ? this.toast(r, true) : this.toast(`${STATION[r.mode].label} créé${r.mode === 'tram' ? '' : 'e'} : ${r.name}`); this.moveDirty = true; return; }
+    if (T === 'station') { if (!this.stationInfo) return this.toast(this.stationWhy || 'Hors de la région', true); const r = this.sim.buildStation(this.cursor!, this.station.mode, this.station.platforms, this.station.len, this.under, this.stationInfo.site); typeof r === 'string' ? this.toast(r, true) : r.site !== undefined ? this.toast(`${r.name} construit`) : this.toast(`${STATION[r.mode].label} créé${r.mode === 'tram' ? '' : 'e'} : ${r.name}`); this.moveDirty = true; return; }
     if (!this.hover) return;
-    if (T === 'line') { const p = this.line.picks, id = this.hover.id; if (p[p.length - 1] === id) p.pop(); else { if (!p.length && !this.line.edit) { const m = this.sim.net.stations.get(id)!.mode; if (!TRAIN[this.line.type].modes.includes(m)) this.line.type = m === 'rail' ? 'regio' : m === 'metro' ? 'metro52' : 'tram32'; } p.push(id); } this.refreshLine(); this.emit(); return; }
-    if (T === 'demolish' && this.hover.t !== 'train') { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast('Démoli. Ctrl+Z pour annuler'); this.hover = null; }
+    if (T === 'line') return this.pickLine(this.hover.id);
+    if (T === 'demolish' && (this.hover.t === 'edge' || this.hover.t === 'station')) { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast('Démoli. Ctrl+Z pour annuler'); this.hover = null; }
+  }
+  /** Ajoute une gare à la ligne en cours, ou retire la dernière ; le modèle suit : tramway, métro, train ou fret. */
+  pickLine(id: number) {
+    const L = this.line, p = L.picks, S = this.sim.net.stations.get(id)!; if (p[p.length - 1] === id) p.pop(); else { const T = TRAIN[L.type]; if (!p.length && !L.edit && (!T.modes.includes(S.mode) || !!T.fret !== (S.site !== undefined))) { L.own = false; L.type = S.site !== undefined ? 'fcont' : S.mode === 'rail' ? 'regio' : S.mode === 'metro' ? 'metro52' : 'tram32'; } p.push(id); }
+    if (TRAIN[L.type].fret && !L.own && !L.edit && p.length > 1) L.type = this.sim.bestFret(p); this.refreshLine(); this.emit();
   }
   private input() {
     const cv = this.cv, on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Window, k: K | string, f: (e: any) => void, o?: any) => { el.addEventListener(k, f, o); this.off.push(() => el.removeEventListener(k, f, o)); };

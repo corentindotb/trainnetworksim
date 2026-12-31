@@ -15,7 +15,7 @@ export interface TEdge {
   speeds: Seg<number>[]; struct: Seg<Struct>[]; imported: boolean;
   wip?: Work; spur?: boolean; slow?: number; fault?: boolean; // raccordement de dépôt ; limitation temporaire (km/h), imprévue ou non
 }
-export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number; under?: boolean; wip?: Work } // under : gare souterraine ; depot : places de garage, bays : postes d'entretien
+export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number; under?: boolean; wip?: Work; site?: number } // site : terminal de fret, rang du site desservi ; under : gare souterraine ; depot : places de garage, bays : postes d'entretien
 /** Plan des voies d'une gare, dans le repère de son axe (u le long de l'axe, y à droite). `ends` : position de chaque voie au bout de l'aiguillage, côté ids[0] puis ids[1]. Les voies de rang ≥ platforms n'ont pas de quai. */
 export interface Layout { a: number; dead: boolean; main: number; tracks: number[]; ends: [number[], number[]]; plats: [number, number][]; u0: number; u1: number; throat: number; ids: number[]; under: boolean; nom: string[] } // nom : numéro affiché de chaque voie, dans l'ordre du plan
 /** Entraxe entre deux voies, et nombre maximal de voies d'une section. */

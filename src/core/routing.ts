@@ -119,7 +119,7 @@ function shape(net: Network, legs: Leg[], stops: Stop[], t: TrainType, faults: b
     }
   }
   // Sections de voie unique
-  const isPass = (x: El) => x.t === 'p' && net.stations.get(x.key)!.platforms >= 2;
+  const isPass = (x: El) => { const S = x.t === 'p' && net.stations.get(x.key)!; return !!S && S.platforms >= 2 && (!!S.depot || S.len + 40 >= t.len); }; // un train plus long que l'évitement ne peut pas s'y croiser
   let open = false;
   for (let i = 0; i < els.length; i++) {
     const x = els[i];
@@ -133,7 +133,7 @@ function shape(net: Network, legs: Leg[], stops: Stop[], t: TrainType, faults: b
     x.chain = ch;
   }
   const p: Path = { legs, stops, L, v, els, stopEl, arr: [], dep: [] };
-  timetable(p, t); return p;
+  timetable(net, p, t); return p;
 }
 
 /** Vitesse autorisée à l'abscisse s, courbes de freinage comprises. */
@@ -158,11 +158,12 @@ export function drive(t: TrainType, p: Path, m: Body, end: number, dt: number, e
 }
 
 /** Marche-type sans gêne, avec une marge de régularité : sert de grille horaire. */
-function timetable(p: Path, t: TrainType) {
+function timetable(net: Network, p: Path, t: TrainType) {
   let time = 0; const m: Body = { s: t.len, v: 0, a: 0 }, k0 = t.modes[0] === 'rail' ? 1.07 : 1.09; p.arr[0] = 0; p.dep[0] = 0;
   for (let i = 1; i < p.stops.length; i++) {
     const end = stopFront(p, i, t.len); let k = 0, run = 0; m.v = m.a = 0;
     while (end - m.s > 0.15 && k++ < 60000) { drive(t, p, m, end, 1); run++; }
-    m.s = end; time += run * k0; p.arr[i] = Math.round(time); time += t.dwell + (p.stops[i].rev ? 240 : 0); p.dep[i] = Math.round(time);
+    m.s = end; time += run * k0; p.arr[i] = Math.round(time); time += (t.fret && net.stations.get(p.stops[i].st)?.site === undefined ? 60 : t.dwell) + (p.stops[i].rev ? 240 : 0); // un train de fret ne charge que dans un terminal
+    p.dep[i] = Math.round(time);
   }
 }

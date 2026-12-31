@@ -15,7 +15,7 @@ export const KINDS: Record<TrackKind, KindSpec> = {
 };
 
 /** Une caisse du modèle : l longueur (m), k forme, d portes (position 0 à 1), lv niveaux, r équipements de toit. */
-export interface CarSpec { l: number; k: 'cab' | 'mid' | 'nac' | 'loco' | 'pow' | 'car'; d: number[]; lv?: 2; r?: ('clim' | 'pan' | 'box' | 'long')[] }
+export interface CarSpec { l: number; k: 'cab' | 'mid' | 'nac' | 'loco' | 'pow' | 'car' | 'wag'; n?: number; d: number[]; lv?: 2; r?: ('clim' | 'pan' | 'box' | 'long')[] }
 /** Livrée choisie par le joueur : caisse, portes, bandeau et toit. */
 export interface Livery { body: string; door: string; band: string; roof: string }
 /** Gabarit : caisses de l'avant vers l'arrière, intervalle et hauteur. Formes et couleurs sont dans l'interface (`modeles.ts`). */
@@ -26,8 +26,13 @@ export interface TrainType {
   len: number; cars: number; w: number; seats: number; cap: number; doors: number; // doors : voyageurs/s
   price: number; km: number; fixed: number;    // M€, €/km, k€/mois
   dwell: number; turn: number; rev: number;    // s, s, km entre deux révisions
-  look: Look;
+  look: Look; fret?: Good; // marchandise transportée ; cap et doors sont alors en tonnes et tonnes/s
 }
+export type Good = 'cont' | 'citerne' | 'vrac' | 'auto' | 'acier';
+/** px : valeur d'une tonne par rapport aux conteneurs ; mass : poids expédié à surface égale. */
+export const GOODS: Record<Good, { label: string; px: number; mass: number; col: string }> = {
+  cont: { label: 'Conteneurs', px: 1.1, mass: 1, col: '#c9562b' }, citerne: { label: 'Hydrocarbures et chimie', px: 1, mass: 1.1, col: '#4b5563' }, vrac: { label: 'Céréales et granulats', px: 0.75, mass: 1.3, col: '#a8843a' }, auto: { label: 'Voitures neuves', px: 6, mass: 0.17, col: '#2f6fb0' }, acier: { label: 'Acier', px: 0.95, mass: 1, col: '#7c5a8a' },
+};
 const R = (n: number, f: (i: number) => CarSpec): CarSpec[] => Array.from({ length: n }, (_, i) => f(i));
 // Rames articulées de tramway : caisses suspendues et petits modules porteurs en alternance.
 const tram = (cab: number, nac: number, mid: number, n: number): CarSpec[] => R(n, (i) => (i === 0 || i === n - 1 ? { l: cab, k: 'cab', d: [0.4, 0.78], r: ['clim'] } : i % 2 ? { l: nac, k: 'nac', d: [], r: i === (n >> 1 | 1) ? ['pan'] : ['box'] } : { l: mid, k: 'mid', d: [0.27, 0.73], r: ['clim'] }));
@@ -101,6 +106,15 @@ export const TRAINS: TrainType[] = [
   { id: 'eurostar', name: 'Eurostar e320', maker: 'Siemens, 2015, Paris, Londres, Bruxelles', desc: '400 m et 16 voitures : il faut des quais très longs', modes: ['rail'], elec: true, v: 320, a: 0.55, b: 0.66, p: 18, len: 400, cars: 16, w: 2.95, seats: 894, cap: 894, doors: 30, price: 58, km: 36, fixed: 120, dwell: 240, turn: 1800, rev: 6500,
     look: { cars: R(16, (i): CarSpec => (i % 15 ? { l: 24.6, k: 'mid', d: [0.08, 0.92], r: i === 1 || i === 14 ? ['pan', 'clim'] : ['clim'] } : { l: 25.4, k: 'cab', d: [0.38], r: ['clim'] })), gap: 0.35, h: 3.9 } },
 ];
+/** Trains de fret : longs et électriques pour les quais de 400 m, courts et diesel pour les autres. l, n : longueur et nombre de wagons, u : tonnes utiles par wagon. */
+const WAG: [Good, string, string, number, number, number, number, string][] = [
+  ['cont', 'porte-conteneurs', 'Sgss', 19.7, 18, 9, 46, 'caisses maritimes et mobiles'], ['citerne', 'wagons-citernes', 'Zas', 16.4, 22, 11, 58, 'essence, gazole et produits chimiques'], ['vrac', 'trémies', 'Tagnpps', 14.2, 25, 13, 55, 'blé, maïs, sable ou gravier'], ['auto', 'porte-autos', 'Laaers', 27.2, 13, 7, 14, 'voitures neuves sur deux étages'], ['acier', 'wagons à bobines', 'Shimmns', 12.4, 28, 15, 62, 'bobines d’acier sous bâche'],
+];
+for (const [g, n, uic, l, long, short, u, what] of WAG) for (const elec of [true, false]) {
+  const N = elec ? long : short, lo = elec ? 19.7 : 20.3, gap = 0.5, len = +(lo + N * (l + gap)).toFixed(1), cap = N * u;
+  TRAINS.push({ id: `f${g}${elec ? '' : 'd'}`, name: `${elec ? 'BB 27000' : 'BB 75000'} et ${n}`, maker: `Alstom Prima, ${elec ? '2001' : '2006'}, ${N} wagons ${uic}`, desc: `Train ${elec ? 'long pour quais de 400 m' : 'court et diesel, passe partout'} : ${what}`, modes: ['rail'], elec, v: g === 'cont' || g === 'auto' ? 120 : 100, a: elec ? 0.16 : 0.14, b: 0.42, p: elec ? 2.7 : 2.5, len, cars: N + 1, w: 2.95, seats: 0, cap, doors: Math.max(0.15, cap / 1500), price: +((elec ? 4 : 3.2) + N * 0.08).toFixed(1), km: elec ? 13 : 11, fixed: elec ? 38 : 32, dwell: 1500, turn: 2400, rev: 4500, fret: g,
+    look: { cars: [{ l: lo, k: 'loco', d: [], r: elec ? ['pan', 'box'] : ['long'] }, ...R(N, (i): CarSpec => ({ l, k: 'wag', d: [], n: g === 'cont' ? (i * 5 + 1) % 6 : g === 'citerne' || g === 'auto' ? i % 3 : g === 'acier' ? i % 2 : 0 }))], gap, h: 4.3 } });
+}
 export const canRun = (t: TrainType, elec: boolean) => elec || !t.elec;
 export const TRAIN = Object.fromEntries(TRAINS.map((t) => [t.id, t])) as Record<string, TrainType>;
 

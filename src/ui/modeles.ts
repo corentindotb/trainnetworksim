@@ -2,6 +2,7 @@
 // Flanc : x compté depuis la pointe du nez. Face : v depuis l'axe. Hauteurs au-dessus du rail, en mètres.
 import type { CarSpec } from '../core/catalog';
 import { PLUS } from './modeles2';
+import { FRET } from './modeles3';
 import { attel, bogie, coffres, essuie, flanc, girouette, grille, LOCO_SEC, phare, pneu, porte, rouge, S_DUP, S_METRO, S_TER, S_TRAM, tamponner, tampons, vitres, type Part, type Pt } from './peinture';
 import { FEU, shade, SOMBRE, VITRE } from './train3d';
 export type { Pal, Part } from './peinture';
@@ -165,7 +166,7 @@ export const CORAIL: Part = {
 
 const MODELES: Record<string, Part | Partial<Record<CarSpec['k'], Part>>> = {
   tram32: BORDEAUX, tram43e: EUROTRAM, tram45: STRASBOURG, diesel: X73500, agc: AGC, regio: REGIOLIS, flirt: FLIRT, z50000: FRANCILIEN, duplex: REGIO2N, ic: { loco: SYBIC, car: CORAIL },
-  metro90: MP14, metro52: VAL208, cityval: CITYVAL, avanto: AVANTO, tramtrain: DUALIS, tgv: DUPLEX, tgvm: TGVM, ...PLUS,
+  metro90: MP14, metro52: VAL208, cityval: CITYVAL, avanto: AVANTO, tramtrain: DUALIS, tgv: DUPLEX, tgvm: TGVM, ...PLUS, ...FRET,
 };
 /** Matériel d'une caisse : la locomotive et les voitures d'un train tracté sont deux modèles différents. */
 export function part(id: string, c: CarSpec): Part { const m = MODELES[id] ?? REGIOLIS; return 'pal' in m ? (m as Part) : (m[c.k] ?? (Object.values(m)[0] as Part)); }

@@ -1,5 +1,6 @@
 // Dessin du réseau, des gares, des dépôts, des étiquettes et des trains sur le canevas superposé.
-import { DEPOT, KINDS, slotsOf, TRAIN, UM_GAP } from '../core/catalog';
+import { DEPOT, GOODS, KINDS, slotsOf, TRAIN, UM_GAP } from '../core/catalog';
+import { reach } from '../core/fret';
 import { at, clamp, cumul, simplify, slice, type Flat } from '../core/geo';
 import { LANE, laneAt, lanesOf, type DepotPlan, type Layout, type Network, type Plan, type Reshape, type Station, type TEdge } from '../core/network';
 import type { Region } from '../core/region';
@@ -11,12 +12,12 @@ import type { Camera } from './camera';
 import { Couches } from './couches';
 import { drawCars, drawFar, pose, type Car } from './train3d';
 
-export type Sel = { t: 'station' | 'edge' | 'train' | 'line'; id: number } | null;
+export type Sel = { t: 'station' | 'edge' | 'train' | 'line' | 'site'; id: number } | null;
 export interface View {
-  layers: { ghost: boolean; density: boolean; lines: boolean; labels: boolean };
+  layers: { ghost: boolean; density: boolean; lines: boolean; labels: boolean; fret: boolean };
   sel: Sel; hover: Sel; plan: Plan | null; pts: { x: number; y: number; real?: any }[]; cursor: { x: number; y: number; on: boolean; real: boolean } | null; stationGhost: { x: number; y: number; ok: boolean } | null;
   linePick: number[]; linePath: { e: number }[] | null; tool: string; magnet: boolean; ray: { x0: number; y0: number; x1: number; y1: number; turn: number } | null;
-  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null;
+  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null; ring: boolean; // ring : portée des sites de fret, quand on place un terminal
 }
 const FONT = '"Overpass Variable", sans-serif';
 const INK = '#17233b';
@@ -28,7 +29,7 @@ interface Geo { plats: Flat[]; edges: Flat[]; roofs: Flat[]; tracks: Flat[]; sto
 export class Painter {
   private lod = new Map<number, { rev: TEdge; l: Flat[]; b: [number, number, number, number] }>(); private dens: HTMLCanvasElement | null = null; private glow: HTMLCanvasElement | null = null; private ghost: { p: Flat[]; b: number[]; m: string }[]; private wcache = new Map<string, number>(); private geo = new WeakMap<Layout, Geo>();
   private n = 0; private yards = new Map<number, number>(); // obscurité, position latérale de chaque rame au dépôt
-  hits: { x: number; y: number; r: number; id: number }[] = [];
+  hits: { x: number; y: number; r: number; id: number; site?: boolean }[] = [];
   readonly extra: Couches;
   constructor(readonly g: CanvasRenderingContext2D, readonly r: Region) { this.extra = new Couches({ g, trace: (p, c, o) => this.trace(p, c, o), block: (...a) => this.block(...a), tag: (...a) => this.tag(...a), rails: (...a) => this.rails(...a), lodOf: (e, k) => this.edgeLod(e, k), seen: (e, c) => { this.edgeLod(e, c.k); return this.seen(this.lod.get(e.id)!.b, c); } }); this.ghost = r.real.edges.map((e) => ({ p: [e.pts, simplify(e.pts, 60)], b: box(e.pts), m: e.mode })); }
   private edgeLod(e: TEdge, k: number) {
@@ -55,10 +56,10 @@ export class Painter {
     if (v.layers.density) this.density(c);
     if (v.layers.ghost || v.magnet) { g.setLineDash(v.magnet ? [] : [5, 5]); g.lineWidth = v.magnet ? 3.4 : 1.6; const a = v.magnet ? 0.75 : 0.55; for (const e of this.ghost) if (this.seen(e.b, c)) { g.strokeStyle = v.magnet ? `rgba(224,139,26,${a})` : n > 0.5 ? 'rgba(190,200,225,.5)' : e.m === 'rail' ? `rgba(70,60,80,${a})` : e.m === 'metro' ? `rgba(130,60,120,${a})` : `rgba(30,110,130,${a})`; this.trace(c.k > 0.05 ? e.p[0] : e.p[1], c); g.stroke(); } g.setLineDash([]); }
     if (v.linePath) { g.lineWidth = near ? 12 * c.k + 8 : 13; g.strokeStyle = 'rgba(255,194,51,.85)'; for (const l of v.linePath) { const e = sim.net.edges.get(l.e); if (e) { this.trace(this.edgeLod(e, c.k), c); g.stroke(); } } }
-    if (v.carte) this.extra.under(sim, c, v.carte); if (v.zones) this.extra.zones(v.zones, c); if (!v.carte) this.extra.houses(sim, c);
+    if (v.carte) this.extra.under(sim, c, v.carte); if (v.zones) this.extra.zones(v.zones, c); if (!v.carte) { this.extra.houses(sim, c); this.extra.plants(sim, c); }
     this.tracks(sim, c, v); if (v.carte) this.extra.over(sim, c, v.carte); if (near) this.places(sim, c, v); if (near && n > 0.01) { g.fillStyle = `rgba(13,20,44,${0.42 * n})`; g.fillRect(0, 0, c.w, c.h); this.lamps(sim, c, n); }
     if (v.plan) this.plan(v, c); if (v.depot) this.depotGhost(v.depot, c); if (v.reshape) this.reshape(v, c);
-    this.links(sim, c); this.stations(sim, c, v); this.trains(sim, c, v); this.marks(sim, c, v); if (v.anim) this.weather(sim, c, v.t);
+    this.links(sim, c); this.stations(sim, c, v); this.trains(sim, c, v); if (near && !v.carte) for (const s of sim.net.stations.values()) if (s.site !== undefined && !shut(s)) { const m = (s.len / 2 + 60) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x > -m && y > -m && x < c.w + m && y < c.h + m) this.extra.gantry(sim, s.id, c, v.t); } if (v.layers.fret || v.sel?.t === 'site') this.sites(sim, c, v); this.marks(sim, c, v); if (v.anim) this.weather(sim, c, v.t);
     if (v.layers.labels) this.labels(sim, c, v);
     if (v.stationGhost) { const q = v.stationGhost; g.beginPath(); g.arc(c.sx(q.x), c.sy(q.y), 9, 0, 7); g.fillStyle = q.ok ? 'rgba(255,255,255,.95)' : 'rgba(209,56,46,.4)'; g.fill(); g.lineWidth = 3; g.strokeStyle = q.ok ? '#1c6fb0' : '#d1382e'; g.stroke(); }
     if (v.ray) { const r = v.ray, x0 = c.sx(r.x0), y0 = c.sy(r.y0), x1 = c.sx(r.x1), y1 = c.sy(r.y1), l = Math.hypot(x1 - x0, y1 - y0) || 1, f = 4000 / l; g.setLineDash([9, 7]); g.lineWidth = 1.4; g.strokeStyle = 'rgba(28,111,176,.8)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); g.stroke(); g.setLineDash([]); this.tag(r.turn ? `${r.turn > 0 ? 'à gauche' : 'à droite'} ${Math.abs(r.turn)}°` : 'tout droit', x1 + 14, y1 - 14, '#1c6fb0'); }
@@ -180,6 +181,7 @@ export class Painter {
       for (const p of G.plats) { this.poly(p, c); g.fillStyle = '#8d8a84'; g.fill(); this.poly(p, c, h); g.fillStyle = '#dcd8ce'; g.fill(); }
       for (const e of G.edges) { g.beginPath(); for (let i = 0; i < e.length; i += 2) g.lineTo(c.sx(e[i]), c.sy(e[i + 1]) - h); g.lineWidth = Math.max(1, 0.3 * c.k); g.strokeStyle = '#f4d35e'; g.stroke(); }
       const w = sim.stats.get(s.id)?.n ?? 0; if (w && c.k > 1.3) { const n = Math.min(G.seats.length, Math.ceil(Math.sqrt(w) * 2.2)); for (let i = 0; i < n; i++) { const q = G.seats[(i * 7) % G.seats.length], X = c.sx(q[0]), Y = c.sy(q[1]) - h, r = Math.max(0.9, 0.28 * c.k); g.fillStyle = ['#31465e', '#8a3b34', '#3d6b55', '#7c6a3e', '#5b4a78'][i % 5]; g.fillRect(X - r * 0.8, Y - r * 3.6, r * 1.6, r * 3); g.beginPath(); g.arc(X, Y - r * 4.2, r * 0.8, 0, 7); g.fillStyle = '#e2bd9b'; g.fill(); } }
+      if (s.site !== undefined) { if (!shut(s)) this.extra.yard(sim, s.id, c, v.t); else this.extra.crane(c, s.x + Math.sin(sim.net.layout(s).a) * 22, s.y - Math.cos(sim.net.layout(s).a) * 22, v.t); continue; }
       if (!shut(s)) for (const r of G.roofs) { this.poly(r, c, h + 3.4 * c.k * 0.72); g.fillStyle = 'rgba(70,92,112,.8)'; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgba(230,238,245,.5)'; g.stroke(); }
       for (const [bx, by, a] of G.stops) { const X = c.sx(bx), Y = c.sy(by), r = 1.5 * c.k; g.lineWidth = Math.max(2, 0.7 * c.k); g.strokeStyle = '#b93226'; g.beginPath(); g.moveTo(X + Math.sin(a) * r, Y + Math.cos(a) * r - h * 0.8); g.lineTo(X - Math.sin(a) * r, Y - Math.cos(a) * r - h * 0.8); g.stroke(); }
       if (G.hall && !shut(s)) this.block(G.hall, c, 7, '#cdbfa6', '#8c5a48', true); if (s.wip) this.extra.crane(c, s.x + Math.sin(sim.net.layout(s).a) * 22, s.y - Math.cos(sim.net.layout(s).a) * 22, v.t);
@@ -228,11 +230,23 @@ export class Painter {
       if (!on && s.mode !== 'rail' && c.k < 0.035 && !sel && pick < 0) continue;
       const r = big * z * (hov || sel ? 1.35 : 1);
       if (near && !sel && !hov && pick < 0) { this.hits.push({ x, y, r: 14, id: s.id }); continue; }
-      g.beginPath(); if (s.mode === 'rail') g.arc(x, y, r, 0, 7); else g.roundRect(x - r, y - r, r * 2, r * 2, r * 0.45);
-      g.fillStyle = pick >= 0 ? '#ffc233' : '#fff'; g.fill(); g.lineWidth = Math.max(1.3, r * 0.36); g.strokeStyle = sel || hov ? '#e08b1a' : on ? INK : '#7c8591'; g.stroke();
+      g.beginPath(); if (s.site !== undefined) { g.moveTo(x, y - r * 1.3); g.lineTo(x + r * 1.3, y); g.lineTo(x, y + r * 1.3); g.lineTo(x - r * 1.3, y); g.closePath(); } else if (s.mode === 'rail') g.arc(x, y, r, 0, 7); else g.roundRect(x - r, y - r, r * 2, r * 2, r * 0.45);
+      g.fillStyle = pick >= 0 ? '#ffc233' : '#fff'; g.fill(); g.lineWidth = Math.max(1.3, r * 0.36); g.strokeStyle = sel || hov ? '#e08b1a' : s.site !== undefined ? '#7a5230' : on ? INK : '#7c8591'; g.stroke();
       if (pick >= 0) { g.fillStyle = INK; g.font = `700 11px ${FONT}`; g.textAlign = 'center'; g.fillText(String(pick + 1), x, y + 4); g.textAlign = 'left'; }
       this.hits.push({ x, y, r: Math.max(9, r + 4), id: s.id });
       const w = sim.stats.get(s.id)?.n ?? 0; if (w > 25 && c.k > 0.012) { const q = Math.min(26, 3 + Math.sqrt(w) * 0.55); g.beginPath(); g.arc(x, y, r + q, 0, 7); g.fillStyle = w > 800 ? 'rgba(209,56,46,.28)' : w > 300 ? 'rgba(224,139,26,.26)' : D ? 'rgba(120,180,240,.24)' : 'rgba(28,111,176,.2)'; g.fill(); }
+    }
+  }
+
+  /** Sites industriels, et flux du site choisi. */
+  private sites(sim: Sim, c: Camera, v: View) {
+    const g = this.g, on = v.sel?.t === 'site' ? v.sel.id : v.hover?.t === 'site' ? v.hover.id : -1;
+    if (on >= 0) { const L = sim.cargo.filter((f) => f.a === on || f.b === on), M = Math.max(1, ...L.map((f) => f.t * f.k)); for (const f of L) { const A = sim.sites[f.a], B = sim.sites[f.b], x0 = c.sx(A.x), y0 = c.sy(A.y), x1 = c.sx(B.x), y1 = c.sy(B.y), bow = f.a === on ? 0.14 : 0.2, mx = (x0 + x1) / 2 + (y1 - y0) * bow, my = (y0 + y1) / 2 - (x1 - x0) * bow, w = 2 + 6 * ((f.t * f.k) / M), an = Math.atan2(y1 - my, x1 - mx); for (const [lw, col] of [[w + 3, 'rgba(255,255,255,.85)'], [w, GOODS[f.g].col]] as const) { g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(mx, my, x1 - Math.cos(an) * 20, y1 - Math.sin(an) * 20); g.lineWidth = lw; g.strokeStyle = col; g.stroke(); } g.beginPath(); g.moveTo(x1 - Math.cos(an) * 9, y1 - Math.sin(an) * 9); g.lineTo(x1 - Math.cos(an - 0.4) * 24, y1 - Math.sin(an - 0.4) * 24); g.lineTo(x1 - Math.cos(an + 0.4) * 24, y1 - Math.sin(an + 0.4) * 24); g.closePath(); g.fillStyle = GOODS[f.g].col; g.fill(); } }
+    for (const q of sim.sites) {
+      const x = c.sx(q.x), y = c.sy(q.y); if (x < -200 || y < -60 || x > c.w + 60 || y > c.h + 60) continue; const hot = on === q.id, r = hot ? 13 : 11, ok = sim.terminals(q.id).length > 0;
+      if (v.ring) { g.beginPath(); g.arc(x, y, reach(q) * c.k, 0, 7); g.fillStyle = 'rgba(122,82,48,.1)'; g.fill(); g.setLineDash([6, 5]); g.lineWidth = 1.6; g.strokeStyle = 'rgba(122,82,48,.75)'; g.stroke(); g.setLineDash([]); }
+      g.beginPath(); g.roundRect(x - r, y - r, 2 * r, 2 * r, 4); g.fillStyle = hot ? '#ffc233' : ok ? '#7a5230' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = hot || ok ? '#fff' : '#7a5230'; g.stroke(); const z = r / 11; g.fillStyle = hot || !ok ? '#4d3218' : '#fff'; g.beginPath(); for (const [a, b] of [[-7, 6], [-7, -2], [-3, -5], [-3, -2], [1, -5], [1, -2], [3, -3.4], [3, -8], [6, -8], [6, 6]]) g.lineTo(x + a * z, y + b * z); g.closePath(); g.fill();
+      this.hits.push({ x, y, r: r + 4, id: q.id, site: true }); if (c.k > 0.018 || hot) { const f = `600 12px ${FONT}`; this.text(q.name, x + r + 6, y + 4, f, this.n > 0.5 ? '#ecd9c2' : '#5c3b1c', this.n > 0.5 ? 'rgba(14,21,42,.9)' : undefined); }
     }
   }
 

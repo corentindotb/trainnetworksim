@@ -11,6 +11,7 @@ import { ramp, stateOf } from './teintes';
 const nf = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
 /** Ce que les couches empruntent au peintre : tracé, volumes et étiquettes. */
 export interface Brush { g: CanvasRenderingContext2D; trace(p: Flat, c: Camera, off?: number): void; block(p: Flat, c: Camera, h: number, wall: string, roof: string, windows: boolean): void; tag(s: string, x: number, y: number, col: string): void; rails(p: Flat, c: Camera, axes: number[], kind: string, tun?: boolean): void; lodOf(e: TEdge, k: number): Flat; seen(e: TEdge, c: Camera): boolean }
+interface Bit { t: 'box' | 'vat' | 'heap'; x: number; y: number; p?: Flat; r?: number; h: number; a: string; b: string; w?: number }
 interface House { p: Flat; y: number; h: number; wall: string; roof: string }
 
 export class Couches {
@@ -70,6 +71,47 @@ export class Couches {
       const a = a0 + (rnd(i, 3) > 0.5 ? Math.PI / 2 : 0), ux = Math.cos(a), uy = Math.sin(a), p: Flat = [[-l, -w], [l, -w], [l, w], [-l, w]].flatMap(([u, v]) => [X + (ux * u - uy * v) / 2, Y + (uy * u + ux * v) / 2]), k = Math.floor(rnd(i, 4) * 5);
       o.push({ p, y: Y, h: 9 + (dens > 4000 ? 13 : 6) * rnd(i, 5) + Math.max(0, 9 - r / 40), wall: ['#e3d3ba', '#d8c3a5', '#cfd3d2', '#e6ddd0', '#c9a994'][k], roof: ['#9c5a45', '#7d8891', '#8a6a55', '#a3604a', '#6f7c86'][k] });
     } return o;
+  }
+
+  // ───────── Sites industriels ─────────
+  private works = new Map<number, { rev: number; L: Bit[] }>();
+  /** Cylindre dressé : cuve, silo, colonne ou cheminée. */
+  private vat(c: Camera, x: number, y: number, r: number, h: number, col: string, top: string) { const g = this.b.g, X = c.sx(x), Y = c.sy(y), R = r * c.k, H = h * c.k * 0.72, b = g.createLinearGradient(X - R, 0, X + R, 0); b.addColorStop(0, col); b.addColorStop(0.35, top); b.addColorStop(1, col); g.fillStyle = 'rgba(20,28,40,.16)'; g.beginPath(); g.ellipse(X + H * 0.35, Y + H * 0.12, R * 1.15, R * 0.9, 0, 0, 7); g.fill(); g.fillStyle = b; g.beginPath(); g.arc(X, Y, R, 0, Math.PI); g.lineTo(X - R, Y - H); g.lineTo(X + R, Y - H); g.closePath(); g.fill(); g.beginPath(); g.arc(X, Y - H, R, 0, 7); g.fillStyle = top; g.fill(); g.lineWidth = Math.max(0.6, 0.25 * c.k); g.strokeStyle = 'rgba(40,50,60,.45)'; g.stroke(); }
+  private heap(c: Camera, x: number, y: number, r: number, col: string) { const g = this.b.g, X = c.sx(x), Y = c.sy(y), R = r * c.k, H = r * 0.75 * c.k * 0.72; g.beginPath(); g.ellipse(X, Y, R, R * 0.8, 0, 0, 7); g.fillStyle = col; g.fill(); g.beginPath(); g.moveTo(X - R, Y); g.quadraticCurveTo(X - R * 0.3, Y - H * 0.6, X, Y - H - R * 0.2); g.lineTo(X + R * 0.15, Y + R * 0.8); g.quadraticCurveTo(X - R, Y + R * 0.75, X - R, Y); g.fillStyle = 'rgba(255,250,235,.3)'; g.fill(); }
+  private bit(c: Camera, b: Bit) { if (b.t === 'box') this.b.block(b.p!, c, b.h, b.a, b.b, b.w === 1); else if (b.t === 'vat') this.vat(c, b.x, b.y, b.r!, b.h, b.a, b.b); else this.heap(c, b.x, b.y, b.r!, b.a); }
+  /** Bâtiments de chaque site : entrepôts, cuves, silos, tas de granulats, piles de conteneurs. */
+  plants(s: Sim, c: Camera) {
+    if (c.k < 0.25) return; for (const q of s.sites) { const m = 700 * c.k, x = c.sx(q.x), y = c.sy(q.y); if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue; let W = this.works.get(q.id); if (!W || W.rev !== s.net.rev) this.works.set(q.id, (W = { rev: s.net.rev, L: this.layout(s, q.id) })); for (const b of W.L) this.bit(c, b); }
+  }
+  private layout(s: Sim, id: number): Bit[] {
+    const q = s.sites[id], o: Bit[] = [], R = Math.min(430, Math.sqrt(q.ha * 1e4) * 0.42), a = (id * 0.9) % 1.5, rnd = (i: number, k: number) => { const v = Math.sin(i * 91.7 + k * 47.3 + id * 13.1) * 43758.5; return v - Math.floor(v); }, spots: [number, number, number][] = [];
+    const ok = (x: number, y: number, r: number) => !s.terrain.isWater(x, y) && s.net.clear(x, y, r + 6) && spots.every((p) => hyp(p[0] - x, p[1] - y) > p[2] + r), n = Math.min(26, 7 + Math.sqrt(q.ha));
+    const HALL = ['#d5d8d8', '#c7ccd0', '#dcd6c8', '#b9c3c9'], TOP = ['#eef0f0', '#a9b2b8', '#e4dfd2', '#8e9aa3'];
+    for (let i = 0; i < 400 && spots.length < n; i++) {
+      const r = R * Math.sqrt((i % 60) / 60), t = i * 2.39996, x = q.x + Math.cos(t) * r, y = q.y + Math.sin(t) * r, k = q.kind, z = rnd(i, 1);
+      const vats = k === 'raffinerie' || k === 'chimie' ? 0.65 : k === 'agro' ? 0.45 : k === 'materiaux' ? 0.25 : 0, heaps = k === 'materiaux' ? 0.5 : k === 'siderurgie' ? 0.25 : k === 'port' ? 0.15 : 0, stack = k === 'port' ? 0.55 : k === 'logistique' ? 0.25 : 0;
+      if (z < vats) { const slim = k !== 'agro' && rnd(i, 2) < 0.2, rr = slim ? 4 : k === 'agro' ? 9 : 14 + 12 * rnd(i, 3); if (!ok(x, y, rr + 6)) continue; spots.push([x, y, rr + 6]); o.push({ t: 'vat', x, y, r: rr, h: slim ? 38 : k === 'agro' ? 30 : 13, a: '#aeb6ba', b: k === 'agro' ? '#dcd9cd' : '#eef0ef' }); }
+      else if (z < vats + heaps) { const rr = 14 + 14 * rnd(i, 3); if (!ok(x, y, rr + 4)) continue; spots.push([x, y, rr + 4]); o.push({ t: 'heap', x, y, r: rr, h: 0, a: k === 'siderurgie' ? '#6b5a4e' : ['#b9a77f', '#a8a29a', '#c9b58a'][i % 3], b: '' }); }
+      else if (z < vats + heaps + stack) { if (!ok(x, y, 34)) continue; spots.push([x, y, 34]); for (let j = 0; j < 4; j++) for (let u = 0; u < 4; u++) { const col = ['#c4572a', '#2b5f94', '#8c2f2b', '#2f7a5c', '#d99a2b', '#e3e1d8'][Math.floor(rnd(i * 9 + j * 4 + u, 4) * 6)]; o.push({ t: 'box', x, y, p: this.box(x, y, a, -20 + u * 13, -9 + j * 6, 12.2, 2.5), h: 2.6 * (1 + Math.floor(rnd(i + j * 3 + u * 7, 5) * 4)), a: col, b: col }); } }
+      else { const big = k === 'auto' || k === 'logistique' || k === 'siderurgie', l = (big ? 110 : 60) + 50 * rnd(i, 3), w = (big ? 52 : 28) + 20 * rnd(i, 4), rr = hyp(l, w) / 2; if (!ok(x, y, rr)) continue; spots.push([x, y, rr]); const j = Math.floor(rnd(i, 6) * 4); o.push({ t: 'box', x, y, p: this.box(x, y, a + (rnd(i, 5) > 0.6 ? Math.PI / 2 : 0), 0, 0, l, w), h: big ? 13 : 9, a: k === 'siderurgie' ? '#7f7a74' : HALL[j], b: k === 'siderurgie' ? '#6a655f' : TOP[j], w: k === 'logistique' ? 0 : 1 }); if (k === 'siderurgie' || k === 'chimie') { const X = x + Math.cos(a) * (l / 2 + 12), Y = y + Math.sin(a) * (l / 2 + 12); o.push({ t: 'vat', x: X, y: Y, r: 3, h: 46, a: '#a9a29a', b: '#d6d0c6' }); } }
+    } return o.sort((p, r) => r.y - p.y);
+  }
+  /** Cour d'un terminal : marchandises en attente d'un côté, portique au-dessus des voies. */
+  yard(s: Sim, id: number, c: Camera, t: number) {
+    const q = s.net.stations.get(id)!, Y = s.net.layout(q), k = Math.max(...Y.tracks), n = Math.min(...Y.tracks), F = s.cargo.filter((f) => f.a === q.site), sum = (g: string) => F.reduce((a, f) => a + (f.g === g ? f.stock : 0), 0), P = (u: number, v: number): [number, number] => [q.x + Math.cos(Y.a) * u + Math.sin(Y.a) * v, q.y + Math.sin(Y.a) * u - Math.cos(Y.a) * v], L = q.len / 2 - 15, B: Bit[] = [];
+    let u = -L; const room = (w: number) => { const x = u + w / 2; u += w; return x < L ? x : null; };
+    for (let i = 0; i < Math.min(14, sum('cont') / 90); i++) { const x = room(14); if (x === null) break; for (let j = 0; j < 2; j++) { const [X, Z] = P(x, n - 14 - j * 3.4), col = ['#c4572a', '#2b5f94', '#8c2f2b', '#2f7a5c', '#d99a2b', '#e3e1d8'][(i * 5 + j * 2) % 6]; B.push({ t: 'box', x: X, y: Z, p: this.box(X, Z, Y.a, 0, 0, 12.2, 2.5), h: 2.6 * (1 + ((i * 3 + j) % 3)), a: col, b: col }); } }
+    for (let i = 0; i < Math.min(5, sum('vrac') / 400); i++) { const x = room(26); if (x === null) break; const [X, Z] = P(x, n - 22); B.push({ t: 'heap', x: X, y: Z, r: 11, h: 0, a: i % 2 ? '#c9b58a' : '#b0a99e', b: '' }); }
+    for (let i = 0; i < Math.min(5, sum('citerne') / 400); i++) { const x = room(24); if (x === null) break; const [X, Z] = P(x, n - 22); B.push({ t: 'vat', x: X, y: Z, r: 9, h: 11, a: '#aeb6ba', b: '#eef0ef' }); }
+    for (let i = 0; i < Math.min(24, sum('auto') / 8); i++) { const x = room(i % 3 ? 0 : 6.5) ?? L, [X, Z] = P(x, n - 14 - (i % 3) * 3); B.push({ t: 'box', x: X, y: Z, p: this.box(X, Z, Y.a, 0, 0, 4.3, 1.8), h: 1.4, a: ['#b9c0c4', '#1f2428', '#8f2229', '#29548a'][i % 4], b: ['#e9ebec', '#3a4146', '#b4343d', '#3f6fa8'][i % 4] }); }
+    for (let i = 0; i < Math.min(12, sum('acier') / 120); i++) { const x = room(5); if (x === null) break; const [X, Z] = P(x, n - 15); B.push({ t: 'vat', x: X, y: Z, r: 1.6, h: 1.8, a: '#6d757b', b: '#a5adb3' }); }
+    for (const b of B.sort((a, b) => b.y - a.y)) this.bit(c, b); void k;
+  }
+  /** Portique roulant, dessiné après les trains : il passe au-dessus d'eux. */
+  gantry(s: Sim, id: number, c: Camera, t: number) {
+    const q = s.net.stations.get(id)!, Y = s.net.layout(q), k = Math.max(...Y.tracks) + 5, n = Math.min(...Y.tracks) - 20, H = 11, busy = s.trains.some((x) => (x.st === 'dwell' || x.st === 'term') && x.vq.some((v) => v.st === id)), at = busy ? Math.sin(t * 0.12) * (q.len / 2 - 40) : 0, P = (u: number, v: number, z: number): [number, number, number] => [q.x + Math.cos(Y.a) * u + Math.sin(Y.a) * v, q.y + Math.sin(Y.a) * u - Math.cos(Y.a) * v, z], C = '#e0a21a';
+    for (const u of [at - 4, at + 4]) { for (const v of [n, k]) this.arm(c, [P(u, v, 0), P(u, v, H)], 0.7, '#b97f0e'); this.arm(c, [P(u, n - 3, H), P(u, k + 2, H)], 1.1, C); } for (const v of [n, k]) { this.arm(c, [P(at - 5, v, 0.6), P(at + 5, v, 0.6)], 1, '#51595e'); this.arm(c, [P(at - 4, v, H), P(at + 4, v, H)], 0.7, C); }
+    const v = busy ? (n + k) / 2 + Math.sin(t * 0.4) * ((k - n) / 2 - 3) : n + 5, z = busy ? 5 + 3 * Math.cos(t * 0.8) : 8; this.arm(c, [P(at - 4, v, H + 0.6), P(at + 4, v, H + 0.6)], 2.4, '#5d666c'); this.arm(c, [P(at, v, H), P(at, v, z)], 0.15, '#33373b'); this.arm(c, [P(at - 5.6, v, z), P(at + 5.6, v, z)], 0.8, '#c4572a');
   }
 
   // ───────── Chantiers ─────────

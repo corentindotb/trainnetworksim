@@ -214,7 +214,7 @@ function consist(T: TrainType, liv: Livery | null, m: number[], nose: number, ma
 /** Portrait de trois quarts, sur sa voie : az fait tourner la caméra autour du nez. */
 export function hero(el: HTMLCanvasElement, T: TrainType, liv: Livery | null, w: number, h: number, az = 0.62, night = 0) {
   const d = Math.min(2, devicePixelRatio || 1), W = Math.round(w * d), H = Math.round(h * d), c = el.getContext('2d')!; el.width = W; el.height = H; if (!init()) return; fit(W, H);
-  const cam = camera(az, 0.2, 21, [-3.2, 0, T.look.h * 0.46], 0.42, w / h, [0, 0]); render(consist(T, liv, cam.m, 0), W, H, night, cam.v, [0.55, 0.5, 0.75], true, cam.m); c.drawImage(cv, 0, 0, W, H, 0, 0, W, H);
+  const cam = camera(az, T.fret ? 0.26 : 0.2, T.fret ? 40 : 21, [T.fret ? -13 : -3.2, 0, T.look.h * 0.46], 0.42, w / h, [0, 0]); render(consist(T, liv, cam.m, 0), W, H, night, cam.v, [0.55, 0.5, 0.75], true, cam.m); c.drawImage(cv, 0, 0, W, H, 0, 0, W, H);
 }
 /** Rame entière vue de côté, l'avant à droite. */
 export function strip(el: HTMLCanvasElement, T: TrainType, liv: Livery | null, w: number, h: number, night = 0) {
