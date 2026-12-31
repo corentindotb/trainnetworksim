@@ -1,6 +1,6 @@
 # Installe une ancienne version, y dépose une partie, puis la met à jour de deux façons :
 # à la main avec l'installateur, puis comme le fait le jeu lui-même.
-param([Parameter(Mandatory)][string]$Ancien, [Parameter(Mandatory)][string]$Nouveau, [Parameter(Mandatory)][string]$Version)
+param([Parameter(Mandatory)][string]$Ancien, [Parameter(Mandatory)][string]$Nouveau, [Parameter(Mandatory)][string]$Version, [string]$Depart = '0.1.1')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 $Ancien = (Resolve-Path $Ancien).Path; $Nouveau = (Resolve-Path $Nouveau).Path
@@ -16,7 +16,7 @@ function Appuyer($f, $motif) { $b = $f.FindAll('Descendants', [System.Windows.Au
 function Attendre($quoi, $s, [scriptblock]$test) { $fin = (Get-Date).AddSeconds($s); while ((Get-Date) -lt $fin) { $v = & $test; if ($v) { return $v }; Start-Sleep -Milliseconds 400 }; Photo 'essai-echec.png'; throw "attente dépassée : $quoi" }
 
 # ancienne version et une partie faite avec elle
-Start-Process $Ancien '/S' -Wait; $dir = Dossier; "Départ : $(Installee '0.1.0')"
+Start-Process $Ancien '/S' -Wait; $dir = Dossier; "Départ : $(Installee $Depart)"
 $parties = Join-Path $env:APPDATA 'Grand Réseau\parties'; New-Item -ItemType Directory -Force $parties | Out-Null
 $gz = [System.IO.Compression.GZipStream]::new([System.IO.File]::OpenRead("$PWD\tests\donnees\partie-0.1.0.bin"), [System.IO.Compression.CompressionMode]::Decompress); $out = [System.IO.File]::Create("$parties\p-essai.json"); $gz.CopyTo($out); $out.Close(); $gz.Close()
 '{"id":"p-essai","name":"Ancienne partie","region":"strasbourg","regionName":"Strasbourg","diff":"confort","day":3,"money":1000000000,"when":1,"km":100,"lines":1}' | Set-Content "$parties\p-essai.meta.json" -Encoding utf8NoBOM
@@ -38,7 +38,7 @@ Attendre 'le jeu ouvert à la fin' 40 { Jeu } | Out-Null; Start-Sleep 3; Jeu | S
 node tools/essai_app.mjs "$dir\Grand Réseau.exe" --reprendre 'Ancienne partie'; if ($LASTEXITCODE) { throw 'ancienne partie illisible' }
 
 # 3. comme depuis le jeu : silencieux, puis réouverture
-Start-Process $Ancien '/S' -Wait; "Retour : $(Installee '0.1.0')"
+Start-Process $Ancien '/S' -Wait; "Retour : $(Installee $Depart)"
 node -e "require('./electron/maj.cjs').install(process.argv[1])" $Nouveau
 Attendre 'la mise à jour silencieuse' 180 { (Fiches).DisplayVersion -eq $Version -and (Jeu) } | Out-Null; Start-Sleep 4; if (-not (Jeu)) { throw 'le jeu ne se rouvre pas' }
 "Depuis le jeu : $(Installee $Version), jeu rouvert"; Jeu | Stop-Process -Force; if (-not (Test-Path "$parties\p-essai.json")) { throw 'la partie a disparu' }
