@@ -5,7 +5,7 @@ import type { Options } from '../core/sim';
 import type { Game } from './game';
 import { Check, Head, Seg } from './parts';
 import { UpdateLine } from './update';
-import { setSetting, settings } from './settings';
+import { onFull, setSetting, settings } from './settings';
 import { drawCar } from './trains2d';
 
 export const OPTIONS: [keyof Options, string, string][] = [
@@ -15,7 +15,7 @@ export const OPTIONS: [keyof Options, string, string][] = [
 ];
 export function SettingsForm() {
   const [, redo] = useState(0), up = <K extends keyof typeof settings>(k: K, v: (typeof settings)[K]) => { setSetting(k, v); redo((n) => n + 1); };
-  useEffect(() => { const f = () => { settings.full = !!document.fullscreenElement; redo((n) => n + 1); }; if (window.bureau) return window.bureau.onFullscreen((on) => { settings.full = on; redo((n) => n + 1); }); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
+  useEffect(() => onFull(() => redo((n) => n + 1)), []);
   return <div class="reglages"><Check t="Plein écran" d="Aussi avec la touche F11." v={settings.full} set={(v) => up('full', v)} /><Check t="Animations" d="Menus, chargements, pluie et neige." v={settings.anim} set={(v) => up('anim', v)} /><Check t="Jour et nuit" d="La carte s’assombrit le soir et les fenêtres s’allument." v={settings.night} set={(v) => up('night', v)} />
     {window.bureau && <div class="ligne"><span>Taille de l’interface</span><Seg label="Taille de l’interface" v={settings.scale} o={[[0.9, 'Petite'], [1, 'Normale'], [1.15, 'Grande'], [1.3, 'Très grande']]} set={(v) => up('scale', v)} /></div>}
     <div class="ligne"><span>Sauvegarde automatique</span><Seg label="Sauvegarde automatique" v={settings.auto} o={[['jour', 'Chaque jour de jeu'], ['5', '5 min'], ['15', '15 min'], ['non', 'Jamais']]} set={(v) => up('auto', v)} /></div>

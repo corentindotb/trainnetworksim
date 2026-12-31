@@ -11,7 +11,7 @@ import type { Place } from './online';
 import { Play } from './panels';
 import { Check, eur, Head } from './parts';
 import { Preview } from './preview';
-import { apply, settings } from './settings';
+import { settings, startSettings } from './settings';
 import { UpdateBox } from './update';
 
 interface Known { id: string; name: string; area: string }
@@ -73,5 +73,5 @@ function App() {
   };
   return <>{g ? <Play key={g.saveId} g={g} quit={quit} /> : <Menu open={open} />}{job && <Loading text={job.t} f={job.f} out={job.out} />}</>;
 }
-apply();
+startSettings();
 render(<App />, document.getElementById('app')!);

@@ -1,5 +1,5 @@
 const { app, BrowserWindow, ipcMain, protocol, net, session, Menu, shell } = require('electron');
-const path = require('node:path'), fs = require('node:fs/promises'), { pathToFileURL } = require('node:url');
+const path = require('node:path'), fs = require('node:fs/promises'), { pathToFileURL } = require('node:url'), maj = require('./maj.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const HOSTS = ['nominatim.openstreetmap.org', 'overpass-api.de', 'overpass.kumi.systems', 'dataforgood-fb-data.s3.amazonaws.com'];
@@ -19,6 +19,7 @@ function create() {
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?(openstreetmap\.org|overturemaps\.org|dataforgood\.facebook\.com)\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('before-input-event', (_, i) => { if (i.type === 'keyDown' && i.key === 'F11') win.setFullScreen(!win.isFullScreen()); });
+  for (const [e, v] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(e, () => win.webContents.send('fullscreen', v));
   win.loadURL('jeu://app/index.html');
 }
 
@@ -56,3 +57,19 @@ ipcMain.handle('write', async (_, id, meta, data) => {
 ipcMain.handle('read', (_, id) => fs.readFile(safe(id), 'utf8'));
 ipcMain.handle('remove', async (_, id) => { await fs.rm(safe(id), { force: true }); await fs.rm(safe(id).replace(/\.json$/, '.meta.json'), { force: true }); });
 ipcMain.handle('quit', () => app.quit());
+ipcMain.on('version', (e) => { e.returnValue = app.getVersion(); });
+ipcMain.handle('fullscreen', (_, v) => win.setFullScreen(v));
+
+// ───────── Mise à jour ─────────
+let found = null, busy = false;
+const web = (url, o) => net.fetch(url, { ...o, headers: { 'User-Agent': `GrandReseau/${app.getVersion()}`, ...o?.headers } });
+ipcMain.handle('checkUpdate', async () => { const { update, file, error } = await maj.check(web, app.getVersion(), !!process.env.PORTABLE_EXECUTABLE_FILE); found = file ?? null; return { update, error }; });
+ipcMain.handle('installUpdate', async () => {
+  if (process.env.PORTABLE_EXECUTABLE_FILE) { await shell.openExternal(maj.PAGE); return null; }
+  if (busy) return null; if (!found) return 'Cherche d’abord une mise à jour.'; busy = true;
+  try {
+    const exe = await maj.download(web, found, path.join(app.getPath('temp'), 'GrandReseau-mise-a-jour'), (p) => win?.webContents.send('progress', p));
+    app.once('will-quit', () => maj.install(exe)); // une fois la partie en cours enregistrée et la fenêtre fermée
+    app.quit(); return null;
+  } catch (e) { return `Mise à jour impossible : ${e.message}. La version actuelle reste en place.`; } finally { busy = false; }
+});

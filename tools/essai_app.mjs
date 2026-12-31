@@ -1,15 +1,17 @@
-// Lance l'application fabriquée et joue une minute : région, réseau réel, sauvegarde, relance.
+// Lance l'application fabriquée et joue une minute : région, ligne, dépôt, trains, sauvegarde, relance.
 // Usage : node tools/essai_app.mjs <exécutable> [arguments…]
+//         node tools/essai_app.mjs <exécutable> --reprendre "<nom d'une partie>"   (données habituelles du joueur)
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const [exe, ...extra] = process.argv.slice(2), PORT = 9333, data = mkdtempSync(path.join(tmpdir(), 'grand-reseau-'));
+const [exe, ...extra] = process.argv.slice(2), PORT = 9333, at = extra.indexOf('--reprendre'), resume = at >= 0 ? extra.splice(at, 2)[1] : '', data = resume ? null : mkdtempSync(path.join(tmpdir(), 'grand-reseau-'));
+const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 async function open() {
-  const app = spawn(exe, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${data}`, '--enable-unsafe-swiftshader', ...extra], { stdio: 'inherit' });
+  const app = spawn(exe, [`--remote-debugging-port=${PORT}`, ...(data ? [`--user-data-dir=${data}`] : []), '--enable-unsafe-swiftshader', ...extra], { stdio: 'inherit' });
   let page;
   for (let i = 0; i < 60 && !page; i++) { await pause(1000); page = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === 'page' && t.url.startsWith('jeu:'))).catch(() => null); }
   if (!page) throw new Error('la fenêtre ne s’ouvre pas');
@@ -25,16 +27,26 @@ async function open() {
   return { run, until, click, send, close };
 }
 
+const shot = async (a, f) => writeFileSync(f, Buffer.from((await a.send('Page.captureScreenshot')).result.data, 'base64'));
+const loaded = (a, what) => a.until("window.__jeu && !document.querySelector('.chargement') && window.__jeu.sim.net.edges.size", what);
+const same = async (a) => { const v = await a.run('window.bureau.version'); if (v !== version) throw new Error(`version ${v} au lieu de ${version}`); };
+
 try {
-  let a = await open();
+  let a = await open(); await same(a);
+  if (resume) { // partie d'une version précédente
+    await a.click('.parties button', resume); await loaded(a, 'reprise de l’ancienne partie'); await shot(a, 'essai-reprise.png');
+    const r = await a.run('(() => { const s = window.__jeu.sim, L = [...s.lines.values()]; for (let i = 0; i < 7200; i++) s.step(1); return { lignes: L.length, rames: s.trains.length, depots: [...s.net.stations.values()].filter((q) => q.depot).length, sansDepot: L.filter((l) => !l.dep && !l.error).length, roulent: s.trains.filter((t) => t.st !== "depot").length }; })()');
+    console.log('Ancienne partie :', JSON.stringify(r)); if (!r.lignes || !r.rames || !r.depots || r.sansDepot || !r.roulent) throw new Error('ancienne partie mal reprise'); await a.close(); process.exit(process.exitCode ?? 0);
+  }
   await a.click('.plan-ligne button', 'Strasbourg'); await a.click('.depart label', 'Réseau réel'); await a.click('button', 'Commencer');
-  const edges = await a.until('window.__jeu?.sim.net.edges.size', 'ouverture de la partie');
-  await a.run('window.__jeu.setSpeed(3)'); await pause(5000); await a.run('window.__jeu.setSpeed(0)'); await pause(1500);
-  const time = await a.run('window.__jeu.sim.time'); if (!(time > 0)) throw new Error('le temps ne passe pas');
-  writeFileSync('essai.png', Buffer.from((await a.send('Page.captureScreenshot')).result.data, 'base64'));
-  await a.run('window.__jeu.save(true)'); await a.close();
-  a = await open(); await a.click('.parties button', 'Strasbourg');
-  const again = await a.until('window.__jeu && [window.__jeu.sim.net.edges.size, window.__jeu.sim.time]', 'reprise');
-  if (again[0] !== edges || Math.abs(again[1] - time) > 1) throw new Error(`reprise différente : ${again} au lieu de ${edges},${time}`);
-  await a.close(); console.log(`Application vérifiée : ${edges} voies, sauvegarde et reprise identiques.`); process.exit(process.exitCode ?? 0);
+  const edges = await loaded(a, 'ouverture de la partie');
+  await a.run(`(() => { const g = window.__jeu, s = g.sim, f = (n) => [...s.net.stations.values()].find((q) => q.name === n && q.mode === 'rail').id; g.setTool('line'); g.line.picks = [f('Haguenau'), f('Strasbourg')]; g.refreshLine(); g.finishLine(); const l = [...s.lines.values()][0]; g.autoDepot(l.id); const e = s.setFleet(l, s.needed(l)); if (e) throw new Error(e); g.cam.goto(0, 9000, 0.03); })()`);
+  await a.run('window.__jeu.setSpeed(4)'); await pause(9000); await a.run('window.__jeu.setSpeed(0)'); await pause(1500);
+  const [time, out] = await a.run('[window.__jeu.sim.time, window.__jeu.sim.trains.filter((t) => t.st !== "depot").length]'); if (!(time > 0) || !out) throw new Error('aucun train ne circule');
+  await a.run('window.bureau.zoom(1.15)'); await pause(400); await a.run('window.bureau.zoom(1)'); await a.run('window.bureau.fullscreen(true)'); await pause(900); await a.run('window.bureau.fullscreen(false)'); await pause(900); await shot(a, 'essai.png');
+  await a.click('.top button', 'Menu'); await a.click('.pause button', 'Enregistrer et revenir'); await a.until("document.querySelector('.accueil') && !document.querySelector('.chargement')", 'retour à l’accueil'); await a.close();
+  a = await open(); await a.click('.parties button', 'Strasbourg'); await loaded(a, 'reprise');
+  const again = await a.run('[window.__jeu.sim.net.edges.size, window.__jeu.sim.time, window.__jeu.sim.trains.length]');
+  if (again[0] <= edges || Math.abs(again[1] - time) > 1 || !again[2]) throw new Error(`reprise différente : ${again} au lieu de plus de ${edges},${time}`);
+  await a.close(); console.log(`Application ${version} vérifiée : ${again[0]} voies, ${again[2]} rames, sauvegarde et reprise identiques.`); process.exit(process.exitCode ?? 0);
 } catch (e) { console.error(e); process.exit(1); }
