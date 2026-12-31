@@ -1,4 +1,4 @@
-import { DEPOT, KINDS, LINE_COLORS, STATION, TRAIN, type TrackKind } from '../core/catalog';
+import { DEPOT, KINDS, LINE_COLORS, slotsOf, STATION, TRAIN, type TrackKind } from '../core/catalog';
 import { angDiff, at, Projection } from '../core/geo';
 import type { Anchor, DepotPlan, Level, Plan, Reshape } from '../core/network';
 import type { Mode, Region } from '../core/region';
@@ -110,8 +110,8 @@ export class Game {
 
   /** Dépôt placé tout seul près d'un terminus de la ligne, si l'endroit s'y prête. */
   autoDepot(id: number) {
-    const l = this.sim.lines.get(id)!, n = Math.max(4, Math.ceil(this.sim.needed(l) * 1.3)), p = this.sim.suggestDepot(l, n, this.sim.opt.usure ? 1 : 0); if (!p) return this.toast('Aucun emplacement libre le long de la ligne : place le dépôt à la main', true);
-    const r = this.sim.buildDepot(p, n, this.sim.opt.usure ? 1 : 0); if (typeof r === 'string') return this.toast(r, true); this.toast(`${r.name} construit : ${n} places`); this.cam.goto(r.x, r.y, 0.6); this.emit();
+    const l = this.sim.lines.get(id)!, n = Math.min(24, Math.max(4, Math.ceil(this.sim.needed(l) * slotsOf(TRAIN[l.type]) * 1.25))), p = this.sim.suggestDepot(l, n, this.sim.opt.usure ? 1 : 0); if (!p) return this.toast('Aucun emplacement libre le long de la ligne : place le dépôt à la main', true);
+    const r = this.sim.buildDepot(p, n, this.sim.opt.usure ? 1 : 0); if (typeof r === 'string') return this.toast(r, true); this.sim.updateLine(l, { depot: r.id }); this.toast(`${r.name} construit : ${n} places`); this.cam.goto(r.x, r.y, 0.6); this.emit();
   }
 
   // ───────── Souris et clavier ─────────

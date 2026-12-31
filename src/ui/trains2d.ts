@@ -6,7 +6,7 @@ const cache = new Map<string, string>();
 /** Éclaircit (f>1) ou assombrit (f<1) une couleur hexadécimale. */
 export function shade(hex: string, f: number): string {
   const k = hex + f.toFixed(2); let v = cache.get(k); if (v) return v;
-  const n = parseInt(hex.slice(1), 16), g = (c: number) => Math.round(f <= 1 ? c * f : 255 - (255 - c) / f);
+  const n = parseInt(hex.length === 4 ? hex.slice(1).replace(/./g, '$&$&') : hex.slice(1), 16), g = (c: number) => Math.round(f <= 1 ? c * f : 255 - (255 - c) / f);
   v = `rgb(${g(n >> 16)},${g((n >> 8) & 255)},${g(n & 255)})`; if (cache.size > 6000) cache.clear(); cache.set(k, v); return v;
 }
 /** x,y : centre au sol en pixels ; a : cap écran (y vers le bas) ; len, w : longueur et largeur en pixels ; gap : intervalle avant la caisse voisine. */

@@ -161,7 +161,9 @@ export class Sim {
     if (!this.opt.horaires) return first ? t : t + this.headway(l, t);
     const h = this.headway(l, t), z = Math.floor(t / 86400) * 86400 + l.min[d] * 60, x = first ? t : t + 30; return z + Math.ceil((x - z) / h) * h;
   }
-  private schedule(l: Line) {
+  /** Mise en route d'une ligne : le temps d'un aller-retour, un départ manqué n'est pas un défaut. */
+  private launch = new Map<number, number>();
+  private schedule(l: Line) { this.launch.set(l.id, this.time + this.cycle(l));
     for (const d of [0, 1] as const) {
       let t = this.time + 60 + this.lead(l, d); if (!this.inService(l, t)) t = this.nextStart(l, t, d);
       else if (d && !this.opt.horaires) { const h = this.headway(l, t), z = l.next[0] + this.phase(l, t); t = z + Math.ceil((t - z) / h) * h; }
@@ -334,7 +336,7 @@ export class Sim {
       if (!this.inService(l, due)) { l.next[d] = this.after(l, d, this.nextStart(l, due, d), true); continue; }
       const tr = this.trains.find((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time);
       if (tr) { tr.sched = due; tr.delay = 0; this.board(tr, 0); tr.st = 'dwell'; tr.t = this.time; tr.stop = 1; l.next[d] = this.after(l, d, due); l.trips++; }
-      else if (this.time > due + this.headway(l, due) * 0.9) { l.cancelled++; l.next[d] = this.after(l, d, due); if (l.cancelled % 5 === 1) this.alert(l.dep ? `Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : `${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
+      else if (this.time > due + this.headway(l, due) * 0.9) { l.next[d] = this.after(l, d, due); if (this.time < (this.launch.get(l.id) ?? 0)) continue; l.cancelled++; if (l.cancelled % 5 === 1) this.alert(l.dep ? `Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : `${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
     }
   }
 
