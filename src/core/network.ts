@@ -87,9 +87,12 @@ export class Network {
 
   importReal(r: Region) {
     const ids = r.real.nodes.map(([x, y]) => this.node(x, y).id);
+    // Un court raccord à voie unique entre deux doubles voies est un défaut du relevé : il ferait passer tout un centre-ville un train à la fois.
+    const two = new Set(r.real.edges.filter((e) => e.tracks === 2).flatMap((e) => [`${e.mode}${e.a}`, `${e.mode}${e.b}`]));
+    const stub = (e: Region['real']['edges'][number]) => e.tracks === 1 && two.has(`${e.mode}${e.a}`) && two.has(`${e.mode}${e.b}`) && (cumul(e.pts).at(-1) ?? 0) < (e.mode === 'rail' ? 200 : 400);
     for (const e of r.real.edges) {
       const kind: TrackKind = e.mode === 'rail' ? (e.v >= 250 ? 'hsl' : 'rail') : e.mode;
-      const n = this.edge(ids[e.a], ids[e.b], chaikin(e.pts, 3), { kind, tracks: e.tracks, elec: true, sig: 1, speeds: [], struct: [], imported: true });
+      const n = this.edge(ids[e.a], ids[e.b], chaikin(e.pts, 3), { kind, tracks: stub(e) ? 2 : e.tracks, elec: true, sig: 1, speeds: [], struct: [], imported: true });
       n.speeds = [[0, n.len, e.v]];
       if (e.mode !== 'tram') n.struct = this.bridges(n.pts, n.cum);
       if (e.mode === 'metro') n.struct = [[0, n.len, 'tunnel']];

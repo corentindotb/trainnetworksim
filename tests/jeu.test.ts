@@ -106,6 +106,13 @@ describe('options de partie', () => {
 });
 
 describe('exploitation', () => {
+  it('les courts raccords à voie unique du relevé ne coupent pas une double voie', () => {
+    const r = real('strasbourg'), s = new Sim(r, 'libre', true), one = [...s.net.edges.values()].filter((e) => e.kind === 'tram' && e.tracks === 1), dbl = (n: number) => [...s.net.edges.values()].some((e) => e.kind === 'tram' && e.tracks === 2 && (e.a === n || e.b === n));
+    expect(r.real.edges.filter((e) => e.mode === 'tram' && e.tracks === 1).length).toBeGreaterThan(one.length); expect(one.length).toBeGreaterThan(0); expect(one.filter((e) => e.len < 390 && dbl(e.a) && dbl(e.b))).toEqual([]);
+  });
+  it('une gare trop petite est désignée par une alerte', () => {
+    const { s, l } = shuttle(2, 2); const id = l.stops[1]; run(s, 0.2); s.net.stations.get(id)!.platforms = 0; run(s, 1.5); const a = s.alerts.find((q) => q.text.startsWith('Quais saturés'))!; expect(a.text).toContain(s.net.stations.get(id)!.name);
+  });
   it('une longue ligne se remplit vite depuis un dépôt éloigné de son terminus', () => {
     const s = new Sim(real('strasbourg'), 'confort', true, JSON.parse(gunzipSync(readFileSync('tests/donnees/partie-0.1.0.bin')).toString())); s.step(1); const S = [...s.net.stations.values()].filter((q) => q.mode === 'tram' && !q.depot); let best: number[] = [];
     for (const b of S) { if (b === S[0]) continue; const l = s.addLine([S[0].id, b.id], 'tram43e', '#f00'), m = l.error ? [] : s.paths.get(l.id)![0].els.filter((e) => e.t === 'p').map((e) => e.key as number); if (m.length > best.length) best = m; s.removeLine(l.id); }

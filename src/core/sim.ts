@@ -358,7 +358,12 @@ export class Sim {
     const ch = this.path(t)!.els.slice(t.ri, t.ri + 4).find((e) => e.chain)?.chain;
     if (ch && t.why === CROSS && t.wait > 240) for (const x of ch.edges) { const c = this.claims.get(x.e), since = this.time - t.wait; if (!c || c.t === t.id || this.time - c.seen > 5 || c.since > since) this.claims.set(x.e, { t: t.id, dir: x.fwd ? 1 : 0, since, seen: this.time }); }
     if (t.wait > 150 && Math.floor(w0 / 60) !== Math.floor(t.wait / 60) && this.ring(t)) this.pass.add(t.id); // blocage en rond : le régulateur fait passer celui-ci
-    if (w0 <= 900 && t.wait > 900) { const l = this.lines.get(t.line)!, q = this.pos(t, 0); this.alert(`${l.name} : train arrêté depuis 15 min (${t.why})`, `stuck${t.id}`, undefined, q?.x, q?.y); }
+    if (w0 <= 600 && t.wait > 600) {
+      let c: Train | undefined = t; for (let k = 0; k < 14 && c && !c.why.startsWith('quai occupé'); k++) c = this.byId.get(this.blk.get(c.id) ?? 0); // remonte la file jusqu'à la gare pleine
+      const l = this.lines.get(t.line)!, q = this.pos(t, 0), full = c && this.path(c)?.els.slice(c.ri, c.ri + 4).find((e) => e.t === 'p'), S = full && this.net.stations.get(full.key);
+      if (S && !S.depot) this.alert(`Quais saturés à ${S.name} : des trains attendent depuis 10 min. Ajoute des quais ou espace les départs`, `sat${S.id}`, S.id, S.x, S.y);
+      else this.alert(`${l.name} : train arrêté depuis 10 min (${t.why})`, `stuck${t.id}`, undefined, q?.x, q?.y);
+    }
   }
 
   private run(t: Train, dt: number) {
