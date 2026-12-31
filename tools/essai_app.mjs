@@ -23,7 +23,7 @@ async function open() {
   const until = async (js, what) => { for (let i = 0; i < 60; i++) { const v = await run(js); if (v) return v; await pause(500); } throw new Error('attente dépassée : ' + what); };
   const click = (sel, text) => until(`(() => { const e = [...document.querySelectorAll('${sel}')].find((x) => x.textContent.startsWith('${text}') && !x.disabled); e?.click(); return !!e; })()`, text);
   await send('Runtime.enable');
-  const close = async () => { const end = new Promise((ok) => app.once('exit', ok)); void run('window.bureau.quit()').catch(() => 0); await Promise.race([end, pause(15000).then(() => { throw new Error('l’application ne se ferme pas'); })]); };
+  const close = async () => { const end = new Promise((ok) => app.once('exit', ok)); const t0 = Date.now(); void run('window.bureau.quit()').catch(() => 0); const late = await Promise.race([end.then(() => false), pause(15000).then(() => true)]); if (late) { await Promise.race([end, pause(45000)]); throw new Error(app.exitCode === null ? 'l’application ne se ferme pas' : `fermeture trop lente : ${Date.now() - t0} ms`); } console.log(`Fermeture en ${Date.now() - t0} ms.`); };
   return { run, until, click, send, close };
 }
 

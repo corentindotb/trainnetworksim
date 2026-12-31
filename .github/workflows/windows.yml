@@ -22,12 +22,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run build
-      - name: Diagnostic provisoire de la fermeture
-        shell: bash
-        timeout-minutes: 9
-        continue-on-error: true
-        run: node node_modules/electron/install.js; ls node_modules/electron/dist | head -3; node tools/diag_fermeture.mjs 9500 12 quit; node tools/diag_fermeture.mjs 9501 3 croix
       - run: npm run dist
       - name: Lancer l'application et y jouer
         shell: bash
@@ -35,7 +29,7 @@ jobs:
         run: node tools/essai_app.mjs "release/win-unpacked/Grand Réseau.exe"
       - name: Mettre à jour la version 0.1.1 déjà installée
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

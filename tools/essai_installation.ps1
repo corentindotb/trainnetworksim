@@ -35,7 +35,7 @@ if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Grand 
 Attendre 'le jeu ouvert à la fin' 40 { Jeu } | Out-Null; Start-Sleep 3; Jeu | Stop-Process -Force; Start-Sleep 2
 
 # 2. l'ancienne partie s'ouvre et ses trains roulent
-node tools/essai_app.mjs "$dir\Grand Réseau.exe" --reprendre 'Ancienne partie'; if ($LASTEXITCODE) { throw 'ancienne partie illisible' }
+$env:JOURNAL = '1'; $rates = 0; 1..10 | ForEach-Object { "--- fermeture $_"; node tools/essai_app.mjs "$dir\Grand Réseau.exe" --reprendre 'Ancienne partie'; if ($LASTEXITCODE) { $rates++; Jeu | Stop-Process -Force; Start-Sleep 2 } }; "Fermetures ratées : $rates sur 10"; if ($rates) { throw 'ancienne partie illisible' }
 
 # 3. comme depuis le jeu : silencieux, puis réouverture
 Start-Process $Ancien '/S' -Wait; "Retour : $(Installee $Depart)"
