@@ -1,18 +1,26 @@
 // Simulation : trains, dépôts, réservations, horaires, voyageurs, finances.
-import { DEPOT, DIFFS, KINDS, slotsOf, STATION, TRAIN, type Difficulty, type Livery, type TrainType } from './catalog';
+import { canCouple, coupled, DEPOT, DIFFS, KINDS, slotsOf, STATION, TRAIN, UM_GAP, type Difficulty, type Livery, type TrainType } from './catalog';
 import { Demand, profile, type Assignment, type Service } from './demand';
 import { draw, WEATHER, type GameEvent } from './events';
 import { at as atEdge, hyp } from './geo';
 import { blockCount, laneAt, lanesOf, MAX_TRACKS, Network, Terrain, type DepotPlan, type Layout, type Plan, type Reshape, type Station, type TEdge } from './network';
 import type { Mode, Region } from './region';
-import { buildPath, depotPath, drive, reversePath, stopFront, type El, type Env, type Path } from './routing';
+import { buildPath, depotPath, drive, retime, reversePath, stopFront, type El, type Env, type Path } from './routing';
 
 export const MONTH = 30; // un jour simulé compte pour un mois dans les comptes
+/** Service d'une ligne : le premier dessert tout, les suivants sautent des arrêts. n : départs par cycle. */
+export interface Svc { name: string; skip: number[]; n: number }
+export const OMNIBUS = (): Svc => ({ name: 'Omnibus', skip: [], n: 1 });
+/** Ordre des départs : les services sont mêlés aussi régulièrement que possible. */
+export function pattern(sv: Svc[]): number[] { const N = sv.reduce((a, q) => a + q.n, 0), c = sv.map(() => 0), o: number[] = []; for (let i = 0; i < N; i++) { let b = 0; sv.forEach((q, k) => { c[k] += q.n; if (c[k] > c[b]) b = k; }); c[b] -= N; o.push(b); } return o.length ? o : [0]; }
+/** Voies suivies quand il y en a plusieurs par sens : au choix du régulateur, au milieu, ou à l'extérieur. */
+export type Voie = 'auto' | 'int' | 'ext';
 export interface Line {
   id: number; name: string; color: string; stops: number[]; type: string; fleet: number;
   peak: number; off: number; eve: number; start: number; end: number; // min, min, min, h, h
   min: [number, number]; // minute de départ à chaque terminus (option « horaires précis »)
   depot: number; dep: number; // dépôt choisi (0 : automatique), dépôt utilisé
+  sv: Svc[]; k: [number, number]; um: [number, number]; voie: Voie; // services, rang du prochain départ, rames par train en pointe et hors pointe
   active: boolean; next: [number, number]; error: string | null; liv?: Livery | null; // liv : livrée propre à la ligne
   delay: number; trips: number; late: number; cancelled: number; pax: number; paxY: number; load: number; rev: number; revY: number; cost: number; costY: number; tripsY: number; lateY: number;
 }
@@ -26,9 +34,9 @@ export interface Quai { st: number; k: number; s: number; g: 1 | -1; end: number
 export interface Lane { g: number; e: number; k: number; n: number }
 /** dir : 0 et 1 en ligne, 2 et 3 du dépôt vers chaque terminus, 4 et 5 pour y rentrer. */
 export interface Train {
-  id: number; line: number; dir: number; st: 'depot' | 'term' | 'run' | 'dwell'; s: number; v: number; a: number; stop: number; // prochain arrêt
+  id: number; line: number; dir: number; st: 'depot' | 'term' | 'run' | 'dwell' | 'um'; s: number; v: number; a: number; stop: number; // prochain arrêt
   t: number; sched: number; delay: number; wait: number; why: string; load: Load[]; pax: number; holds: Hold[]; ri: number; ma: number; cars: number;
-  vq: Quai[]; ln: Lane[]; wear: number; km: number; brk: number; limp: boolean; rep: number; // usure, km, fin de panne, marche dégradée, fin de révision
+  vq: Quai[]; ln: Lane[]; wear: number; km: number; brk: number; limp: boolean; rep: number; um: number[]; sv: number; let: number; // um : rames accouplées derrière celle-ci ; sv : service assuré ; let : début d'une attente pour se laisser doubler ; usure, km, fin de panne, marche dégradée, fin de révision
 }
 export type LinePaths = [Path, Path, Path | null, Path | null, Path | null, Path | null];
 interface Queue { to: number; fin: number; n: number; t: number }
@@ -36,7 +44,7 @@ export interface StStat { waiting: Queue[]; n: number; day: number; prev: number
 export interface Alert { t: number; text: string; x?: number; y?: number; key: string }
 export interface Options { horaires: boolean; usure: boolean; evenements: boolean }
 export const NO_OPT: Options = { horaires: false, usure: false, evenements: false };
-export interface Departure { t: number; line: Line; dest: string; delay: number; state: 'quai' | 'approche' | 'prevu'; voie: number | null; train: number }
+export interface Departure { t: number; line: Line; dest: string; delay: number; state: 'quai' | 'approche' | 'prevu'; voie: number | null; train: number; sv: string }
 export type Cat = 'billets' | 'subventions' | 'trains' | 'infra' | 'gares' | 'interets' | 'travaux' | 'materiel';
 export type Ledger = Record<Cat, number>;
 const emptyLedger = (): Ledger => ({ billets: 0, subventions: 0, trains: 0, infra: 0, gares: 0, interets: 0, travaux: 0, materiel: 0 });
@@ -119,12 +127,12 @@ export class Sim {
   // ───────── Lignes ─────────
   addLine(stops: number[], type: string, color: string, name?: string): Line {
     const used = new Set([...this.lines.values()].map((q) => q.name)); let n = this.lines.size + 1; while (used.has(`Ligne ${n}`)) n++;
-    const l: Line = { id: this.id++, name: name ?? `Ligne ${n}`, color, stops, type, fleet: 0, peak: 15, off: 30, eve: 60, start: 5, end: 23, min: [0, 0], depot: 0, dep: 0, active: true, next: [0, 0], error: null, delay: 0, trips: 0, late: 0, cancelled: 0, pax: 0, paxY: 0, load: 0, rev: 0, revY: 0, cost: 0, costY: 0, tripsY: 0, lateY: 0 };
+    const l: Line = { id: this.id++, name: name ?? `Ligne ${n}`, color, stops, type, fleet: 0, peak: 15, off: 30, eve: 60, start: 5, end: 23, min: [0, 0], depot: 0, dep: 0, sv: [OMNIBUS()], k: [0, 0], um: [1, 1], voie: 'auto', active: true, next: [0, 0], error: null, delay: 0, trips: 0, late: 0, cancelled: 0, pax: 0, paxY: 0, load: 0, rev: 0, revY: 0, cost: 0, costY: 0, tripsY: 0, lateY: 0 };
     if (TRAIN[type].modes[0] !== 'rail') { l.peak = 6; l.off = 10; l.eve = 20; }
     this.lines.set(l.id, l); this.changed(); l.min[1] = this.bestMin(l); this.schedule(l); return l;
   }
-  updateLine(l: Line, patch: Partial<Pick<Line, 'name' | 'color' | 'stops' | 'peak' | 'off' | 'eve' | 'start' | 'end' | 'active' | 'min' | 'depot'>>) {
-    Object.assign(l, patch); if (patch.stops) this.changed([l.id]); else if (patch.depot !== undefined) this.changed(); else if (Object.keys(patch).some((k) => k !== 'name' && k !== 'color')) this.dirty = true;
+  updateLine(l: Line, patch: Partial<Pick<Line, 'name' | 'color' | 'stops' | 'peak' | 'off' | 'eve' | 'start' | 'end' | 'active' | 'min' | 'depot' | 'sv' | 'um' | 'voie'>>) {
+    Object.assign(l, patch); if (patch.stops) for (const q of l.sv) q.skip = q.skip.filter((s) => l.stops.includes(s)); if (patch.sv) l.k = [0, 0]; if (patch.stops) this.changed([l.id]); else if (patch.depot !== undefined || patch.sv) this.changed(); else if (Object.keys(patch).some((k) => k !== 'name' && k !== 'color')) this.dirty = true;
     if (patch.peak || patch.off || patch.eve || patch.start !== undefined || patch.end !== undefined || patch.active || patch.stops || patch.min) this.schedule(l);
   }
   /** Changer de matériel revend les rames actuelles. */
@@ -148,13 +156,21 @@ export class Sim {
       const free = Math.floor(this.depotUse(l.dep).free / slotsOf(T)); if (d > free) return `${this.net.stations.get(l.dep)!.name} : ${free > 0 ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''} seulement` : 'complet'}. Agrandis-le`;
       if (!this.afford(d * T.price * 1e6)) return 'Fonds insuffisants'; this.book('materiel', -d * T.price * 1e6);
     } else if (d < 0) this.book('materiel', -d * T.price * 1e6 * 0.75);
-    for (let i = 0; i < d; i++) { const tr: Train = { id: this.id++, line: l.id, dir: 0, st: 'depot', s: 0, v: 0, a: 0, stop: 1, t: 0, sched: 0, delay: 0, wait: 0, why: '', load: [], pax: 0, holds: [], ri: 0, ma: 0, cars: T.cars, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0 }; this.trains.push(tr); this.byId.set(tr.id, tr); }
-    if (d < 0) { const mine = this.trains.filter((t) => t.line === l.id).sort((a, b) => (a.st === 'depot' ? 0 : 1) - (b.st === 'depot' ? 0 : 1) || b.wear - a.wear).slice(0, -d); for (const t of mine) { this.toDepot(t); this.byId.delete(t.id); } const kill = new Set(mine); this.trains = this.trains.filter((t) => !kill.has(t)); }
+    for (let i = 0; i < d; i++) { const tr: Train = { id: this.id++, line: l.id, dir: 0, st: 'depot', s: 0, v: 0, a: 0, stop: 1, t: 0, sched: 0, delay: 0, wait: 0, why: '', load: [], pax: 0, holds: [], ri: 0, ma: 0, cars: T.cars, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, um: [], sv: 0, let: 0 }; this.trains.push(tr); this.byId.set(tr.id, tr); }
+    if (d < 0) { const mine = this.trains.filter((t) => t.line === l.id).sort((a, b) => (a.st === 'depot' ? 0 : 1) - (b.st === 'depot' ? 0 : 1) || b.wear - a.wear).slice(0, -d); for (const t of mine) { this.toDepot(t.st === 'um' ? this.trains.find((q) => q.um.includes(t.id))! : t); this.byId.delete(t.id); } const kill = new Set(mine); this.trains = this.trains.filter((t) => !kill.has(t)); }
     const first = l.fleet === 0; l.fleet = n; this.dirty = true; this.manageAt = 0; if (first && n) this.schedule(l); return null;
   }
   cycle(l: Line): number { const p = this.paths.get(l.id); return p ? last(p[0].arr) + last(p[1].arr) + 2 * TRAIN[l.type].turn : 0; }
-  needed(l: Line) { const c = this.cycle(l); return c ? Math.max(1, Math.ceil((c + 60) / (Math.min(l.peak, l.off, l.eve) * 60))) : 0; }
-  headway(l: Line, t: number) { const h = (t / 3600) % 24; return 60 * ((h >= 6.5 && h < 9.5) || (h >= 16 && h < 19.5) ? l.peak : h >= 20.5 || h < 6.5 ? l.eve : l.off); }
+  /** Rames nécessaires pour tenir les fréquences, compositions comprises. */
+  needed(l: Line) { const c = this.cycle(l), n = (m: number) => Math.ceil((c + 60) / (m * 60)), M = this.umMax(l); return c ? Math.max(1, n(l.peak) * Math.min(l.um[0], M), n(Math.min(l.off, l.eve)) * Math.min(l.um[1], M)) : 0; }
+  private rush(t: number) { const h = (t / 3600) % 24; return (h >= 6.5 && h < 9.5) || (h >= 16 && h < 19.5); }
+  headway(l: Line, t: number) { const h = (t / 3600) % 24; return 60 * (this.rush(t) ? l.peak : h >= 20.5 || h < 6.5 ? l.eve : l.off); }
+  /** Nombre de rames accouplées que permettent le matériel et les quais. */
+  umMax(l: Line) { const T = TRAIN[l.type], q = Math.min(...l.stops.map((s) => this.net.stations.get(s)?.len ?? 0)); return canCouple(T) ? Math.max(1, Math.min(3, Math.floor((q + 5 + UM_GAP) / (T.len + UM_GAP)))) : 1; }
+  /** Composition voulue pour un départ à l'heure t. */
+  private want(l: Line, t: number) { return Math.min(l.um[this.rush(t) ? 0 : 1], this.umMax(l)); }
+  /** Service du j-ième départ à venir au terminus d. */
+  svAt(l: Line, d: 0 | 1, j = 0) { if (l.sv.length < 2) return 0; const p = pattern(l.sv), n = p.length; return p[(((l.k[d] + j) % n) + n) % n]; }
   private inService(l: Line, t: number) { const h = (t / 3600) % 24; return l.start < l.end ? h >= l.start && h < l.end : h >= l.start || h < l.end; }
   private nextStart(l: Line, t: number, dir: 0 | 1) { const d = Math.floor(t / 86400) * 86400 + l.start * 3600, x = d > t ? d : d + 86400; return x + (dir ? this.phase(l, x) : 0); }
   /** Décalage entre les deux terminus pour que chaque rame reparte sans attendre. */
@@ -181,7 +197,7 @@ export class Sim {
   // ───────── Parcours ─────────
   /** Après tout changement de réseau : recalcule les parcours et replace les trains. */
   changed(only?: number[]) {
-    this.dirty = true; this.usedCache = null; const old = new Map(this.paths), depots = [...this.net.stations.values()].filter((s) => s.depot), room = new Map(depots.map((d) => [d.id, d.depot!]));
+    this.dirty = true; this.usedCache = null; const old = new Map(this.trains.filter((t) => t.st !== 'depot' && t.st !== 'um').map((t) => [t.id, this.path(t)])); this.variants.clear(); this.mixed = [...this.lines.values()].some((l) => l.sv.length > 1 || TRAIN[l.type].v >= 200); const depots = [...this.net.stations.values()].filter((s) => s.depot), room = new Map(depots.map((d) => [d.id, d.depot!]));
     for (const l of this.lines.values()) {
       const T = TRAIN[l.type], reset = (e: string) => { l.error = e; l.dep = 0; this.paths.delete(l.id); };
       if (l.stops.length < 2) { reset('Il faut au moins deux gares'); continue; }
@@ -198,16 +214,22 @@ export class Sim {
     for (const id of this.stats.keys()) if (!this.net.stations.has(id)) this.stats.delete(id);
     this.occ.clear(); this.nocc.clear(); this.pocc.clear(); this.lock.clear(); this.claims.clear(); this.manageAt = 0;
     for (const t of this.trains) {
-      t.holds = []; if (t.st === 'depot') continue; const a = old.get(t.line)?.[t.dir], b = this.paths.get(t.line)?.[t.dir];
-      if (!a || !b || a.stops.length !== b.stops.length || a.stops.some((q, i) => q.st !== b.stops[i].st) || only?.includes(t.line)) { this.toDepot(t); continue; }
-      if (Math.abs(a.L - b.L) >= 1) { // tracé retouché : le train garde sa place entre les deux mêmes gares
-        const T = TRAIN[this.lines.get(t.line)!.type], i = Math.max(1, t.stop), a0 = stopFront(a, i - 1, T.len), a1 = stopFront(a, i, T.len), b0 = stopFront(b, i - 1, T.len), b1 = stopFront(b, i, T.len); t.s = b0 + ((t.s - a0) / Math.max(1, a1 - a0)) * (b1 - b0);
+      t.holds = []; if (t.st === 'depot' || t.st === 'um') continue; const a = old.get(t.id), b = this.path(t), same = !!a && !!b && a.stops.length === b.stops.length && a.stops.every((q, i) => q.st === b.stops[i].st);
+      if (!a || !b || a.stops[0].st !== b.stops[0].st || last(a.stops).st !== last(b.stops).st || only?.includes(t.line) || (!same && Math.abs(a.L - b.L) >= 1)) { this.toDepot(t); continue; }
+      if (!same) this.rejoin(t, a, b);
+      else if (Math.abs(a.L - b.L) >= 1) { // tracé retouché : le train garde sa place entre les deux mêmes gares
+        const T = this.typeOf(t), i = Math.max(1, t.stop), a0 = stopFront(a, i - 1, T.len), a1 = stopFront(a, i, T.len), b0 = stopFront(b, i - 1, T.len), b1 = stopFront(b, i, T.len); t.s = b0 + ((t.s - a0) / Math.max(1, a1 - a0)) * (b1 - b0);
       }
       this.regrab(t);
     }
   }
+  /** Le service a changé en route : le train vise le premier arrêt qu'il peut encore marquer. */
+  private rejoin(t: Train, a: Path, b: Path) {
+    const T = this.typeOf(t), far = t.s + (t.st === 'run' ? (t.v * t.v) / (1.6 * T.b) + 10 : 1); let i = 1; while (i < b.stops.length - 1 && stopFront(b, i, T.len) < far) i++;
+    t.sched += a.dep[Math.max(0, t.stop - 1)] - b.dep[i - 1]; t.stop = i; if (t.st === 'dwell' && Math.abs(stopFront(b, i - 1, T.len) - t.s) > 1) t.st = 'run';
+  }
   private regrab(t: Train) {
-    const p = this.path(t)!, T = TRAIN[this.lines.get(t.line)!.type], tail = t.s - T.len, was = t.vq, ln = t.ln; t.ri = 0; t.vq = []; t.ln = []; this.tent.clear();
+    const p = this.path(t)!, T = this.typeOf(t), tail = t.s - T.len, was = t.vq, ln = t.ln; t.ri = 0; t.vq = []; t.ln = []; this.tent.clear();
     // chaque train garde sa voie, même si la section en a gagné une
     p.legs.forEach((g, i) => { const q = ln.find((x) => x.e === g.e), n = this.net.edges.get(g.e)!.tracks; if (q && g.s1 >= tail && g.s0 <= t.s) { const k = q.n === n ? q.k : q.k < q.n / 2 ? q.k : n - (q.n - q.k); if (lanesOf(n, g.fwd, this.right(this.net.edges.get(g.e)!)).includes(k)) this.tent.set(i, k); } });
     for (let i = 0; i < p.els.length; i++) { const e = p.els[i]; if (e.s0 >= t.s && i > 0) break; t.ri = i + 1; if (e.s1 >= tail) { this.take(t, i, was.find((q) => q.st === e.key)?.k); if (e.t === 'b' && e.single) this.grabLock(t, e.arr * 8, p.legs[e.leg].fwd, e.s1); } }
@@ -222,10 +244,16 @@ export class Sim {
   /** Livrée d'une ligne : la sienne, sinon celle de la compagnie, sinon les couleurs d'origine. */
   livery(l?: Line): Livery | null { return l?.liv ?? this.liv; }
   /** Matériel d'une rame. */
-  typeOf(t: Train): TrainType { return TRAIN[this.lines.get(t.line)!.type]; }
+  typeOf(t: Train): TrainType { return coupled(TRAIN[this.lines.get(t.line)!.type], 1 + t.um.length); }
 
   // ───────── Réservations ─────────
-  path(t: Train): Path | null | undefined { return this.paths.get(t.line)?.[t.dir]; }
+  path(t: Train): Path | null | undefined { return this.pathFor(t.line, t.dir, t.dir < 2 ? t.sv : 0, 1 + t.um.length); }
+  private variants = new Map<number, Path | null>(); private mixed = false;
+  /** Parcours d'un service donné, pour un train de n rames. Même tracé que l'omnibus : seuls les arrêts et la longueur changent. */
+  pathFor(line: number, dir: number, sv: number, n: number): Path | null | undefined {
+    const P = this.paths.get(line)?.[dir]; if (!P || (!sv && n < 2)) return P; const key = line * 1000 + n * 100 + sv * 10 + dir, had = this.variants.get(key); if (had !== undefined) return had;
+    const l = this.lines.get(line)!, S = l.sv[sv], p = S || !sv ? retime(this.net, P, sv ? P.stops.filter((q, i) => !i || i === P.stops.length - 1 || q.rev || !S.skip.includes(q.st)) : P.stops, coupled(TRAIN[l.type], n)) : null; this.variants.set(key, p); return p;
+  }
   private take(t: Train, i: number, want?: number) {
     const p = this.path(t)!, e = p.els[i]; if (t.holds.some((h) => h.idx === i)) return; let key = e.key;
     if (e.t === 'b') {
@@ -260,8 +288,19 @@ export class Sim {
     }
     if (b >= 0) this.tent.set(leg, b); return b;
   }
-  /** Trains à laisser passer devant : ceux qui roulent vite ou s'arrêtent peu. */
-  private quick(t: Train) { return TRAIN[this.lines.get(t.line)!.type].v >= 200; }
+  /** Trains qui prennent les voies intérieures : ceux qui roulent vite ou sautent des arrêts. */
+  private quick(t: Train) { const l = this.lines.get(t.line)!; return l.voie === 'auto' ? TRAIN[l.type].v >= 200 || (t.dir < 2 && !!l.sv[t.sv]?.skip.length) : l.voie === 'int'; }
+  /** Un train plus rapide arrive-t-il derrière ? Une voie de la gare doit rester libre pour qu'il passe devant. */
+  private yields(t: Train, p: Path): boolean {
+    if (!this.mixed || t.dir > 1 || t.stop < 2 || (t.let && this.time - t.let > 270)) return false; const i = p.stopEl[t.stop - 1], S = this.net.stations.get(p.els[i].key)!, g = p.legs[p.els[i].leg], nx = p.stops[t.stop].st;
+    if (this.net.layout(S).tracks.length < 3 || !g || lanesOf(this.net.edges.get(g.e)!.tracks, g.fwd, this.right(this.net.edges.get(g.e)!)).length > 1) return false; const me = this.typeOf(t);
+    for (const o of this.trains) {
+      if (o === t || o.st !== 'run' || o.dir > 1 || o.v < 8 || o.brk) continue; const q = this.path(o)!, j = q.els.findIndex((e) => e.t === 'p' && e.key === S.id && e.s0 > o.s); if (j < 0 || q.els[j].s0 - o.s > o.v * 170) continue;
+      const h = q.legs[q.els[j].leg]; if (!h || h.e !== g.e || h.fwd !== g.fwd) continue; const k = q.els.findIndex((e, z) => z > j && e.t === 'p' && e.key === nx); if (k < 0) continue;
+      if ((!q.stopEl.includes(k) || this.typeOf(o).v > me.v + 35) && this.platformFree(o, j)) { t.let ||= this.time; t.why = 'laisse passer un train plus rapide'; return true; }
+    }
+    return false;
+  }
   /** Position latérale de la voie k d'un tronçon, dans le sens de la marche. */
   private side(p: Path, leg: number, k: number) { const g = p.legs[leg], n = this.net.edges.get(g.e)!.tracks; return laneAt(k, n) * (g.fwd ? 1 : -1); }
   private move(t: Train, p: Path, e: El): Move { return { t: t.id, a: e.arr, b: e.out, xa: this.side(p, e.leg - 1, Math.max(0, this.pick(t, p, e.leg - 1))), xb: this.side(p, e.leg, Math.max(0, this.pick(t, p, e.leg))) }; }
@@ -327,7 +366,7 @@ export class Sim {
   }
   private release(t: Train, tail: number) { for (let i = t.holds.length - 1; i >= 0; i--) if (t.holds[i].end < tail) { this.free(t, t.holds[i]); t.holds.splice(i, 1); } if (t.vq.length && t.vq[0].end < tail) t.vq = t.vq.filter((q) => q.end >= tail); if (t.ln.length > 1) { const L = this.path(t)!.legs; if (L[t.ln[0].g].s1 < tail - 120) t.ln.shift(); } }
   /** Rangement immédiat, quand le parcours n'existe plus. En service normal, les rames rentrent par la voie. */
-  private toDepot(t: Train) { for (const h of t.holds) this.free(t, h); t.holds = []; t.vq = []; t.ln = []; t.st = 'depot'; t.dir = 0; t.s = t.v = t.a = 0; t.load = []; t.pax = 0; t.why = ''; t.brk = 0; t.t = this.time + 120; }
+  private toDepot(t: Train) { for (const i of t.um) { const u = this.byId.get(i); if (u) Object.assign(u, { st: 'depot', t: this.time + 120, limp: false }); } t.um = []; t.sv = 0; t.let = 0; for (const h of t.holds) this.free(t, h); t.holds = []; t.vq = []; t.ln = []; t.st = 'depot'; t.dir = 0; t.s = t.v = t.a = 0; t.load = []; t.pax = 0; t.why = ''; t.brk = 0; t.t = this.time + 120; }
 
   // ───────── Boucle ─────────
   step(dt: number) {
@@ -345,40 +384,44 @@ export class Sim {
 
   /** Fait sortir les rames à temps pour chaque départ prévu, et rentrer celles qui n'ont plus rien à faire. */
   private manage(l: Line) {
-    const P = this.paths.get(l.id)!, T = TRAIN[l.type], av: [number[], number[]] = [[], []], now = this.time, mine = this.trains.filter((t) => t.line === l.id), len = [last(P[0].arr), last(P[1].arr)];
+    const P = this.paths.get(l.id)!, T = TRAIN[l.type], now = this.time, mine = this.trains.filter((t) => t.line === l.id && t.st !== 'um'), len = [last(P[0].arr), last(P[1].arr)]; interface Disp { at: number; n: number; id: number } const av: [Disp[], Disp[]] = [[], []];
     for (const t of mine) {
-      if (t.st === 'depot' || t.dir > 3) continue;
-      if (t.st === 'term') av[t.dir as 0 | 1].push(Math.max(now, t.t)); else if (t.dir < 2) { if (!t.limp) av[1 - t.dir].push(t.sched + len[t.dir] + Math.max(0, t.delay) + T.turn); } else av[t.dir - 2].push(Math.max(now, t.sched + last(this.path(t)!.arr) + Math.max(0, t.delay)) + T.dwell);
+      if (t.st === 'depot' || t.dir > 3) continue; const q = { n: 1 + t.um.length, id: t.id, at: 0 };
+      if (t.st === 'term') av[t.dir as 0 | 1].push({ ...q, at: Math.max(now, t.t) }); else if (t.dir < 2) { if (!t.limp) av[1 - t.dir].push({ ...q, at: t.sched + last(this.path(t)!.arr) + Math.max(0, t.delay) + T.turn }); } else av[t.dir - 2].push({ ...q, at: Math.max(now, t.sched + last(this.path(t)!.arr) + Math.max(0, t.delay)) + T.dwell });
     }
-    av[0].sort((a, b) => a - b); av[1].sort((a, b) => a - b); const own = [av[0].slice(), av[1].slice()];
+    const own = av.map((A, d) => { A.sort((a, b) => a.at - b.at); const w = this.want(l, l.next[d]); return A.slice().sort((a, b) => +(a.n !== w) - +(b.n !== w) || a.at - b.at); }); // les compositions voulues servent d'abord
     if (l.active && l.dep) {
-      const lead = [this.lead(l, 0), this.lead(l, 1)], far = now + Math.max(...lead) + 900, nx: [number, number] = [l.next[0], l.next[1]];
+      const lead = [this.lead(l, 0), this.lead(l, 1)], far = now + Math.max(...lead) + 900, nx: [number, number] = [l.next[0], l.next[1]], cnt = [0, 0], ready = mine.filter((q) => q.st === 'depot' && q.t <= now && q.rep <= now).sort((a, b) => a.wear - b.wear);
       for (let k = 0; k < 80; k++) {
         const d = nx[0] <= nx[1] ? 0 : 1, due = nx[d]; if (due > far) break;
         if (!this.inService(l, due)) { nx[d] = this.after(l, d, this.nextStart(l, due, d), true); continue; }
-        const h = this.headway(l, due), i = av[d].length ? av[d][0] - due : Infinity; let ok = i <= 45; if (ok) av[d].shift();
-        else if (P[2 + d] && due - lead[d] <= now && this.roomAt(P[d].stops[0].st, now + lead[d])) { const t = mine.filter((q) => q.st === 'depot' && q.t <= now && q.rep <= now).sort((a, b) => a.wear - b.wear)[0]; if (t) { this.sortie(t, d); ok = true; } }
-        if (!ok && i < h * 0.9) { ok = true; av[d].shift(); } // faute de mieux, le train en retard assurera le départ
-        if (ok) { const a = av[1 - d], x = due + len[d] + T.turn; let j = a.length; while (j && a[j - 1] > x) j--; a.splice(j, 0, x); }
-        nx[d] = this.after(l, d, due);
+        const h = this.headway(l, due), w = this.want(l, due), A = av[d], fits = (n?: number) => A.findIndex((q) => q.at - due <= 45 && (!n || q.n === n)); let i = fits(w), n = 0;
+        if (i < 0) {
+          const any = fits(); if (P[2 + d] && due - lead[d] <= now && ready.length && (any < 0 || ready.length >= w) && this.roomAt(P[d].stops[0].st, now + lead[d])) { n = Math.min(w, ready.length); this.sortie(ready.splice(0, n), d); }
+          else i = any >= 0 ? any : A.length && A[0].at - due < h * 0.9 ? 0 : -1; // faute de mieux, le train en retard assurera le départ
+        }
+        if (i >= 0) n = A.splice(i, 1)[0].n;
+        if (n) { const a = av[1 - d], sv = this.svAt(l, d, cnt[d]), x = due + (sv ? last(this.pathFor(l.id, d, sv, 1)!.arr) : len[d]) + T.turn; let j = a.length; while (j && a[j - 1].at > x) j--; a.splice(j, 0, { at: x, n, id: 0 }); }
+        cnt[d]++; nx[d] = this.after(l, d, due);
       }
     }
-    for (const t of mine) if (t.st === 'term' && t.t <= now) { const d = t.dir as 0 | 1, rank = own[d].indexOf(Math.max(now, t.t)); if (!this.useful(l, d, Math.max(0, rank), 2400)) this.rentree(t); }
+    for (const t of mine) if (t.st === 'term' && t.t <= now) { const d = t.dir as 0 | 1, rank = own[d].findIndex((q) => q.id === t.id); if (!this.useful(l, d, Math.max(0, rank), 2400)) this.rentree(t); }
   }
   /** Un quai restera-t-il au terminus pour une rame de plus, qui y serait à l'heure `at` ? On compte celles déjà en route, vides ou non, sauf celles du dépôt qui seront arrivées et reparties bien avant. */
   private roomAt(st: number, at: number) {
     let n = 0; for (const t of this.trains) {
-      if (t.st === 'depot' || t.dir > 3) continue; const p = this.path(t); if (!p) continue;
+      if (t.st === 'depot' || t.st === 'um' || t.dir > 3) continue; const p = this.path(t); if (!p) continue;
       if (t.st === 'term') { if (p.stops[0].st === st) n++; } else if (last(p.stops).st === st && (t.dir > 1 ? Math.max(this.time, t.sched + last(p.arr) + Math.max(0, t.delay)) > at - 480 : t.stop >= p.stops.length - 1)) n++;
     }
     return n < Math.max(1, this.net.stations.get(st)!.platforms - (n ? 1 : 0));
   }
   /** Le n-ième train disponible au terminus d partira-t-il bientôt ? */
   private useful(l: Line, d: 0 | 1, n: number, within: number) { let due = l.next[d]; if (!l.active) return false; for (let k = 0; k <= n; k++) { if (!this.inService(l, due) || due - this.time > within) return false; if (k < n) due = this.after(l, d, due); } return true; }
-  private sortie(t: Train, d: 0 | 1) { const T = TRAIN[this.lines.get(t.line)!.type]; Object.assign(t, { dir: 2 + d, st: 'dwell', s: T.len, v: 0, a: 0, stop: 1, t: this.time, sched: this.time, delay: 0, wait: 0, ri: 1, holds: [], vq: [], ln: [] }); this.tent.clear(); this.take(t, 0); t.ma = this.path(t)!.els[0].s1; }
+  /** Sort du dépôt une ou plusieurs rames accouplées. */
+  private sortie(U: Train[], d: 0 | 1) { const t = U[0]; for (const u of U.slice(1)) { u.st = 'um'; u.holds = []; } t.um = U.slice(1).map((u) => u.id); const T = this.typeOf(t); Object.assign(t, { sv: 0, let: 0, dir: 2 + d, st: 'dwell', s: T.len, v: 0, a: 0, stop: 1, t: this.time, sched: this.time, delay: 0, wait: 0, ri: 1, holds: [], vq: [], ln: [] }); this.tent.clear(); this.take(t, 0); t.ma = this.path(t)!.els[0].s1; }
   /** Envoie au dépôt une rame à quai à un terminus. */
   private rentree(t: Train): boolean {
-    const l = this.lines.get(t.line)!, d = t.dir as 0 | 1, p = this.paths.get(l.id)?.[4 + d]; if (!p || t.dir > 1) return false; const T = TRAIN[l.type], keep = t.holds.filter((h) => h.t === 'p').slice(0, 1); for (const h of t.holds) if (!keep.includes(h)) this.free(t, h);
+    const d = t.dir as 0 | 1; if (d > 1 || !this.paths.get(t.line)?.[4 + d]) return false; const T = this.typeOf(t), p = this.pathFor(t.line, 4 + d, 0, 1 + t.um.length)!, keep = t.holds.filter((h) => h.t === 'p').slice(0, 1); for (const h of t.holds) if (!keep.includes(h)) this.free(t, h);
     t.dir = 4 + d; t.st = 'dwell'; t.stop = 1; t.s = T.len; t.ln = []; this.tent.clear(); t.v = t.a = 0; t.sched = Math.max(this.time, t.t); t.t = t.sched; t.delay = 0; t.wait = 0; t.ri = 1; t.holds = keep.map((h) => ({ ...h, idx: 0, end: p.els[0].s1 })); if (!keep.length) this.take(t, 0); t.ma = p.els[0].s1; return true;
   }
 
@@ -387,20 +430,20 @@ export class Sim {
     for (const d of [0, 1] as const) {
       const due = l.next[d]; if (this.time < due) continue;
       if (!this.inService(l, due)) { l.next[d] = this.after(l, d, this.nextStart(l, due, d), true); continue; }
-      const tr = this.trains.find((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time);
-      if (tr) { tr.sched = due; tr.delay = 0; this.board(tr, 0); tr.st = 'dwell'; tr.t = this.time; tr.stop = 1; l.next[d] = this.after(l, d, due); l.trips++; }
-      else if (this.time > due + this.headway(l, due) * 0.9) { l.next[d] = this.after(l, d, due); if (this.time < (this.launch.get(l.id) ?? 0)) continue; l.cancelled++; if (l.cancelled % 5 === 1) this.alert(l.dep ? `Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : `${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
+      const here = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time), w = this.want(l, due), tr = here.find((t) => 1 + t.um.length === w) ?? here[0];
+      if (tr) { tr.sv = this.svAt(l, d); l.k[d]++; tr.let = 0; tr.sched = due; tr.delay = 0; this.board(tr, 0); tr.st = 'dwell'; tr.t = this.time; tr.stop = 1; l.next[d] = this.after(l, d, due); l.trips++; }
+      else if (this.time > due + this.headway(l, due) * 0.9) { l.next[d] = this.after(l, d, due); l.k[d]++; if (this.time < (this.launch.get(l.id) ?? 0)) continue; l.cancelled++; if (l.cancelled % 5 === 1) this.alert(l.dep ? `Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : `${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
     }
   }
 
   private leave(t: Train) {
-    const p = this.path(t)!, T = TRAIN[this.lines.get(t.line)!.type];
-    if (this.time < t.sched + p.dep[t.stop - 1] && t.dir < 2) return;
+    const p = this.path(t)!, T = this.typeOf(t);
+    if ((this.time < t.sched + p.dep[t.stop - 1] && t.dir < 2) || this.yields(t, p)) return;
     const st = p.stopEl[t.stop - 1];
     // autorisation nécessaire au-delà du quai avant de fermer les portes
     if (t.ma <= Math.max(t.s, p.els[st].s1) + 1 && !this.extend(t, p, T, Math.max(t.s, p.els[st].s1) + 2, t.wait > 1500 || this.pass.delete(t.id))) { this.stuck(t); return; }
     if (t.dir < 2 && (t.stop > 1 || t.wait > 60)) this.board(t, t.stop - 1);
-    t.st = 'run'; t.wait = 0; t.a = 0;
+    t.st = 'run'; t.wait = 0; t.a = 0; t.let = 0;
   }
   private dt = 1;
   private stuck(t: Train) {
@@ -417,7 +460,7 @@ export class Sim {
   }
 
   private run(t: Train, dt: number) {
-    const l = this.lines.get(t.line)!, p = this.path(t)!, T = TRAIN[l.type], E = this.env, end = stopFront(p, t.stop, T.len), b = T.b * E.grip, brake = (t.v * t.v) / (2 * b * 0.86);
+    const l = this.lines.get(t.line)!, p = this.path(t)!, T = this.typeOf(t), E = this.env, end = stopFront(p, t.stop, T.len), b = T.b * E.grip, brake = (t.v * t.v) / (2 * b * 0.86);
     const ok = t.ma >= end || this.extend(t, p, T, Math.min(end, t.s + brake * 1.15 + t.v * 4 + 60), t.wait > 1500 || (t.v < 0.2 && this.pass.delete(t.id)));
     const stopEnd = p.els[p.stopEl[t.stop]].s1, lim = Math.min(end, t.ri >= p.els.length || t.ma >= stopEnd ? end : Math.max(t.s, t.ma - 3));
     E.power = t.limp ? 0.5 : 1; E.vmax = ((t.limp ? Math.min(80, T.v) : T.v) * this.sky) / 3.6;
@@ -427,7 +470,7 @@ export class Sim {
     if (!ok && t.v < 0.2) this.stuck(t); else if (t.v > 1) t.wait = 0;
     if (ds) {
       const c = (ds / 1000) * T.km; l.cost += c * MONTH; this.book('trains', -c * MONTH); t.km += ds / 1000;
-      if (this.opt.usure) { t.wear += ds / 1000 / T.rev; const x = (t.wear - 0.55) / 0.45; if (x > 0 && !t.brk && !t.limp && Math.random() < (dt * Math.min(4, x * x)) / 36000) this.fail(t, l); }
+      if (this.opt.usure) { t.wear += ds / 1000 / T.rev; for (const i of t.um) this.byId.get(i)!.wear += ds / 1000 / T.rev; const x = (t.wear - 0.55) / 0.45; if (x > 0 && !t.brk && !t.limp && Math.random() < (dt * Math.min(4, x * x)) / 36000) this.fail(t, l); }
     }
     this.release(t, t.s - T.len);
     if (end - t.s < 0.15 || (end - t.s < 0.8 && dt > 0.5)) this.arrive(t, l, p, T, end);
@@ -455,7 +498,7 @@ export class Sim {
   }
   /** Met la rame à quai au départ du parcours d, prête à partir à l'heure t. */
   private settle(t: Train, st: number, d: 0 | 1, ready: number) {
-    const T = TRAIN[this.lines.get(t.line)!.type], keep = t.holds.filter((h) => h.t === 'p' && h.key === st).slice(0, 1), S = this.net.stations.get(st)!, q = t.vq.find((x) => x.st === st), g = q && (-q.g as 1 | -1), Y = this.net.layout(S); for (const h of t.holds) if (!keep.includes(h)) this.free(t, h);
+    const T = this.typeOf(t), keep = t.holds.filter((h) => h.t === 'p' && h.key === st).slice(0, 1), S = this.net.stations.get(st)!, q = t.vq.find((x) => x.st === st), g = q && (-q.g as 1 | -1), Y = this.net.layout(S); for (const h of t.holds) if (!keep.includes(h)) this.free(t, h);
     t.dir = d; t.ln = []; this.tent.clear(); const P = this.path(t)!; t.st = 'term'; t.s = T.len; t.stop = 1; t.t = ready; t.wait = 0; t.why = ''; t.holds = keep.map((h) => ({ ...h, idx: 0, end: P.els[0].s1 })); t.vq = q ? [{ st, k: q.k, s: 0, g: g!, end: Y.u1 + Y.throat + 5, dv: q.k !== this.inline(t, P, S, Y, P.els[0]) }] : []; if (!keep.length) this.take(t, 0); t.ri = 1; t.ma = P.els[0].s1;
   }
 
@@ -491,7 +534,7 @@ export class Sim {
     for (const s of this.stats.values()) for (let i = s.waiting.length - 1; i >= 0; i--) { const q = s.waiting[i], w = this.time - q.t; if (w > 2700) { const g = w > 7200 ? q.n : Math.ceil(q.n * 0.08); q.n -= g; s.n -= g; s.lost += g; if (q.n <= 0) s.waiting.splice(i, 1); } }
   }
   private board(t: Train, i: number): number {
-    const l = this.lines.get(t.line)!, T = TRAIN[l.type], p = this.path(t)!, st = p.stops[i].st, s = this.stat(st); let room = T.cap - t.pax, on = 0;
+    const l = this.lines.get(t.line)!, T = this.typeOf(t), p = this.path(t)!, st = p.stops[i].st, s = this.stat(st); let room = T.cap - t.pax, on = 0;
     if (!s.waiting.length) return 0; const ahead = new Set(p.stops.slice(i + 1).map((q) => q.st));
     const list = s.waiting.filter((q) => ahead.has(q.to)).sort((a, b) => a.t - b.t);
     for (const q of list) {
@@ -512,18 +555,23 @@ export class Sim {
     for (const l of this.lines.values()) {
       const P = this.paths.get(l.id); if (!P || !l.active || !l.fleet || !l.dep) continue;
       // l'intervalle réel dépend aussi du nombre de rames disponibles
-      const real = this.cycle(l) / 60 / l.fleet, plan = (l.peak + l.off) / 2, h = Math.max(plan, real), wait = h < 12 ? h / 2 : 6 + (h - 12) * 0.16, extra = Math.min(25, l.delay / 60) + Math.max(0, l.load - 0.75) * 25;
-      for (const d of [0, 1] as const) sv.push({ line: l.id, dir: d, stops: P[d].stops.map((q) => ix(q.st)), arr: P[d].arr.map((x) => x / 60), dep: P[d].dep.map((x) => x / 60), wait, extra, min: this.opt.horaires && real <= plan * 1.05 ? l.min[d] : undefined, every: l.off });
+      const real = (this.cycle(l) / 60 / l.fleet) * Math.min((l.um[0] + l.um[1]) / 2, this.umMax(l)), plan = (l.peak + l.off) / 2, h = Math.max(plan, real), wait = (h: number) => (h < 12 ? h / 2 : 6 + (h - 12) * 0.16), extra = Math.min(25, l.delay / 60) + Math.max(0, l.load - 0.75) * 25;
+      const all = l.sv.reduce((a, q) => a + q.n, 0), one = l.sv.length < 2; for (const d of [0, 1] as const) {
+        const Q = l.sv.map((_, i) => this.pathFor(l.id, d, i, 1)!), add = (stops: number[], arr: number[], dep: number[], h: number) => sv.push({ line: l.id, dir: d, stops: stops.map(ix), arr: arr.map((x) => x / 60), dep: dep.map((x) => x / 60), wait: wait(h), extra, min: one && this.opt.horaires && real <= plan * 1.05 ? l.min[d] : undefined, every: l.off });
+        Q.forEach((p, i) => l.sv[i].n && add(p.stops.map((q) => q.st), p.arr, p.dep, (h * all) / l.sv[i].n)); if (one) continue;
+        // entre deux gares desservies par tous les services, on prend le premier train qui passe
+        const both = Q[0].stops.map((q) => q.st).filter((s) => Q.every((p, i) => !l.sv[i].n || p.stops.some((q) => q.st === s))), mean = (k: 'arr' | 'dep') => both.map((s) => Q.reduce((a, p, i) => a + (l.sv[i].n / all) * p[k][p.stops.findIndex((q) => q.st === s)], 0)); if (both.length > 1) add(both, mean('arr'), mean('dep'), h);
+      }
     }
     const st = [...ids.keys()].map((id) => { const s = this.net.stations.get(id)!; return { id, x: s.x, y: s.y, mode: s.mode }; });
     this.asg = sv.length ? this.demand.assign(st, sv, this.fare) : null;
     // réaiguille les voyageurs déjà en gare
     for (const [id, s] of this.stats) { const w = s.waiting; s.waiting = []; s.n = 0; const d = s.day; for (const q of w) this.enqueue(id, q.fin, q.n); s.day = d; }
   }
-  /** Heures de départ prévues au terminus d, entre deux instants. */
-  plan(l: Line, d: 0 | 1, t0: number, t1: number): number[] {
-    const o: number[] = []; let t = l.next[d]; for (let k = 0; k < 400 && t > t0; k++) { t -= this.headway(l, t - 1); if (this.inService(l, t) && t < t1 && t >= t0) o.unshift(t); }
-    t = l.next[d]; for (let k = 0; k < 800 && t < t1; k++) { if (this.inService(l, t)) { if (t >= t0) o.push(t); t = this.after(l, d, t); } else t = this.after(l, d, this.nextStart(l, t, d), true); } return o;
+  /** Départs prévus au terminus d entre deux instants, avec leur service. */
+  plan(l: Line, d: 0 | 1, t0: number, t1: number): { t: number; sv: number }[] {
+    const o: { t: number; sv: number }[] = []; let t = l.next[d], j = 0; for (let k = 0; k < 400 && t > t0; k++) { t -= this.headway(l, t - 1); if (this.inService(l, t)) { j--; if (t < t1 && t >= t0) o.unshift({ t, sv: this.svAt(l, d, j) }); } }
+    t = l.next[d]; j = 0; for (let k = 0; k < 800 && t < t1; k++) { if (this.inService(l, t)) { if (t >= t0) o.push({ t, sv: this.svAt(l, d, j) }); j++; t = this.after(l, d, t); } else t = this.after(l, d, this.nextStart(l, t, d), true); } return o;
   }
   /** Prochains départs d'une gare, comme sur un tableau d'affichage. */
   departures(id: number, max = 10): Departure[] {
@@ -531,15 +579,15 @@ export class Sim {
     for (const l of this.lines.values()) {
       const P = this.paths.get(l.id); if (!P || !l.fleet) continue;
       for (const d of [0, 1] as const) {
-        const p = P[d], i = p.stops.findIndex((q) => q.st === id); if (i < 0 || i === p.stops.length - 1) continue; const dest = this.net.stations.get(last(p.stops).st)?.name ?? '';
+        const end = last(P[d].stops).st, at = (p: Path | null | undefined) => (p && end !== id ? p.stops.findIndex((q) => q.st === id) : -1), dest = this.net.stations.get(end)?.name ?? '', nom = (i: number) => (l.sv.length > 1 ? l.sv[i]?.name ?? '' : ''); if (at(P[d]) < 0) continue;
         for (const t of this.trains) {
-          if (t.line !== l.id || t.dir !== d || t.st === 'depot' || t.st === 'term') continue; const here = t.st === 'dwell' && t.stop === i + 1; if (!here && t.stop > i) continue;
-          const q = t.vq.find((x) => x.st === id), at = t.sched + p.dep[i]; o.push({ t: at, line: l, dest, delay: Math.max(0, here ? now - at : t.delay), state: here ? 'quai' : 'approche', voie: q ? q.k + 1 : null, train: t.id });
+          if (t.line !== l.id || t.dir !== d || t.st === 'depot' || t.st === 'term' || t.st === 'um') continue; const p = this.path(t), i = at(p); if (i < 0) continue; const here = t.st === 'dwell' && t.stop === i + 1; if (!here && t.stop > i) continue;
+          const q = t.vq.find((x) => x.st === id), h = t.sched + p!.dep[i]; o.push({ t: h, line: l, dest, delay: Math.max(0, here ? now - h : t.delay), state: here ? 'quai' : 'approche', voie: q ? q.k + 1 : null, train: t.id, sv: nom(t.sv) });
         }
         if (!l.active) continue; let due = l.next[d]; const w = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term').sort((a, b) => a.t - b.t);
-        for (let k = 0; k < max && due < now + 5 * 3600; k++) {
+        for (let k = 0, j = 0, n = 0; n < max && k < 200 && due < now + 5 * 3600; k++) {
           if (!this.inService(l, due)) { due = this.after(l, d, this.nextStart(l, due, d), true); continue; }
-          const t = i === 0 ? w[k] : undefined, v = t?.vq.find((x) => x.st === id); o.push({ t: due + p.dep[i], line: l, dest, delay: Math.max(0, now - due), state: t ? 'quai' : 'prevu', voie: v ? v.k + 1 : null, train: t?.id ?? 0 }); due = this.after(l, d, due);
+          const sv = this.svAt(l, d, j), p = this.pathFor(l.id, d, sv, 1), i = at(p), t = i === 0 ? w[j] : undefined, v = t?.vq.find((x) => x.st === id); j++; if (i >= 0) { n++; o.push({ t: due + p!.dep[i], line: l, dest, delay: Math.max(0, now - due), state: t ? 'quai' : 'prevu', voie: v ? v.k + 1 : null, train: t?.id ?? 0, sv: nom(sv) }); } due = this.after(l, d, due);
         }
       }
     }
@@ -603,10 +651,10 @@ export class Sim {
     return { v: 2, region: this.region.id, regionName: this.region.name, diff: this.diff.id, opt: this.opt, net: this.net.toJSON(), lines: [...this.lines.values()], trains: this.trains.map(({ holds, ri, ma, ...t }) => t), time: this.time, money: this.money, debt: this.debt, fare: this.fare, day: this.day, paxDay: this.paxDay, paxPrev: this.paxPrev, red: this.red, over: this.over, liv: this.liv, led: this.led, hist: this.hist, stats: [...this.stats], events: this.events, nextEv: this.nextEv, id: this.id };
   }
   private load(j: any) {
-    this.net = Network.from(this.terrain, j.net); for (const l of j.lines) this.lines.set(l.id, { min: [0, 0], depot: 0, dep: 0, ...l });
+    this.net = Network.from(this.terrain, j.net); for (const l of j.lines) this.lines.set(l.id, { min: [0, 0], depot: 0, dep: 0, sv: [OMNIBUS()], k: [0, 0], um: [1, 1], voie: 'auto', ...l });
     for (const k of ['time', 'money', 'debt', 'fare', 'day', 'paxDay', 'paxPrev', 'red', 'over', 'led', 'hist', 'id'] as const) (this as any)[k] = j[k]; this.liv = j.liv ?? null;
     this.opt = { ...NO_OPT, ...j.opt }; this.events = j.events ?? []; this.nextEv = j.nextEv ?? this.time + 20 * 3600;
-    this.stats = new Map(j.stats); this.trains = j.trains.map((t: any) => ({ a: 0, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, ...t, holds: [], ri: 0, ma: 0 })); for (const t of this.trains) this.byId.set(t.id, t);
+    this.stats = new Map(j.stats); this.trains = j.trains.map((t: any) => ({ a: 0, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, um: [], sv: 0, let: 0, ...t, holds: [], ri: 0, ma: 0 })); for (const t of this.trains) this.byId.set(t.id, t);
     // parcours d'abord, trains ensuite : on les considère inchangés
     const paths = () => { for (const l of this.lines.values()) { const T = TRAIN[l.type], p = buildPath(this.net, l.stops, T); if ('why' in p) continue; const P: LinePaths = [p, reversePath(this.net, p, T), null, null, null, null]; if (l.dep) for (const d of [0, 1] as const) { const q = depotPath(this.net, l.dep, d ? last(l.stops) : l.stops[0], l.stops, T); P[2 + d] = q; P[4 + d] = q && reversePath(this.net, q, T); } this.paths.set(l.id, P); } };
     paths(); this.changed(); if ((j.v ?? 1) >= 2) return;

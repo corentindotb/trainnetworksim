@@ -1,5 +1,5 @@
 // Dessin du réseau, des gares, des dépôts, des étiquettes et des trains sur le canevas superposé.
-import { DEPOT, KINDS, slotsOf, TRAIN } from '../core/catalog';
+import { DEPOT, KINDS, slotsOf, TRAIN, UM_GAP } from '../core/catalog';
 import { at, clamp, cumul, simplify, slice, type Flat } from '../core/geo';
 import { LANE, laneAt, lanesOf, type DepotPlan, type Layout, type Network, type Plan, type Reshape, type Station, type TEdge } from '../core/network';
 import type { Region } from '../core/region';
@@ -220,7 +220,7 @@ export class Painter {
   }
   /** Position à l'écran d'un point de la rame, voie à quai et place au dépôt comprises. */
   private spot(sim: Sim, t: Train, x: number, c: Camera, w: number) {
-    const dep = t.st === 'depot', P = sim.paths.get(t.line), p = dep ? P?.[2] ?? P?.[3] : sim.path(t); if (!p) return null; const q = sim.posOn(p, x), T = TRAIN[sim.lines.get(t.line)!.type], over = x < 0 ? x : x > p.L ? x - p.L : 0, e = sim.net.edges.get(Math.abs(q.e))!;
+    const dep = t.st === 'depot', P = sim.paths.get(t.line), p = dep ? P?.[2] ?? P?.[3] : sim.path(t); if (!p) return null; const q = sim.posOn(p, x), over = x < 0 ? x : x > p.L ? x - p.L : 0, e = sim.net.edges.get(Math.abs(q.e))!;
     // voie suivie, avec un passage en douceur d'une section à la suivante
     const L = p.legs, lat = (i: number) => { const g = L[i], E = sim.net.edges.get(g.e)!, k = t.ln.find((z) => z.g === i)?.k ?? lanesOf(E.tracks, g.fwd, sim.right(E))[0]; return laneAt(k, E.tracks) * (g.fwd ? 1 : -1); }, i = q.g, z0 = x - L[i].s0, z1 = L[i].s1 - x;
     let d = lat(i); for (const [z, j] of [[z0, i - 1], [z1, i + 1]]) { const R = Math.min(45, (L[i].s1 - L[i].s0) / 2); if (z < R && L[j]) d += ((lat(j) - d) / 2) * (1 - smooth(0, 1, Math.max(0, z) / R)); }
@@ -234,9 +234,9 @@ export class Painter {
   private trains(sim: Sim, c: Camera, v: View) {
     const g = this.g, cars: { c: Car; col: string }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; this.berths(sim);
     for (const t of sim.trains) {
-      if (t.st === 'depot' && c.k < 0.9) continue; const l = sim.lines.get(t.line)!, T = TRAIN[l.type], s0 = t.st === 'depot' ? T.len + 4 : t.s, z = pose(T, c.k), h = this.spot(sim, t, s0, c, z.w); if (!h) continue; const m = T.len * c.k + 200; if (h.x < -m || h.y < -m || h.x > c.w + m || h.y > c.h + m) continue;
+      if ((t.st === 'depot' && c.k < 0.9) || t.st === 'um') continue; const l = sim.lines.get(t.line)!, T = TRAIN[l.type], s0 = t.st === 'depot' ? T.len + 4 : t.s, z = pose(T, c.k), h = this.spot(sim, t, s0, c, z.w); if (!h) continue; const m = sim.typeOf(t).len * c.k + 200; if (h.x < -m || h.y < -m || h.x > c.w + m || h.y > c.h + m) continue;
       const sel = (v.sel?.t === 'train' && v.sel.id === t.id) || (v.hover?.t === 'train' && v.hover.id === t.id); let u = 0;
-      for (const q of z.cars) {
+      for (let r = 0; r <= t.um.length; r++, u += UM_GAP * c.k) for (const q of z.cars) {
         const a = this.spot(sim, t, s0 - u / c.k, c, z.w)!, b = this.spot(sim, t, s0 - (u + q.len) / c.k, c, z.w)!, dx = a.x - b.x, dy = a.y - b.y, first = u === 0; u += q.len + z.gap; if (dx * dx + dy * dy < 0.01) continue; const an = Math.atan2(dy, dx);
         if (first && n > 0.3 && t.st !== 'depot' && !a.tun && z.w > 3) beams.push({ x: a.x, y: a.y - z.w * 0.25, a: an, w: z.w });
         if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > c.w + 30 || Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > c.h + 60) continue;
@@ -247,7 +247,7 @@ export class Painter {
     if (c.k < 0.3 || !drawCars(g, cars.map((k) => k.c), c.w, c.h, g.canvas.width / c.w, n)) for (const k of cars.sort((a, b) => a.c.y - b.c.y)) drawFar(g, k.c, k.col); this.sheds(sim, c);
   }
   /** Milieu et demi-longueur d'une rame à l'écran, pour la souris. */
-  target(sim: Sim, t: Train, c: Camera) { const z = pose(TRAIN[sim.lines.get(t.line)!.type], c.k), q = this.spot(sim, t, t.s - z.total / 2 / c.k, c, z.w); return q && { x: q.x, y: q.y - z.w * 0.5, r: Math.max(12, z.total * 0.45) }; }
+  target(sim: Sim, t: Train, c: Camera) { const z = pose(TRAIN[sim.lines.get(t.line)!.type], c.k), L = z.total * (1 + t.um.length), q = this.spot(sim, t, t.s - L / 2 / c.k, c, z.w); return q && { x: q.x, y: q.y - z.w * 0.5, r: Math.max(12, L * 0.45) }; }
 
   // ───────── Événements et météo ─────────
   private marks(sim: Sim, c: Camera, v: View) {

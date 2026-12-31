@@ -66,6 +66,9 @@ export function reversePath(net: Network, p: Path, t: TrainType): Path {
   return finish(net, legs, [...p.stops].reverse().map((q) => ({ st: q.st, s: p.L - q.s, rev: q.rev })), t);
 }
 
+/** Même tracé, autres arrêts ou autre longueur de train : services express et rames accouplées. */
+export const retime = (net: Network, p: Path, stops: Stop[], t: TrainType): Path => finish(net, p.legs, stops, t);
+
 /** Point d'arrêt de l'avant du train pour l'arrêt i. */
 export function stopFront(p: { stops: Stop[]; L: number }, i: number, len: number) {
   return i === 0 ? len : i === p.stops.length - 1 ? p.L : p.stops[i].s + len / 2;
