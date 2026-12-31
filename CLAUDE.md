@@ -8,3 +8,7 @@ Jeu en français (interface, commentaires et messages de commit). Voir `README.m
 - Après toute modification du réseau, passer par `Sim.changed()` : parcours et réservations y sont recalculés.
 - Une voie unique se réserve d'un bloc jusqu'au prochain point de croisement (`Chain` dans `routing.ts`) ; c'est ce qui évite les interblocages.
 - Un jour simulé vaut un mois dans les comptes (`MONTH`).
+- L'interface se rafraîchit plusieurs fois par seconde : déclarer les composants hors des panneaux (`parts.tsx`) et garder une saisie en cours dans un état local, sinon champs et curseurs se réinitialisent.
+- Une ligne ne roule qu'avec un dépôt relié (`Line.dep`) ayant assez de places ; `dir` vaut 0 ou 1 en ligne, 2 à 5 pour les trajets de dépôt.
+- Une sauvegarde d'une version précédente doit toujours se rouvrir (`Sim.load`, `tests/donnees`).
+- Publier : monter la version dans `package.json`, puis créer la version `vX.Y.Z` sur GitHub ; le workflow y joint les fichiers.

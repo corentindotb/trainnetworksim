@@ -7,6 +7,10 @@
   Var majTitre
   Var majTexte
 
+  ; electron-builder ne les fournit plus dès qu'on remplace sa vérification « jeu ouvert »
+  !include "getProcessInfo.nsh"
+  Var pid
+
   !macro customInit
     StrCpy $majTrouvee "0"
     StrCpy $majDemandee "0"
