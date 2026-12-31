@@ -47,7 +47,7 @@ export function buildPath(net: Network, stops: number[], t: TrainType): Path | P
     if (i === stops.length - 1) break;
     const nx = net.stations.get(stops[i + 1]); if (!nx) return { from: st.id, to: stops[i + 1], why: 'Gare supprimée' };
     const r = route(net, st.node, nx.node, inE, t);
-    if (!r) return { from: st.id, to: nx.id, why: `Pas de voie utilisable entre ${st.name} et ${nx.name}` };
+    if (!r) return { from: st.id, to: nx.id, why: `Pas de voie utilisable entre ${st.name} et ${nx.name}. Si le train doit rebrousser, ajoute la gare intermédiaire ; vérifie aussi la caténaire` };
     if (inE && (r[0].e === inE || !net.smooth(net.edges.get(inE)!, net.edges.get(r[0].e)!, st.node))) out[i].rev = true;
     for (const q of r) { const L = net.edges.get(q.e)!.len; legs.push({ ...q, s0: s, s1: s + L }); s += L; }
     inE = r[r.length - 1].e;

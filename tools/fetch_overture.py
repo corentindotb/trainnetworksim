@@ -21,6 +21,8 @@ ROOT = f"overturemaps-us-west-2/release/{RELEASE}/"
 LAYERS = {
     "segment": ("theme=transportation/type=segment", ["id", "subtype", "class", "names", "rail_flags", "geometry"],
                 lambda t: pc.or_(pc.equal(t["subtype"], "rail"), pc.is_in(t["class"], pa.array(["motorway", "trunk", "primary", "secondary"])))),
+    "street": ("theme=transportation/type=segment", ["class", "geometry"],
+               lambda t: pc.is_in(t["class"], pa.array(["tertiary", "residential", "unclassified", "living_street"]))),
     "water": ("theme=base/type=water", ["subtype", "class", "names", "geometry"], None),
     "land_cover": ("theme=base/type=land_cover", ["subtype", "cartography", "geometry"],
                    lambda t: pc.is_in(t["subtype"], pa.array(["forest", "urban"]))),
@@ -33,6 +35,8 @@ LAYERS = {
 }
 
 def footer_index(layer):
+    if layer == "street":
+        layer = "segment"
     p = os.path.join(CACHE, f"idx_{RELEASE}_{layer}.pkl")
     if os.path.exists(p):
         return pickle.load(open(p, "rb"))

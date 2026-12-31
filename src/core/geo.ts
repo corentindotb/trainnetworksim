@@ -117,3 +117,13 @@ export class SegGrid<T> {
     return o;
   }
 }
+
+/** Arrondit les angles (Chaikin) en gardant les extrémités. */
+export function chaikin(p: Flat, it: number): Flat {
+  for (let k = 0; k < it && p.length > 4; k++) {
+    const o: Flat = [p[0], p[1]];
+    for (let i = 0; i + 3 < p.length; i += 2) { const a = i ? 0.25 : 0, b = i + 4 < p.length ? 0.75 : 1; if (a) o.push(p[i] + (p[i + 2] - p[i]) * a, p[i + 1] + (p[i + 3] - p[i + 1]) * a); if (b < 1) o.push(p[i] + (p[i + 2] - p[i]) * b, p[i + 1] + (p[i + 3] - p[i + 1]) * b); }
+    o.push(p[p.length - 2], p[p.length - 1]); p = o;
+  }
+  return p;
+}

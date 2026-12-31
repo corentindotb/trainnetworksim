@@ -56,6 +56,18 @@ def exporter(r):
         m = [l.simplify(12 if k != "secondary" else 18) for g in lines(m) for l in lines(g.intersection(frame))]
         rd[k] = [flat(l.coords) for l in m if l.length > (60 if k != "secondary" else 250)]
 
+    # rues : tertiaires partout, dessertes locales seulement au cœur de la région
+    ter, loc = [], []
+    for x in rows("street"):
+        g = geom(x)
+        if x["class"] == "tertiary": ter += lines(g.intersection(frame))
+        else:
+            c = g.centroid
+            if math.hypot(c.x, c.y) < 14_000: loc += lines(g)
+    for k, gs, tol, mn in (("tertiary", ter, 15, 200), ("local", loc, 7, 70)):
+        m = linemerge(gs) if gs else None
+        rd[k] = [flat(l.simplify(tol).coords) for l in (lines(m) if m else []) if l.length > mn]
+
     st = []
     for x in rows("infrastructure"):
         k = x["class"]

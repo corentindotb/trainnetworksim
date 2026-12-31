@@ -1,6 +1,6 @@
 // Le réseau construit : nœuds, arêtes (voies), gares ; tracé assisté, coûts, découpe.
 import { KINDS, STATION, type TrackKind } from './catalog';
-import { angDiff, at, clamp, cumul, hyp, nearestOn, radius3, reversed, SegGrid, slice, type Flat } from './geo';
+import { angDiff, at, chaikin, clamp, cumul, hyp, nearestOn, radius3, reversed, SegGrid, slice, type Flat } from './geo';
 import type { Mode, Region } from './region';
 import { nameAt } from './importer';
 
@@ -82,7 +82,7 @@ export class Network {
     const ids = r.real.nodes.map(([x, y]) => this.node(x, y).id);
     for (const e of r.real.edges) {
       const kind: TrackKind = e.mode === 'rail' ? (e.v >= 250 ? 'hsl' : 'rail') : e.mode;
-      const n = this.edge(ids[e.a], ids[e.b], e.pts, { kind, tracks: e.tracks, elec: true, sig: 1, speeds: [], struct: [], imported: true });
+      const n = this.edge(ids[e.a], ids[e.b], chaikin(e.pts, 3), { kind, tracks: e.tracks, elec: true, sig: 1, speeds: [], struct: [], imported: true });
       n.speeds = [[0, n.len, e.v]];
       if (e.mode !== 'tram') n.struct = this.bridges(n.pts, n.cum);
       if (e.mode === 'metro') n.struct = [[0, n.len, 'tunnel']];
@@ -125,9 +125,12 @@ export class Network {
   }
   /** Le passage direct (sans rebroussement) est-il possible de e vers f au nœud n ? */
   smooth(e: TEdge, f: TEdge, n: number) {
-    if (e === f) return false;
-    const lim = e.kind === 'tram' || f.kind === 'tram' ? 2.5 : 1.15;
-    return Math.abs(angDiff(this.heading(f, n), this.heading(e, n) + Math.PI)) < lim;
+    if (e === f) return false; const dev = (x: TEdge, y: TEdge) => Math.abs(angDiff(this.heading(y, n), this.heading(x, n) + Math.PI));
+    const d = dev(e, f), lim = e.kind === 'tram' || f.kind === 'tram' ? 2.5 : e.imported && f.imported ? 1.57 : 1.15; if (d < lim) return true;
+    // Bifurcations importées : la squelettisation fausse les angles, mais une branche mène toujours quelque part.
+    if (!e.imported || !f.imported || d > 2) return false;
+    const best = (x: TEdge, y: TEdge) => this.adj.get(n)!.every((i) => { const z = this.edges.get(i)!; return z === x || z === y || dev(x, z) >= dev(x, y); });
+    return best(e, f) || best(f, e);
   }
 
   private tangents(a: Anchor): number[] {
