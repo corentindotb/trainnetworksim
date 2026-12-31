@@ -25,7 +25,7 @@ $empreinte = (Get-FileHash "$parties\p-essai.json").Hash
 # 1. à la main : l'installateur doit reconnaître l'ancienne version et la remplacer sans rien demander d'autre
 Start-Process $Nouveau
 $f = Attendre "la fenêtre de l'installateur" 60 { Fenetre }; Start-Sleep 1; Photo 'essai-installateur.png'; $t = Textes $f; "Installateur : $t"
-if ($t -notmatch '0\.1\.0' -or $t -notmatch 'Mettre') { throw "l'ancienne version n'est pas annoncée" }
+if ($t -notmatch '0\.1\.0' -or $t -notmatch 'Mettre') { throw "l'ancienne version n'est pas annoncée" }; if ($t -notmatch 'Suivant >') { throw 'boutons dans une autre langue' }
 Attendre 'le bouton Suivant' 10 { Appuyer (Fenetre) 'Suivant|Installer' } | Out-Null
 $fin = Attendre "la fin de l'installation" 180 { $w = Fenetre; if ($w) { $x = Textes $w; if ($x -match 'Fermer|Terminer') { $x } elseif ($x -match 'Dossier cible|Parcourir|tous les utilisateurs') { throw "question inutile : $x" } } }
 "Fin : $fin"; Photo 'essai-installe.png'; Attendre 'le bouton de fin' 10 { Appuyer (Fenetre) 'Fermer|Terminer' } | Out-Null

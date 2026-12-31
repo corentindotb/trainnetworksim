@@ -37,6 +37,9 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "language": "1036",
+      "installerLanguages": [
+        "fr_FR"
+      ],
       "artifactName": "GrandReseau-Installation-${version}.${ext}"
     },
     "portable": {

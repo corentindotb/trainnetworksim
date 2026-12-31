@@ -28,7 +28,9 @@
       ${if} $majAvant == "${VERSION}"
         StrCpy $majTitre "Réparer ${PRODUCT_NAME}"
       ${endIf}
-      StrCpy $majTexte "La version $majAvant est déjà installée dans :$\r$\n$INSTDIR$\r$\n$\r$\nElle sera remplacée par la version ${VERSION} au même endroit. Tes parties et tes réglages sont conservés.$\r$\n$\r$\nClique sur Suivant pour lancer la mise à jour."
+      ; chemin abrégé au milieu, pour tenir sur une ligne
+      System::Call 'shlwapi::PathCompactPathEx(t .R9, t "$INSTDIR", i 50, i 0)'
+      StrCpy $majTexte "La version $majAvant est déjà installée dans :$\r$\n$R9$\r$\n$\r$\nElle sera remplacée par la version ${VERSION} au même endroit. Tes parties et tes réglages sont conservés.$\r$\n$\r$\nClique sur Suivant pour lancer la mise à jour."
     ${endIf}
   !macroend
 
