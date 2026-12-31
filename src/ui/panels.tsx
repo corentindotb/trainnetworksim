@@ -2,7 +2,8 @@ import { Component, type ComponentChildren } from 'preact';
 import { useEffect, useMemo, useReducer, useState } from 'preact/hooks';
 import { DEPOT, KINDS, LINE_COLORS, slotsOf, STATION, TRAIN, TRAINS, type TrackKind, type TrainType } from '../core/catalog';
 import type { Mode } from '../core/region';
-import type { Cat, Departure, Line, Train } from '../core/sim';
+import type { Cat, Departure, Line, Train, Upgrade } from '../core/sim';
+import { MAX_TRACKS, type TEdge } from '../core/network';
 import { SPEEDS, type Game, type Tool } from './game';
 import { Graph } from './graph';
 import { GameMenu } from './menus';
@@ -41,7 +42,7 @@ function Bar({ g }: { g: Game }) {
     const o = g.track, p = g.plan, K = KINDS[o.kind];
     return <div class="barre"><div class="opts">
       <label>Type<select value={o.kind} onChange={(e) => g.setKind(e.currentTarget.value as TrackKind)}>{Object.entries(KINDS).map(([k, q]) => <option key={k} value={k}>{q.label}, {q.v} km/h</option>)}</select></label>
-      <Seg label="Nombre de voies" v={o.tracks} o={[[1, 'Voie unique'], [2, 'Double voie']]} set={(v) => up(() => { o.tracks = v; g.replan(); })} />
+      <label>Voies <Step label="voies" v={o.tracks} min={1} max={MAX_TRACKS} set={(v) => up(() => { o.tracks = v; g.replan(); })} /></label>
       <Seg label="Niveau" v={o.level} o={[['auto', 'Au sol'], ['viaduc', 'Viaduc'], ['tunnel', 'Tunnel']]} set={(v) => up(() => { o.level = v; g.replan(); })} />
       {K.mode === 'rail' && <Seg label="Alimentation" v={o.elec} o={[[true, 'Électrifiée'], [false, 'Sans caténaire']]} set={(v) => up(() => { o.elec = v; g.replan(); })} />}
     </div><p class="touches"><span class={g.shift && !g.ctrl ? 'on' : ''}><kbd>Maj</kbd>tout droit</span><span class={g.ctrl ? 'on' : ''}><kbd>Ctrl</kbd>suivre la ligne réelle</span></p>
@@ -117,13 +118,14 @@ function DepotPanel({ g, id }: { g: Game; id: number }) {
     {T.length > 0 && <><h3>Rames</h3><ul class="rames">{T.map((t, i) => <li key={t.id}><button onClick={() => t.st !== 'depot' && g.select({ t: 'train', id: t.id })}><i style={{ background: s.lines.get(t.line)!.color }} /><b>{TRAIN[s.lines.get(t.line)!.type].name} n° {i + 1}</b><small>{where(g, t)}</small></button>{s.opt.usure && <Wear w={t.wear} />}</li>)}</ul></>}
     <footer><button class="rouge" onClick={() => { s.demolish('station', id); g.select(null); g.toast('Démoli. Ctrl+Z pour annuler'); }}>Démolir</button></footer></section>;
 }
-const Better = ({ g, id, w, t, d }: { g: Game; id: number; w: 'double' | 'elec' | 'sig'; t: string; d: string }) => <button class="amel" onClick={() => { const r = g.sim.upgradeEdge(id, w); if (r) g.toast(r, true); g.emit(); }}><b>{t}</b><span>{d}</span><i>{eur(g.sim.upgradeCost(id, w))}</i></button>;
+const Better = ({ g, ids, w, t, d }: { g: Game; ids: number[]; w: Upgrade; t: string; d: string }) => <button class="amel" onClick={() => { const r = g.sim.upgradeEdge(ids, w); if (r) g.toast(r, true); g.emit(); }}><b>{t}</b><span>{d}</span><i>{eur(ids.reduce((a, i) => a + g.sim.upgradeCost(i, w), 0))}</i></button>;
+const tracksName = (n: number) => (n === 1 ? 'unique' : n === 2 ? 'double' : `${n} voies`), nextTrack = ['', 'Les trains se croisent sans attendre', 'La troisième voie sert dans les deux sens, pour doubler', 'Deux voies par sens : les rapides doublent les lents', 'Une voie centrale de plus, dans les deux sens', 'Trois voies par sens'];
 function EdgePanel({ g, id }: { g: Game; id: number }) {
-  const s = g.sim, e = s.net.edges.get(id); if (!e) return null; const K = KINDS[e.kind], vm = Math.min(...e.speeds.map((q) => q[2])), vM = Math.max(...e.speeds.map((q) => q[2])), len = (t: string) => e.struct.reduce((a, q) => a + (q[2] === t ? q[1] - q[0] : 0), 0);
+  const [far, setFar] = useState(false), s = g.sim, e = s.net.edges.get(id); if (!e) return null; const ids = far ? s.net.section(id) : [id], some = (f: (q: TEdge) => boolean) => ids.filter((i) => f(s.net.edges.get(i)!)), wide = some((q) => q.tracks <= e.tracks && q.tracks < MAX_TRACKS), dark = some((q) => !q.elec), old = some((q) => q.sig < 2); const K = KINDS[e.kind], vm = Math.min(...e.speeds.map((q) => q[2])), vM = Math.max(...e.speeds.map((q) => q[2])), len = (t: string) => e.struct.reduce((a, q) => a + (q[2] === t ? q[1] - q[0] : 0), 0);
   return <section class="fiche"><Head kicker={e.spur ? 'Raccordement de dépôt' : e.imported ? 'Réseau existant' : 'Voie construite'} close={() => g.select(null)}><h2>{K.label}</h2></Head>
     {e.slow && <p class="conseil">Trains limités à {e.slow} km/h : {e.fault ? 'panne de signalisation' : 'travaux en cours'}.</p>}
-    <div class="stats"><Stat l="Longueur" v={`${nf(e.len / 1000, 1)} km`} /><Stat l="Voies" v={e.tracks === 2 ? 'double' : 'unique'} /><Stat l="Vitesse" v={vm === vM ? `${vm} km/h` : `${vm} à ${vM} km/h`} /><Stat l="Alimentation" v={e.elec ? 'électrique' : 'aucune'} /><Stat l="Signalisation" v={e.sig === 2 ? 'renforcée' : 'standard'} /><Stat l="Ponts / tunnels" v={`${nf(len('pont') / 1000, 1)} / ${nf(len('tunnel') / 1000, 1)} km`} /></div>
-    {!e.spur && <><h3>Améliorer</h3><button class="amel" onClick={() => g.startEdit(id)}><b>Déplacer la voie</b><span>Reprends son tracé en tirant des poignées</span><i>selon tracé</i></button>{e.tracks === 1 && <Better g={g} id={id} w="double" t="Doubler la voie" d="Les trains se croisent sans attendre" />}{!e.elec && <Better g={g} id={id} w="elec" t="Électrifier" d="Ouvre la ligne au matériel électrique" />}{e.sig === 1 && <Better g={g} id={id} w="sig" t="Renforcer la signalisation" d="Cantons plus courts, trains plus rapprochés" />}</>}
+    <div class="stats"><Stat l="Longueur" v={`${nf(e.len / 1000, 1)} km`} /><Stat l="Voies" v={tracksName(e.tracks)} /><Stat l="Vitesse" v={vm === vM ? `${vm} km/h` : `${vm} à ${vM} km/h`} /><Stat l="Alimentation" v={e.elec ? 'électrique' : 'aucune'} /><Stat l="Signalisation" v={e.sig === 2 ? 'renforcée' : 'standard'} /><Stat l="Ponts / tunnels" v={`${nf(len('pont') / 1000, 1)} / ${nf(len('tunnel') / 1000, 1)} km`} /></div>
+    {!e.spur && <><h3>Améliorer</h3><Seg label="Étendue des travaux" v={far} o={[[false, 'Cette section'], [true, 'De gare à gare']]} set={setFar} />{e.tracks < MAX_TRACKS && <Better g={g} ids={wide} w="voie" t={e.tracks === 1 ? 'Doubler la voie' : `Passer à ${e.tracks + 1} voies`} d={nextTrack[e.tracks]} />}{dark.length > 0 && <Better g={g} ids={dark} w="elec" t="Électrifier" d="Ouvre la ligne au matériel électrique" />}{old.length > 0 && <Better g={g} ids={old} w="sig" t="Renforcer la signalisation" d="Cantons plus courts, trains plus rapprochés" />}<button class="amel" onClick={() => g.startEdit(id)}><b>Déplacer la voie</b><span>Reprends son tracé en tirant des poignées</span><i>selon tracé</i></button></>}
     <footer>{!e.spur && <button class="rouge" onClick={() => { s.demolish('edge', id); g.select(null); g.toast('Démoli. Ctrl+Z pour annuler'); }}>Démolir</button>}</footer></section>;
 }
 const move = (t: Train) => (t.st === 'dwell' || t.st === 'term' ? 'portes ouvertes' : t.v < 0.3 ? 'à l’arrêt' : t.a > 0.08 ? 'accélère' : t.a < -0.12 ? 'freine' : 'vitesse stable');

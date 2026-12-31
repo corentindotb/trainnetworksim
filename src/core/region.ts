@@ -9,8 +9,11 @@ export interface RawRegion {
   places: [string, number, number, number, number][]; // nom, x, y, rang (0 ville … 4 hameau), population
   gridN: number; pop: number[]; jobs: number[];
   airports: [string, number, number][];
-  water: Flat[][]; rivers: Flat[]; forest: Flat[][]; urban: Flat[][]; roads: Record<string, Flat[]>;
+  water: Flat[][]; rivers: Flat[]; forest: Flat[][]; urban: Flat[][]; roads: Record<string, Flat[]>; fret?: RawSite[];
 }
+/** Site de fret : nom, activité, x, y, surface en hectares. */
+export type RawSite = [string, SiteKind, number, number, number];
+export type SiteKind = 'port' | 'raffinerie' | 'siderurgie' | 'auto' | 'chimie' | 'agro' | 'materiaux' | 'logistique' | 'zone';
 export interface RealEdge { a: number; b: number; pts: Flat; mode: Mode; tracks: number; v: number }
 export interface RealStation { node: number; name: string; platforms: number; mode: Mode }
 export interface RealNetwork { nodes: [number, number][]; edges: RealEdge[]; stations: RealStation[] }
@@ -22,5 +25,5 @@ export interface Region {
   zones: Zone[]; real: RealNetwork;
   densN: number; dens: number[];                  // habitants par cellule, pour la carte et l'expropriation
   water: Flat[][]; rivers: Flat[]; forest: Flat[][]; urban: Flat[][]; roads: Record<string, Flat[]>;
-  airports: [string, number, number][];
+  airports: [string, number, number][]; fret?: RawSite[];
 }

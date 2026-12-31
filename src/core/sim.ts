@@ -3,9 +3,9 @@ import { DEPOT, DIFFS, KINDS, slotsOf, STATION, TRAIN, type Difficulty, type Tra
 import { Demand, profile, type Assignment, type Service } from './demand';
 import { draw, WEATHER, type GameEvent } from './events';
 import { at as atEdge, hyp } from './geo';
-import { Network, Terrain, type DepotPlan, type Plan, type Reshape, type Station } from './network';
+import { blockCount, laneAt, lanesOf, MAX_TRACKS, Network, Terrain, type DepotPlan, type Layout, type Plan, type Reshape, type Station, type TEdge } from './network';
 import type { Mode, Region } from './region';
-import { buildPath, depotPath, drive, reversePath, stopFront, type Env, type Path } from './routing';
+import { buildPath, depotPath, drive, reversePath, stopFront, type El, type Env, type Path } from './routing';
 
 export const MONTH = 30; // un jour simulé compte pour un mois dans les comptes
 export interface Line {
@@ -17,14 +17,18 @@ export interface Line {
   delay: number; trips: number; late: number; cancelled: number; pax: number; paxY: number; load: number; rev: number; revY: number; cost: number; costY: number; tripsY: number; lateY: number;
 }
 interface Hold { t: 'b' | 'n' | 'p' | 'l'; key: number; end: number; idx: number; dir?: number }
+/** Passage à un nœud, de la section a à la section b ; xa et xb : positions latérales dans le sens de la marche. */
+interface Move { t: number; a: number; xa: number; b: number; xb: number }
 interface Load { to: number; fin: number; n: number }
 /** Voie à quai attribuée : k voie, s abscisse de la gare, g sens par rapport à l'axe de la gare, dv voie déviée. */
 export interface Quai { st: number; k: number; s: number; g: 1 | -1; end: number; dv: boolean }
+/** Voie suivie sur un tronçon : g rang du tronçon, e section, k voie, n nombre de voies de la section. */
+export interface Lane { g: number; e: number; k: number; n: number }
 /** dir : 0 et 1 en ligne, 2 et 3 du dépôt vers chaque terminus, 4 et 5 pour y rentrer. */
 export interface Train {
   id: number; line: number; dir: number; st: 'depot' | 'term' | 'run' | 'dwell'; s: number; v: number; a: number; stop: number; // prochain arrêt
   t: number; sched: number; delay: number; wait: number; why: string; load: Load[]; pax: number; holds: Hold[]; ri: number; ma: number; cars: number;
-  vq: Quai[]; wear: number; km: number; brk: number; limp: boolean; rep: number; // usure, km, fin de panne, marche dégradée, fin de révision
+  vq: Quai[]; ln: Lane[]; wear: number; km: number; brk: number; limp: boolean; rep: number; // usure, km, fin de panne, marche dégradée, fin de révision
 }
 export type LinePaths = [Path, Path, Path | null, Path | null, Path | null, Path | null];
 interface Queue { to: number; fin: number; n: number; t: number }
@@ -36,6 +40,7 @@ export interface Departure { t: number; line: Line; dest: string; delay: number;
 export type Cat = 'billets' | 'subventions' | 'trains' | 'infra' | 'gares' | 'interets' | 'travaux' | 'materiel';
 export type Ledger = Record<Cat, number>;
 const emptyLedger = (): Ledger => ({ billets: 0, subventions: 0, trains: 0, infra: 0, gares: 0, interets: 0, travaux: 0, materiel: 0 });
+export type Upgrade = 'voie' | 'elec' | 'sig';
 export interface DayStat { day: number; pax: number; money: number; led: Ledger; punct: number }
 
 const CROSS = 'croisement sur voie unique';
@@ -50,7 +55,7 @@ export class Sim {
   time = 5.5 * 3600; money: number; debt = 0; fare = 1; day = 0; paxDay = 0; paxPrev = 0; over = false; red = 0;
   led = emptyLedger(); hist: DayStat[] = []; alerts: Alert[] = []; stats = new Map<number, StStat>(); events: GameEvent[] = [];
   asg: Assignment | null = null; dirty = true; undo: { net: any; cost: number; rev: number; label: string }[] = [];
-  private occ = new Map<number, number>(); private nocc = new Map<number, { t: number; pair?: string }[]>(); private pocc = new Map<number, { t: number; out: number; k: number }[]>(); private lock = new Map<number, { dir: number; n: number }>();
+  private occ = new Map<number, number>(); private nocc = new Map<number, Move[]>(); private pocc = new Map<number, { t: number; out: number; k: number }[]>(); private lock = new Map<number, { dir: number; n: number }>();
   private claims = new Map<number, { t: number; dir: number; since: number; seen: number }>();
   private id = 1; private spawnAt = 0; private asgAt = 0; private manageAt = 0; private nextEv = 0; private byId = new Map<number, Train>();
   onGameOver?: () => void;
@@ -101,10 +106,12 @@ export class Sim {
     const s = this.net.stations.get(id)!, D = DEPOT[s.mode], used = this.depotUse(id).used; if (slots < used) return `${used} places sont occupées`;
     const c = this.net_(Math.max(0, (slots - s.depot!) * D.slot + (bays - (s.bays ?? 0)) * D.bay) * 1e6); if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('dépôt'); s.depot = slots; s.platforms = Math.max(2, slots); s.bays = bays; this.commit(c); return null;
   }
-  upgradeCost(id: number, what: 'double' | 'elec' | 'sig') { const e = this.net.edges.get(id)!, km = e.len / 1000; return this.net_(what === 'double' ? (this.net.edgeCost(e, 2) - this.net.edgeCost(e, 1)) * 1.25 : what === 'elec' ? km * KINDS[e.kind].elec * e.tracks * 1.3e6 : km * e.tracks * 0.9e6); }
-  upgradeEdge(id: number, what: 'double' | 'elec' | 'sig'): string | null {
-    const c = this.upgradeCost(id, what); if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('voie');
-    const e = this.net.edges.get(id)!; if (what === 'double') e.tracks = 2; else if (what === 'elec') e.elec = true; else e.sig = 2; this.net.touch(); this.commit(c); return null;
+  upgradeCost(id: number, what: Upgrade) { const e = this.net.edges.get(id)!, km = e.len / 1000; return this.net_(what === 'voie' ? (this.net.edgeCost(e, e.tracks + 1) - this.net.edgeCost(e)) * 1.25 : what === 'elec' ? km * KINDS[e.kind].elec * e.tracks * 1.3e6 : km * e.tracks * 0.9e6); }
+  /** Améliore une ou plusieurs sections d'un coup : une voie de plus, caténaire ou signalisation. */
+  upgradeEdge(ids: number | number[], what: Upgrade): string | null {
+    const E = [ids].flat().map((i) => this.net.edges.get(i)!).filter((e) => (what === 'voie' ? e.tracks < MAX_TRACKS : what === 'elec' ? !e.elec : e.sig < 2)); if (!E.length) return 'Rien à améliorer';
+    const c = E.reduce((a, e) => a + this.upgradeCost(e.id, what), 0); if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('voie');
+    for (const e of E) if (what === 'voie') e.tracks++; else if (what === 'elec') e.elec = true; else e.sig = 2; this.net.touch(); this.commit(c); return null;
   }
   demolish(t: 'edge' | 'station', id: number) { this.snapshot(t === 'edge' ? 'démolition de voie' : 'démolition de gare'); if (t === 'edge') this.net.removeEdge(id); else { this.net.removeStation(id); for (const l of this.lines.values()) l.stops = l.stops.filter((s) => s !== id); } this.commit(0); }
   rename(id: number, name: string) { const s = this.net.stations.get(id); if (s && name.trim()) s.name = name.trim(); }
@@ -141,7 +148,7 @@ export class Sim {
       const free = Math.floor(this.depotUse(l.dep).free / slotsOf(T)); if (d > free) return `${this.net.stations.get(l.dep)!.name} : ${free > 0 ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''} seulement` : 'complet'}. Agrandis-le`;
       if (!this.afford(d * T.price * 1e6)) return 'Fonds insuffisants'; this.book('materiel', -d * T.price * 1e6);
     } else if (d < 0) this.book('materiel', -d * T.price * 1e6 * 0.75);
-    for (let i = 0; i < d; i++) { const tr: Train = { id: this.id++, line: l.id, dir: 0, st: 'depot', s: 0, v: 0, a: 0, stop: 1, t: 0, sched: 0, delay: 0, wait: 0, why: '', load: [], pax: 0, holds: [], ri: 0, ma: 0, cars: T.cars, vq: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0 }; this.trains.push(tr); this.byId.set(tr.id, tr); }
+    for (let i = 0; i < d; i++) { const tr: Train = { id: this.id++, line: l.id, dir: 0, st: 'depot', s: 0, v: 0, a: 0, stop: 1, t: 0, sched: 0, delay: 0, wait: 0, why: '', load: [], pax: 0, holds: [], ri: 0, ma: 0, cars: T.cars, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0 }; this.trains.push(tr); this.byId.set(tr.id, tr); }
     if (d < 0) { const mine = this.trains.filter((t) => t.line === l.id).sort((a, b) => (a.st === 'depot' ? 0 : 1) - (b.st === 'depot' ? 0 : 1) || b.wear - a.wear).slice(0, -d); for (const t of mine) { this.toDepot(t); this.byId.delete(t.id); } const kill = new Set(mine); this.trains = this.trains.filter((t) => !kill.has(t)); }
     const first = l.fleet === 0; l.fleet = n; this.dirty = true; this.manageAt = 0; if (first && n) this.schedule(l); return null;
   }
@@ -200,33 +207,70 @@ export class Sim {
     }
   }
   private regrab(t: Train) {
-    const p = this.path(t)!, T = TRAIN[this.lines.get(t.line)!.type], tail = t.s - T.len, was = t.vq; t.ri = 0; t.vq = [];
-    for (let i = 0; i < p.els.length; i++) { const e = p.els[i]; if (e.s0 >= t.s && i > 0) break; t.ri = i + 1; if (e.s1 >= tail) { this.take(t, i, was.find((q) => q.st === e.key)?.k); if (e.t === 'b' && e.single) this.grabLock(t, e.arr, p.legs.find((g) => g.e === e.arr && e.s0 >= g.s0 - 1 && e.s1 <= g.s1 + 1)!.fwd, e.s1); } }
+    const p = this.path(t)!, T = TRAIN[this.lines.get(t.line)!.type], tail = t.s - T.len, was = t.vq, ln = t.ln; t.ri = 0; t.vq = []; t.ln = []; this.tent.clear();
+    // chaque train garde sa voie, même si la section en a gagné une
+    p.legs.forEach((g, i) => { const q = ln.find((x) => x.e === g.e), n = this.net.edges.get(g.e)!.tracks; if (q && g.s1 >= tail && g.s0 <= t.s) { const k = q.n === n ? q.k : q.k < q.n / 2 ? q.k : n - (q.n - q.k); if (lanesOf(n, g.fwd, this.right(this.net.edges.get(g.e)!)).includes(k)) this.tent.set(i, k); } });
+    for (let i = 0; i < p.els.length; i++) { const e = p.els[i]; if (e.s0 >= t.s && i > 0) break; t.ri = i + 1; if (e.s1 >= tail) { this.take(t, i, was.find((q) => q.st === e.key)?.k); if (e.t === 'b' && e.single) this.grabLock(t, e.arr * 8, p.legs[e.leg].fwd, e.s1); } }
     t.ma = Math.max(t.s, p.els[t.ri - 1].s1);
   }
+  /** Réserve une voie à un seul sens ; clé : section × 8 + voie. */
   private grabLock(t: Train, e: number, fwd: boolean, end: number) {
     const h = t.holds.find((q) => q.t === 'l' && q.key === e); if (h) { h.end = Math.max(h.end, end); return; }
     const L = this.lock.get(e); if (L && L.n > 0) L.n++; else this.lock.set(e, { dir: fwd ? 1 : 0, n: 1 }); t.holds.push({ t: 'l', key: e, end, idx: -1 });
   }
 
+  /** Matériel d'une rame. */
+  typeOf(t: Train): TrainType { return TRAIN[this.lines.get(t.line)!.type]; }
+
   // ───────── Réservations ─────────
   path(t: Train): Path | null | undefined { return this.paths.get(t.line)?.[t.dir]; }
   private take(t: Train, i: number, want?: number) {
-    const p = this.path(t)!, e = p.els[i]; if (t.holds.some((h) => h.t === e.t && h.key === e.key && h.idx === i)) return;
-    if (e.t === 'b') this.occ.set(e.key, t.id); else if (e.t === 'n') { const a = this.nocc.get(e.key) ?? []; a.push({ t: t.id, pair: e.pair }); this.nocc.set(e.key, a); }
+    const p = this.path(t)!, e = p.els[i]; if (t.holds.some((h) => h.idx === i)) return; let key = e.key;
+    if (e.t === 'b') {
+      const g = p.legs[e.leg], E = this.net.edges.get(g.e)!, k = Math.max(0, this.pick(t, p, e.leg)); key = e.key * 8 + k; this.occ.set(key, t.id);
+      if (!t.ln.some((q) => q.g === e.leg)) { t.ln.push({ g: e.leg, e: g.e, k, n: E.tracks }); if (E.tracks > 1 && k * 2 === E.tracks - 1) this.grabLock(t, g.e * 8 + k, g.fwd, g.s1); }
+    } else if (e.t === 'n') { const a = this.nocc.get(e.key) ?? []; a.push(this.move(t, p, e)); this.nocc.set(e.key, a); }
     else {
       const a = this.pocc.get(e.key) ?? [], S = this.net.stations.get(e.key)!; let k = 0;
       if (!S.depot) { // voie à quai : la plus directe parmi les voies libres
-        const Y = this.net.layout(S), g: 1 | -1 = (e.arr === -1 ? e.out === Y.ids[0] : e.arr !== Y.ids[0]) ? 1 : -1, y0 = this.lane(S, g), busy = new Set(a.filter((q) => q.t !== t.id).map((q) => q.k)); let b = Infinity;
-        for (let q = 0; q < S.platforms; q++) { const c = Math.abs(Y.tracks[q] - y0) + (busy.has(q) ? 1000 : 0) - (q === want ? 500 : 0); if (c < b) { b = c; k = q; } }
-        const s = i === 0 ? 0 : i === p.els.length - 1 ? p.L : (e.s0 + e.s1) / 2; t.vq = t.vq.filter((q) => q.st !== S.id); t.vq.push({ st: S.id, k, s, g, end: s + Y.u1 + Y.throat + 5, dv: Math.abs(Y.tracks[k] - y0) > 1 });
+        const Y = this.net.layout(S), g: 1 | -1 = (e.arr === -1 ? e.out === Y.ids[0] : e.arr !== Y.ids[0]) ? 1 : -1, k0 = this.inline(t, p, S, Y, e), busy = new Set(a.filter((q) => q.t !== t.id).map((q) => q.k)); let b = Infinity;
+        for (const q of this.allowed(S, Y, p, i)) { const c = Math.abs(Y.tracks[q] - Y.tracks[k0]) + (busy.has(q) ? 1000 : 0) - (q === want ? 500 : 0); if (c < b) { b = c; k = q; } }
+        const s = i === 0 ? 0 : i === p.els.length - 1 ? p.L : (e.s0 + e.s1) / 2; t.vq = t.vq.filter((q) => q.st !== S.id); t.vq.push({ st: S.id, k, s, g, end: s + Y.u1 + Y.throat + 5, dv: k !== k0 });
       }
       a.push({ t: t.id, out: e.out, k }); this.pocc.set(e.key, a);
     }
-    t.holds.push({ t: e.t, key: e.key, end: e.s1, idx: i });
+    t.holds.push({ t: e.t, key, end: e.s1, idx: i });
   }
-  /** Voie directe, en position latérale, pour un train qui va dans le sens g de l'axe de la gare. */
-  private lane(S: Station, g: 1 | -1) { return this.net.layout(S).main === 2 ? g * (runsRight(this.region.id, S.mode) ? 2.1 : -2.1) : 0; }
+  /** Sens de circulation sur une section. */
+  right(e: TEdge) { return runsRight(this.region.id, KINDS[e.kind].mode); }
+  private tent = new Map<number, number>(); // voies envisagées pour les tronçons à venir
+  /** Voie du tronçon `leg` : celle déjà suivie, sinon la plus dégagée. Au-delà de deux voies, les rapides passent à l'intérieur et l'on double. -1 si tout est pris. */
+  private pick(t: Train, p: Path, leg: number): number {
+    const had = t.ln.find((q) => q.g === leg)?.k ?? this.tent.get(leg); if (had !== undefined) return had;
+    const g = p.legs[leg], e = this.net.edges.get(g.e)!, C = lanesOf(e.tracks, g.fwd, this.right(e)); let b = C[0];
+    if (C.length > 1) {
+      const n = blockCount(e), own = e.tracks >> 1, pref = this.quick(t) ? own - 1 : 0; let bc = Infinity; b = -1;
+      for (let i = 0; i < C.length; i++) {
+        const mid = i === own; if (mid) { const L = this.lock.get(e.id * 8 + C[i]); if (L && L.n > 0 && L.dir !== (g.fwd ? 1 : 0)) continue; }
+        let c = mid ? 2.5 : Math.abs(i - pref); for (let q = 0; q < n; q++) { const o = this.occ.get((e.id * 1024 + (g.fwd ? q : n - 1 - q)) * 8 + C[i]); if (o !== undefined && o !== t.id) c += q ? 4 - (2 * q) / n : 1000; }
+        if (c < bc) { bc = c; b = C[i]; }
+      }
+    }
+    if (b >= 0) this.tent.set(leg, b); return b;
+  }
+  /** Trains à laisser passer devant : ceux qui roulent vite ou s'arrêtent peu. */
+  private quick(t: Train) { return TRAIN[this.lines.get(t.line)!.type].v >= 200; }
+  /** Position latérale de la voie k d'un tronçon, dans le sens de la marche. */
+  private side(p: Path, leg: number, k: number) { const g = p.legs[leg], n = this.net.edges.get(g.e)!.tracks; return laneAt(k, n) * (g.fwd ? 1 : -1); }
+  private move(t: Train, p: Path, e: El): Move { return { t: t.id, a: e.arr, b: e.out, xa: this.side(p, e.leg - 1, Math.max(0, this.pick(t, p, e.leg - 1))), xb: this.side(p, e.leg, Math.max(0, this.pick(t, p, e.leg))) }; }
+  /** Voie à quai dans le prolongement de la voie d'arrivée (ou de départ, au terminus). */
+  private inline(t: Train, p: Path, S: Station, Y: Layout, e: El) {
+    const arr = e.arr !== -1, leg = arr ? e.leg - 1 : e.leg, id = arr ? e.arr : e.out, E = this.net.edges.get(id)!, k = arr ? (t.ln.find((q) => q.g === leg)?.k ?? this.tent.get(leg)) : undefined, v = laneAt(k ?? lanesOf(E.tracks, p.legs[leg].fwd, this.right(E))[0], E.tracks), s0 = id === Y.ids[0];
+    return this.facing(Y, s0 ? 0 : 1, (E.a === S.node) === s0 ? v : -v);
+  }
+  private facing(Y: Layout, side: 0 | 1, v: number) { let b = 0; Y.ends[side].forEach((q, k) => { if (Math.abs(q - v) < Math.abs(Y.ends[side][b] - v) - 0.1) b = k; }); return b; }
+  /** Voies de la gare où ce train peut passer : à quai s'il s'arrête, n'importe laquelle sinon. */
+  private allowed(S: Station, Y: Layout, p: Path, i: number): number[] { const n = p.stopEl.includes(i) ? S.platforms : S.platforms ? Y.tracks.length : 0; return Array.from({ length: n }, (_, k) => k); }
   private free(t: Train, h: Hold) {
     if (h.t === 'b') { if (this.occ.get(h.key) === t.id) this.occ.delete(h.key); }
     else if (h.t === 'l') { const L = this.lock.get(h.key); if (L && --L.n <= 0) this.lock.delete(h.key); }
@@ -234,7 +278,7 @@ export class Sim {
   }
   private platformFree(t: Train, i: number) {
     const e = this.path(t)!.els[i], a = this.pocc.get(e.key) ?? [], N = this.net.stations.get(e.key)!; if (N.depot || a.some((q) => q.t === t.id)) return true;
-    if (a.length >= N.platforms) return false;
+    const p = this.path(t)!, Y = this.net.layout(N), busy = new Set(a.map((q) => q.k)); if (!this.allowed(N, Y, p, i).some((k) => !busy.has(k))) return false;
     // au bord d'une voie unique, toujours garder un quai pour le train d'en face
     return !(N.platforms >= 2 && e.single && e.arr !== e.out && a.filter((q) => q.out === e.out).length >= N.platforms - 1);
   }
@@ -246,22 +290,26 @@ export class Sim {
     const p = this.path(t)!, e = p.els[i];
     if (t.holds.some((h) => h.idx === i)) return null;
     if (e.t === 'b') {
-      const o = this.occ.get(e.key); if (o !== undefined && o !== t.id) { this.blk.set(t.id, o); return 'canton occupé'; }
+      const k = this.pick(t, p, e.leg), o = this.occ.get(e.key * 8 + Math.max(0, k)); if (o !== undefined && o !== t.id) { this.blk.set(t.id, o); return 'canton occupé'; }
       if (e.chain) {
-        for (const x of e.chain.edges) { const L = this.lock.get(x.e); if (L && L.n > 0 && L.dir !== (x.fwd ? 1 : 0) && !(L.n === 1 && t.holds.some((h) => h.t === 'l' && h.key === x.e))) { this.holder(t, 'l', x.e); return CROSS; } }
+        for (const x of e.chain.edges) { const L = this.lock.get(x.e * 8); if (L && L.n > 0 && L.dir !== (x.fwd ? 1 : 0) && !(L.n === 1 && t.holds.some((h) => h.t === 'l' && h.key === x.e * 8))) { this.holder(t, 'l', x.e * 8); return CROSS; } }
         // priorité au train d'en face s'il attend depuis plus longtemps
         for (const x of e.chain.edges) { const c = this.claims.get(x.e); if (c && c.t !== t.id && c.dir !== (x.fwd ? 1 : 0) && this.time - c.seen < 5 && c.since < this.time - t.wait) { this.blk.set(t.id, c.t); return CROSS; } }
         for (const q of e.chain.plats) if (!this.platformFree(t, q)) { this.holder(t, 'p', p.els[q].key); return `quai occupé à ${this.net.stations.get(p.els[q].key)!.name}`; }
       }
       return null;
     }
-    if (e.t === 'n') { const a = this.nocc.get(e.key) ?? [], rev = e.pair?.split('>').reverse().join('>'); const o = a.find((q) => q.t !== t.id && !(rev && q.pair === rev)); if (!o) return null; this.blk.set(t.id, o.t); return 'bifurcation occupée'; }
+    if (e.t === 'n') {
+      const a = this.nocc.get(e.key); if (!a?.length) return null; const m = this.move(t, p, e); // deux trains passent de front si leurs voies ne se croisent pas
+      const clear = (q: Move) => (q.a === m.a && q.b === m.b ? (q.xa - m.xa) * (q.xb - m.xb) > 1 : q.a === m.b && q.b === m.a ? (-q.xb - m.xa) * (-q.xa - m.xb) > 1 : false), o = a.find((q) => q.t !== t.id && !clear(q)); if (!o) return null; this.blk.set(t.id, o.t); return 'bifurcation occupée';
+    }
     if (this.platformFree(t, i)) return null; this.holder(t, 'p', e.key); return `quai occupé à ${this.net.stations.get(e.key)!.name}`;
   }
   /** Prolonge l'autorisation de mouvement jusqu'à couvrir la distance de freinage. */
   private extend(t: Train, p: Path, T: TrainType, want: number, force = false) {
     t.why = '';
     while (t.ma < want && t.ri < p.els.length) {
+      this.tent.clear();
       // une bifurcation ne se prend que si le train peut entièrement la dégager
       let last = t.ri; if (p.els[last].t === 'n') while (last + 1 < p.els.length && p.els[last].t !== 'p' && (last === t.ri || p.els[last].s1 < p.els[t.ri].s1 + T.len)) last++;
       let no: string | null = null; for (let j = t.ri; j <= last && !no; j++) no = this.canTake(t, j);
@@ -269,15 +317,15 @@ export class Sim {
       if (no) last = t.ri; force = false;
       for (; t.ri <= last; t.ri++) {
         const e = p.els[t.ri];
-        if (e.chain) { for (const x of e.chain.edges) this.grabLock(t, x.e, x.fwd, x.end); for (const q of e.chain.plats) this.take(t, q); }
+        if (e.chain) { for (const x of e.chain.edges) this.grabLock(t, x.e * 8, x.fwd, x.end); for (const q of e.chain.plats) this.take(t, q); }
         this.take(t, t.ri); t.ma = e.s1;
       }
     }
     return true;
   }
-  private release(t: Train, tail: number) { for (let i = t.holds.length - 1; i >= 0; i--) if (t.holds[i].end < tail) { this.free(t, t.holds[i]); t.holds.splice(i, 1); } if (t.vq.length && t.vq[0].end < tail) t.vq = t.vq.filter((q) => q.end >= tail); }
+  private release(t: Train, tail: number) { for (let i = t.holds.length - 1; i >= 0; i--) if (t.holds[i].end < tail) { this.free(t, t.holds[i]); t.holds.splice(i, 1); } if (t.vq.length && t.vq[0].end < tail) t.vq = t.vq.filter((q) => q.end >= tail); if (t.ln.length > 1) { const L = this.path(t)!.legs; if (L[t.ln[0].g].s1 < tail - 120) t.ln.shift(); } }
   /** Rangement immédiat, quand le parcours n'existe plus. En service normal, les rames rentrent par la voie. */
-  private toDepot(t: Train) { for (const h of t.holds) this.free(t, h); t.holds = []; t.vq = []; t.st = 'depot'; t.dir = 0; t.s = t.v = t.a = 0; t.load = []; t.pax = 0; t.why = ''; t.brk = 0; t.t = this.time + 120; }
+  private toDepot(t: Train) { for (const h of t.holds) this.free(t, h); t.holds = []; t.vq = []; t.ln = []; t.st = 'depot'; t.dir = 0; t.s = t.v = t.a = 0; t.load = []; t.pax = 0; t.why = ''; t.brk = 0; t.t = this.time + 120; }
 
   // ───────── Boucle ─────────
   step(dt: number) {
@@ -325,11 +373,11 @@ export class Sim {
   }
   /** Le n-ième train disponible au terminus d partira-t-il bientôt ? */
   private useful(l: Line, d: 0 | 1, n: number, within: number) { let due = l.next[d]; if (!l.active) return false; for (let k = 0; k <= n; k++) { if (!this.inService(l, due) || due - this.time > within) return false; if (k < n) due = this.after(l, d, due); } return true; }
-  private sortie(t: Train, d: 0 | 1) { const T = TRAIN[this.lines.get(t.line)!.type]; Object.assign(t, { dir: 2 + d, st: 'dwell', s: T.len, v: 0, a: 0, stop: 1, t: this.time, sched: this.time, delay: 0, wait: 0, ri: 1, holds: [], vq: [] }); this.take(t, 0); t.ma = this.path(t)!.els[0].s1; }
+  private sortie(t: Train, d: 0 | 1) { const T = TRAIN[this.lines.get(t.line)!.type]; Object.assign(t, { dir: 2 + d, st: 'dwell', s: T.len, v: 0, a: 0, stop: 1, t: this.time, sched: this.time, delay: 0, wait: 0, ri: 1, holds: [], vq: [], ln: [] }); this.tent.clear(); this.take(t, 0); t.ma = this.path(t)!.els[0].s1; }
   /** Envoie au dépôt une rame à quai à un terminus. */
   private rentree(t: Train): boolean {
     const l = this.lines.get(t.line)!, d = t.dir as 0 | 1, p = this.paths.get(l.id)?.[4 + d]; if (!p || t.dir > 1) return false; const T = TRAIN[l.type], keep = t.holds.filter((h) => h.t === 'p').slice(0, 1); for (const h of t.holds) if (!keep.includes(h)) this.free(t, h);
-    t.dir = 4 + d; t.st = 'dwell'; t.stop = 1; t.s = T.len; t.v = t.a = 0; t.sched = Math.max(this.time, t.t); t.t = t.sched; t.delay = 0; t.wait = 0; t.ri = 1; t.holds = keep.map((h) => ({ ...h, idx: 0, end: p.els[0].s1 })); if (!keep.length) this.take(t, 0); t.ma = p.els[0].s1; return true;
+    t.dir = 4 + d; t.st = 'dwell'; t.stop = 1; t.s = T.len; t.ln = []; this.tent.clear(); t.v = t.a = 0; t.sched = Math.max(this.time, t.t); t.t = t.sched; t.delay = 0; t.wait = 0; t.ri = 1; t.holds = keep.map((h) => ({ ...h, idx: 0, end: p.els[0].s1 })); if (!keep.length) this.take(t, 0); t.ma = p.els[0].s1; return true;
   }
 
   private dispatch(l: Line) {
@@ -406,7 +454,7 @@ export class Sim {
   /** Met la rame à quai au départ du parcours d, prête à partir à l'heure t. */
   private settle(t: Train, st: number, d: 0 | 1, ready: number) {
     const T = TRAIN[this.lines.get(t.line)!.type], keep = t.holds.filter((h) => h.t === 'p' && h.key === st).slice(0, 1), S = this.net.stations.get(st)!, q = t.vq.find((x) => x.st === st), g = q && (-q.g as 1 | -1), Y = this.net.layout(S); for (const h of t.holds) if (!keep.includes(h)) this.free(t, h);
-    t.dir = d; const P = this.path(t)!; t.st = 'term'; t.s = T.len; t.stop = 1; t.t = ready; t.wait = 0; t.why = ''; t.holds = keep.map((h) => ({ ...h, idx: 0, end: P.els[0].s1 })); t.vq = q ? [{ st, k: q.k, s: 0, g: g!, end: Y.u1 + Y.throat + 5, dv: Math.abs(Y.tracks[q.k] - this.lane(S, g!)) > 1 }] : []; if (!keep.length) this.take(t, 0); t.ri = 1; t.ma = P.els[0].s1;
+    t.dir = d; t.ln = []; this.tent.clear(); const P = this.path(t)!; t.st = 'term'; t.s = T.len; t.stop = 1; t.t = ready; t.wait = 0; t.why = ''; t.holds = keep.map((h) => ({ ...h, idx: 0, end: P.els[0].s1 })); t.vq = q ? [{ st, k: q.k, s: 0, g: g!, end: Y.u1 + Y.throat + 5, dv: q.k !== this.inline(t, P, S, Y, P.els[0]) }] : []; if (!keep.length) this.take(t, 0); t.ri = 1; t.ma = P.els[0].s1;
   }
 
   // ───────── Dépôts et ateliers ─────────
@@ -537,7 +585,7 @@ export class Sim {
   }
 
   /** Position d'un point du train situé `back` mètres derrière l'avant. */
-  pos(t: Train, back: number): { x: number; y: number; a: number; tun: boolean; e: number } | null {
+  pos(t: Train, back: number): { x: number; y: number; a: number; tun: boolean; e: number; g: number } | null {
     const p = this.path(t); return p ? this.posOn(p, t.s - back) : null;
   }
   /** Position à l'abscisse x d'un parcours. */
@@ -545,7 +593,7 @@ export class Sim {
     const s = Math.max(0, Math.min(p.L, x)); let lo = 0, hi = p.legs.length - 1;
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (p.legs[m].s0 <= s) lo = m; else hi = m - 1; }
     const g = p.legs[lo], e = this.net.edges.get(g.e)!, u = g.fwd ? s - g.s0 : g.s1 - s, q = atEdge(e.pts, e.cum, u);
-    return { ...q, a: g.fwd ? q.a : q.a + Math.PI, tun: e.struct.some((k) => k[2] === 'tunnel' && u >= k[0] && u <= k[1]), e: g.fwd ? e.id : -e.id };
+    return { ...q, a: g.fwd ? q.a : q.a + Math.PI, tun: e.struct.some((k) => k[2] === 'tunnel' && u >= k[0] && u <= k[1]), e: g.fwd ? e.id : -e.id, g: lo };
   }
 
   // ───────── Sauvegarde ─────────
@@ -556,7 +604,7 @@ export class Sim {
     this.net = Network.from(this.terrain, j.net); for (const l of j.lines) this.lines.set(l.id, { min: [0, 0], depot: 0, dep: 0, ...l });
     for (const k of ['time', 'money', 'debt', 'fare', 'day', 'paxDay', 'paxPrev', 'red', 'over', 'led', 'hist', 'id'] as const) (this as any)[k] = j[k];
     this.opt = { ...NO_OPT, ...j.opt }; this.events = j.events ?? []; this.nextEv = j.nextEv ?? this.time + 20 * 3600;
-    this.stats = new Map(j.stats); this.trains = j.trains.map((t: any) => ({ a: 0, vq: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, ...t, holds: [], ri: 0, ma: 0 })); for (const t of this.trains) this.byId.set(t.id, t);
+    this.stats = new Map(j.stats); this.trains = j.trains.map((t: any) => ({ a: 0, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, ...t, holds: [], ri: 0, ma: 0 })); for (const t of this.trains) this.byId.set(t.id, t);
     // parcours d'abord, trains ensuite : on les considère inchangés
     const paths = () => { for (const l of this.lines.values()) { const T = TRAIN[l.type], p = buildPath(this.net, l.stops, T); if ('why' in p) continue; const P: LinePaths = [p, reversePath(this.net, p, T), null, null, null, null]; if (l.dep) for (const d of [0, 1] as const) { const q = depotPath(this.net, l.dep, d ? last(l.stops) : l.stops[0], l.stops, T); P[2 + d] = q; P[4 + d] = q && reversePath(this.net, q, T); } this.paths.set(l.id, P); } };
     paths(); this.changed(); if ((j.v ?? 1) >= 2) return;

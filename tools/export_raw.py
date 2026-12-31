@@ -1,6 +1,6 @@
 """Convertit le cache Overture/HRSL en « région brute » (mètres locaux) lue par build_regions.ts.
 
-usage : python tools/export_raw.py DOSSIER_CACHE DOSSIER_SORTIE [id_region ...]
+usage : python tools/export_raw.py DOSSIER_CACHE DOSSIER_SORTIE [id_region ...] [--fret]
 """
 import json, math, os, sys
 from concurrent.futures import ProcessPoolExecutor
@@ -10,9 +10,42 @@ from shapely.geometry import box
 from shapely.ops import linemerge, unary_union
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ONLY_FRET = "--fret" in sys.argv; sys.argv = [a for a in sys.argv if a != "--fret"]
 CACHE, OUT, WANT = sys.argv[1], sys.argv[2], set(sys.argv[3:])
 HALF, N = 50_000, 400
 R = 6378137.0
+
+# Sites de fret : zones industrielles nommées du relevé, classées d'après leur nom.
+KINDS = [
+    ("", r"solaire|photovolt|nucl[ée]aire|cern\b|a[ée]rodrome|essais|spatia|campus|technop|inra|autodrome|ancienne|commercial|d[ée]charge|cadarache|chantiers navals|belchamp|artisanal|stockage souterrain|poste [ée]lectrique|a[ée]rospatial|airbus|dassault|ariane|thales|novartis|sanofi"),
+    ("raffinerie", r"raffin|p[ée]trol|pétroch|petroineos|fluxel|elengy|m[ée]thanier|spmr|totalenergies|rhone energies|dock des p"),
+    ("siderurgie", r"arcelor|mittal|acier|constellium|marcegaglia|ugitech|fonderie|m[ée]tallurg|isbergues|alt[ée]o"),
+    ("auto", r"stellantis|renault|peugeot|citro[ëe]n|mercedes|gefco|walon|stva|automobile"),
+    ("chimie", r"chimi|chem\b|chemie|arkema|kem ?one|basf|lyondell|ineos|yara|nobelsport|firmenich|schweizerhalle|michelin|snf\b|dow\b|adisseo"),
+    ("agro", r"sucrerie|brasserie|laiti|roquette|coop[ée]rative|silo|c[ée]r[ée]al|minoterie|agropole|agroparc|eaux min|corteva|agropolia|march[ée] gare|cooperl|volailles"),
+    ("materiaux", r"ciment|calcia|vicat|lafarge|carri[èe]re|brique|scierie|papet|papier|granulat|tuilerie|placo|gascogne bois|schotter|kiesw|verrerie|euroglas|smurfit|georgia pacific|lingenheld|sablière"),
+    ("port", r"\bport\b|portuaire|hafen|cheviré|terminal"),
+    ("logistique", r"logisti|\bfret\b|cargo|\bcrt\b|eurocentre|multimodal|distriport|e-valley|clésud|chesnes|distribution|autoroute ferroviaire|centr'alp|actipole|artois"),
+]
+def sites(r, geom, name, inside, rows, rails):
+    import re
+    from shapely import STRtree, LineString
+    tree = STRtree([LineString(np.array(q[2]).reshape(-1, 2)) for q in rails if q[0] == "rail"]); out = []
+    for x in rows("land_use"):
+        n = name(x).split(" (")[0].split(" - ")[0].strip()
+        if x["class"] != "industrial" or not n or len(n) > 48: continue
+        g = geom(x); c = g.centroid; ha = g.area / 1e4
+        k = next((k for k, m in KINDS if re.search(m, n, re.I)), "zone")
+        if not k or not inside(c) or ha < (45 if k == "zone" else 15 if k == "logistique" else 8): continue
+        out.append([n[0].upper() + n[1:], k, int(c.x), int(c.y), int(ha)])
+    out.sort(key=lambda q: -q[4] * (0.35 if q[1] == "zone" else 1)); keep = []
+    for q in out:
+        d = tree.query_nearest(shapely.Point(q[2], q[3]), return_distance=True)[1]
+        if not len(d) or d[0] > 3500 or any(math.hypot(o[2] - q[2], o[3] - q[3]) < (2500 if o[1] == q[1] or o[0] == q[0] else 1200) for o in keep): continue
+        if sum(o[1] == q[1] for o in keep) >= (5 if q[1] in ("zone", "logistique") else 4) or sum(o[0] == q[0] for o in keep): continue
+        keep.append(q)
+        if len(keep) >= 22: break
+    return keep
 
 def exporter(r):
     c0 = math.cos(math.radians(r["lat"]))
@@ -67,6 +100,11 @@ def exporter(r):
     for k, gs, tol, mn in (("tertiary", ter, 15, 200), ("local", loc, 7, 70)):
         m = linemerge(gs) if gs else None
         rd[k] = [flat(l.simplify(tol).coords) for l in (lines(m) if m else []) if l.length > mn]
+
+    fret = sites(r, geom, name, inside, rows, rails)
+    if ONLY_FRET: # complète une région déjà exportée
+        p = f"{OUT}/{r['id']}.json"; o = json.load(open(p)); o["fret"] = fret; json.dump(o, open(p, "w"), ensure_ascii=False, separators=(",", ":"))
+        return (r["id"], [f"{q[0]} ({q[1]}, {q[4]} ha)" for q in fret])
 
     st = []
     for x in rows("infrastructure"):
@@ -130,7 +168,7 @@ def exporter(r):
     rv = [flat(l.simplify(12).coords) for l in lines(linemerge(riv)) if l.length > 1500]
     o = dict(id=r["id"], name=r["name"], area=r["area"], lon=r["lon"], lat=r["lat"], half=HALF, rails=rails, stations=st, places=places,
              gridN=N, pop=[int(round(v)) for v in pop.ravel()], jobs=[int(round(v)) for v in jobs.ravel()], airports=airports,
-             water=polys(wat, 10, 10_000), rivers=rv, forest=polys(lay("forest"), 45, 90_000), urban=polys(lay("urban"), 35, 60_000), roads=rd)
+             water=polys(wat, 10, 10_000), rivers=rv, fret=fret, forest=polys(lay("forest"), 45, 90_000), urban=polys(lay("urban"), 35, 60_000), roads=rd)
     os.makedirs(OUT, exist_ok=True)
     p = f"{OUT}/{r['id']}.json"
     json.dump(o, open(p, "w"), ensure_ascii=False, separators=(",", ":"))

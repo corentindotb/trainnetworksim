@@ -6,8 +6,8 @@ import { blockCount, type Network, type TEdge } from './network';
 
 export interface Leg { e: number; fwd: boolean; s0: number; s1: number }
 export interface Stop { st: number; s: number; rev: boolean }
-/** Élément réservable le long du parcours : canton, nœud (bifurcation) ou quai. */
-export interface El { t: 'b' | 'n' | 'p'; key: number; s0: number; s1: number; arr: number; out: number; single: boolean; pair?: string; chain?: Chain }
+/** Élément réservable le long du parcours : canton, nœud (bifurcation) ou quai. `leg` : tronçon parcouru, ou celui qui suit le nœud ou la gare. */
+export interface El { t: 'b' | 'n' | 'p'; key: number; s0: number; s1: number; arr: number; out: number; single: boolean; leg: number; chain?: Chain }
 /** Section de voie unique à verrouiller d'un bloc, jusqu'au prochain point de croisement. */
 export interface Chain { edges: { e: number; fwd: boolean; end: number }[]; plats: number[] /* index d'éléments quai */ }
 export interface Path { legs: Leg[]; stops: Stop[]; L: number; v: Float32Array; els: El[]; stopEl: number[]; arr: number[]; dep: number[] }
@@ -104,17 +104,14 @@ function shape(net: Network, legs: Leg[], stops: Stop[], t: TrainType, faults: b
   };
   for (let i = 0; i <= legs.length; i++) {
     const s = i < legs.length ? legs[i].s0 : L, N = net.nodes.get(nodeAt(i))!, m0 = margin(i, 0), m1 = margin(i, 1), prev = legs[i - 1];
-    if (N.st) { const q = stopAt.get(Math.round(s * 10)); if (q !== undefined) stopEl[q] = els.length; els.push({ t: 'p', key: N.st, s0: s - m0, s1: s + m1, arr: prev ? prev.e : -1, out: legs[i] ? legs[i].e : prev.e, single: net.edges.get(legs[i] ? legs[i].e : prev.e)!.tracks === 1 }); }
-    else if (m0 + m1 > 0) {
-      const dbl = prev && legs[i] && net.edges.get(prev.e)!.tracks === 2 && net.edges.get(legs[i].e)!.tracks === 2;
-      els.push({ t: 'n', key: N.id, s0: s - m0, s1: s + m1, arr: prev ? prev.e : -1, out: 0, single: false, pair: dbl ? `${prev!.e}>${legs[i].e}` : undefined });
-    }
+    if (N.st) { const q = stopAt.get(Math.round(s * 10)); if (q !== undefined) stopEl[q] = els.length; els.push({ t: 'p', key: N.st, s0: s - m0, s1: s + m1, arr: prev ? prev.e : -1, out: legs[i] ? legs[i].e : prev.e, single: net.edges.get(legs[i] ? legs[i].e : prev.e)!.tracks === 1, leg: i }); }
+    else if (m0 + m1 > 0) els.push({ t: 'n', key: N.id, s0: s - m0, s1: s + m1, arr: prev ? prev.e : -1, out: legs[i] ? legs[i].e : -1, single: false, leg: i });
     if (i === legs.length) break;
     const lg = legs[i], e = net.edges.get(lg.e)!, a = lg.s0 + m1, b = lg.s1 - margin(i + 1, 0), k = blockCount(e);
     for (let q = 0; q < k; q++) {
       const g = lg.fwd ? q : k - 1 - q, x = Math.max(a, lg.s0 + (q * e.len) / k), y = Math.min(b, lg.s0 + ((q + 1) * e.len) / k);
       if (y - x < 1) continue;
-      els.push({ t: 'b', key: (e.id * 1024 + g) * 2 + (e.tracks === 2 && lg.fwd ? 1 : 0), s0: x, s1: y, arr: e.id, out: 0, single: e.tracks === 1 });
+      els.push({ t: 'b', key: e.id * 1024 + g, s0: x, s1: y, arr: e.id, out: 0, single: e.tracks === 1, leg: i });
     }
   }
   // Sections de voie unique

@@ -15,8 +15,14 @@ export interface TEdge {
   spur?: boolean; slow?: number; fault?: boolean; // raccordement de dépôt ; limitation temporaire (km/h), imprévue ou non
 }
 export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number } // depot : places de garage, bays : postes d'entretien
-/** Plan des voies à quai, dans le repère de l'axe de la gare (u le long de l'axe, y à droite). */
-export interface Layout { a: number; dead: boolean; main: number; tracks: number[]; plats: [number, number][]; u0: number; u1: number; throat: number; ids: number[] }
+/** Plan des voies d'une gare, dans le repère de son axe (u le long de l'axe, y à droite). `ends` : position de chaque voie au bout de l'aiguillage, côté ids[0] puis ids[1]. Les voies de rang ≥ platforms n'ont pas de quai. */
+export interface Layout { a: number; dead: boolean; main: number; tracks: number[]; ends: [number[], number[]]; plats: [number, number][]; u0: number; u1: number; throat: number; ids: number[] }
+/** Entraxe entre deux voies, et nombre maximal de voies d'une section. */
+export const LANE = 4.2, MAX_TRACKS = 6;
+/** Position de la voie i d'une section de n voies, à droite du sens de tracé de la section. */
+export const laneAt = (i: number, n: number) => (i - (n - 1) / 2) * LANE;
+/** Voies ouvertes à un sens, de l'extérieur vers l'intérieur. Quand leur nombre est impair, celle du milieu sert aux deux sens. */
+export function lanesOf(n: number, fwd: boolean, right: boolean): number[] { const o: number[] = [], h = n >> 1; for (let i = 0; i < h; i++) o.push(fwd === right ? n - 1 - i : i); if (n & 1) o.push(h); return o; }
 export type Snap = { t: 'node'; id: number } | { t: 'edge'; id: number; s: number };
 export interface Anchor { x: number; y: number; snap: Snap | null; real?: RealPos }
 export type Level = 'auto' | 'tunnel' | 'viaduc';
@@ -88,7 +94,7 @@ export class Network {
   importReal(r: Region) {
     const ids = r.real.nodes.map(([x, y]) => this.node(x, y).id);
     // Un court raccord à voie unique entre deux doubles voies est un défaut du relevé : il ferait passer tout un centre-ville un train à la fois.
-    const two = new Set(r.real.edges.filter((e) => e.tracks === 2).flatMap((e) => [`${e.mode}${e.a}`, `${e.mode}${e.b}`]));
+    const two = new Set(r.real.edges.filter((e) => e.tracks >= 2).flatMap((e) => [`${e.mode}${e.a}`, `${e.mode}${e.b}`]));
     const stub = (e: Region['real']['edges'][number]) => e.tracks === 1 && two.has(`${e.mode}${e.a}`) && two.has(`${e.mode}${e.b}`) && (cumul(e.pts).at(-1) ?? 0) < (e.mode === 'rail' ? 200 : 400);
     for (const e of r.real.edges) {
       const kind: TrackKind = e.mode === 'rail' ? (e.v >= 250 ? 'hsl' : 'rail') : e.mode;
@@ -97,7 +103,7 @@ export class Network {
       if (e.mode !== 'tram') n.struct = this.bridges(n.pts, n.cum);
       if (e.mode === 'metro') n.struct = [[0, n.len, 'tunnel']];
     }
-    const dbl = new Set(r.real.edges.filter((e) => e.tracks === 2).flatMap((e) => [e.a, e.b]));
+    const dbl = new Set(r.real.edges.filter((e) => e.tracks >= 2).flatMap((e) => [e.a, e.b]));
     for (const s of r.real.stations) this.mkStation(ids[s.node], s.name, s.mode, Math.max(s.platforms, dbl.has(s.node) ? 2 : 1), s.mode === 'rail' ? (s.platforms > 3 ? 400 : 220) : STATION[s.mode].len);
     this.touch();
   }
@@ -141,6 +147,16 @@ export class Network {
     if (!e.imported || !f.imported || d > 2) return false;
     const best = (x: TEdge, y: TEdge) => this.adj.get(n)!.every((i) => { const z = this.edges.get(i)!; return z === x || z === y || dev(x, z) >= dev(x, y); });
     return best(e, f) || best(f, e);
+  }
+
+  /** Section et ses prolongements directs, jusqu'aux gares qui l'encadrent. */
+  section(id: number): number[] {
+    const out = [id]; for (const side of [0, 1]) {
+      let e = this.edges.get(id)!, n = side ? e.b : e.a; for (let k = 0; k < 60 && !this.nodes.get(n)!.st; k++) {
+        const dev = (f: TEdge) => Math.abs(angDiff(this.heading(f, n), this.heading(e, n) + Math.PI)), f = this.adj.get(n)!.map((i) => this.edges.get(i)!).filter((q) => q !== e && q.kind === e.kind && !q.spur && this.smooth(e, q, n)).sort((a, b) => dev(a) - dev(b))[0];
+        if (!f || out.includes(f.id)) break; out.push(f.id); n = f.a === n ? f.b : f.a; e = f;
+      }
+    } return out;
   }
 
   private tangents(a: Anchor): number[] {
@@ -244,13 +260,20 @@ export class Network {
   layout(s: Station): Layout {
     const old = this.lay.get(s.id); if (old) return old; const adj = this.adj.get(s.node) ?? [], E = adj.map((i) => this.edges.get(i)!); let e: TEdge | undefined = E[0], f: TEdge | undefined, bd = 1.3;
     for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) { const d = Math.abs(angDiff(this.heading(E[j], s.node), this.heading(E[i], s.node) + Math.PI)) - (E[i].tracks + E[j].tracks) * 0.05; if (d < bd) { bd = d; e = E[i]; f = E[j]; } }
-    const dead = !f, main = Math.max(1, e?.tracks ?? 1, f?.tracks ?? 1), w = s.mode === 'rail' ? 5.5 : s.mode === 'metro' ? 4 : 2.8, tracks = main === 2 ? [2.1, -2.1] : [0], plats: [number, number][] = [], n = s.platforms;
+    const dead = !f, main = Math.max(1, e?.tracks ?? 1, f?.tracks ?? 1), w = s.mode === 'rail' ? 5.5 : s.mode === 'metro' ? 4 : 2.8, core = main & 1 ? 1 : 2, plats: [number, number][] = [], n = Math.max(s.platforms, main);
+    let tracks = core === 2 ? [2.1, -2.1] : [0];
     // chaque côté alterne quai et voie : « Q » quai puis voie, « V » voie accolée
     const side = (g: 1 | -1, x: number, next: 'Q' | 'V') => ({ grow: () => { if (next === 'Q') { plats.push([g * (x + 1.7), g * (x + 1.7 + w)]); x += 3.4 + w; next = 'V'; } else { x += 4.2; next = 'Q'; } tracks.push(g * x); }, end: (min = false) => { if (next === 'Q' && (min || x > 2.2)) plats.push([g * (x + 1.7), g * (x + 1.7 + w)]); } });
-    const R = side(1, main === 2 ? 2.1 : 0, 'Q'), L = side(-1, main === 2 ? 2.1 : 0, main === 2 ? 'Q' : 'V');
-    for (let i = tracks.length; i < n; i++) (i % 2 === (main === 2 ? 0 : 1) ? R : L).grow(); R.end(n <= main); L.end(main === 2 && n >= 2 && n <= 3);
+    if (main > 2 && s.platforms <= 2) { // quais à l'extérieur, voies centrales de passage
+      const x = laneAt(main - 1, main), P = (g: 1 | -1): [number, number] => [g * (x + 1.7), g * (x + 1.7 + w)]; tracks = [x, -x]; for (let i = main - 2; i > 0; i--) tracks.push(laneAt(i, main)); plats.push(P(1)); if (s.platforms > 1) plats.push(P(-1));
+    } else {
+      const R = side(1, core === 2 ? 2.1 : 0, 'Q'), L = side(-1, core === 2 ? 2.1 : 0, core === 2 ? 'Q' : 'V');
+      for (let i = tracks.length; i < n; i++) (i % 2 === (core === 2 ? 0 : 1) ? R : L).grow(); R.end(n <= core); L.end(core === 2 && n >= 2 && n <= 3);
+    }
+    // raccord de chaque voie à quai avec les voies de la section qui arrive de ce côté
+    const mains = tracks.slice(0, main).sort((a, b) => a - b), ends = [e, f].map((q) => { const m = q?.tracks ?? main, d = (main - m) >> 1; return tracks.map((v, k) => laneAt(k < main ? clamp(mains.indexOf(v) - d, 0, m - 1) : v > 0 ? m - 1 : 0, m)); }) as [number[], number[]];
     const far = Math.max(...tracks.map(Math.abs)), room = Math.min(e?.len ?? 200, f?.len ?? Infinity), hl = Math.min(s.len / (dead ? 1 : 2), room * (dead ? 0.8 : 0.42));
-    const o: Layout = { a: e ? this.heading(e, s.node) : 0, dead, main, tracks, plats: plats.map(([a, b]) => (a < b ? [a, b] : [b, a])), u0: dead ? 0 : -hl, u1: hl, throat: Math.min(clamp(far * 7, 25, 160), Math.max(8, (room - hl) * 0.6)), ids: [e?.id ?? 0, f?.id ?? 0] };
+    const o: Layout = { a: e ? this.heading(e, s.node) : 0, dead, main, tracks, ends, plats: plats.map(([a, b]) => (a < b ? [a, b] : [b, a])), u0: dead ? 0 : -hl, u1: hl, throat: Math.min(clamp(far * 7, 25, 160), Math.max(8, (room - hl) * 0.6)), ids: [e?.id ?? 0, f?.id ?? 0] };
     this.lay.set(s.id, o); return o;
   }
 
@@ -316,11 +339,11 @@ export class Network {
 
   cost(p: Flat, c: number[], struct: Seg<Struct>[], o: { kind: TrackKind; tracks: number; elec: boolean }) {
     const K = KINDS[o.kind], L = c[c.length - 1], n = Math.max(1, Math.round(L / 50)), ds = L / n / 1000; let cost = 0, land = 0;
-    const t2 = o.tracks === 2 ? 1.6 : 1;
+    const x = Math.max(0, o.tracks - 2), t2 = o.tracks > 1 ? 1.6 + 0.55 * x : 1; // au-delà de deux voies, chacune coûte un peu moins
     for (let i = 0; i < n; i++) {
       const s = ((i + 0.5) * L) / n, q = at(p, c, s), st = struct.find((k) => s >= k[0] && s <= k[1])?.[2];
-      const u = this.terrain.dens(q.x, q.y) * K.urban * (st === 'tunnel' ? 0.05 : st === 'pont' ? 0.5 : 1); land += u * ds;
-      cost += ds * ((o.tracks === 2 ? K.cost2 : K.cost1) + (o.elec ? K.elec * o.tracks : 0) + (st === 'tunnel' ? K.tunnel * t2 : st === 'pont' ? K.bridge * t2 : 0) + u);
+      const u = this.terrain.dens(q.x, q.y) * K.urban * (st === 'tunnel' ? 0.05 : st === 'pont' ? 0.5 : 1) * (1 + 0.35 * x); land += u * ds;
+      cost += ds * ((o.tracks > 1 ? K.cost2 + x * (K.cost2 - K.cost1) * 0.9 : K.cost1) + (o.elec ? K.elec * o.tracks : 0) + (st === 'tunnel' ? K.tunnel * t2 : st === 'pont' ? K.bridge * t2 : 0) + u);
     }
     return { cost: cost * 1e6, land: land * 1e6 };
   }

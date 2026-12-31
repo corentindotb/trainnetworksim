@@ -1,9 +1,9 @@
 // Dessin du réseau, des gares, des dépôts, des étiquettes et des trains sur le canevas superposé.
 import { DEPOT, KINDS, slotsOf, TRAIN } from '../core/catalog';
-import { at, clamp, cumul, simplify, type Flat } from '../core/geo';
-import type { DepotPlan, Layout, Plan, Reshape, Station, TEdge } from '../core/network';
+import { at, clamp, cumul, simplify, slice, type Flat } from '../core/geo';
+import { LANE, laneAt, lanesOf, type DepotPlan, type Layout, type Network, type Plan, type Reshape, type Station, type TEdge } from '../core/network';
 import type { Region } from '../core/region';
-import { runsRight, type Sim, type Train } from '../core/sim';
+import type { Sim, Train } from '../core/sim';
 import type { Camera } from './camera';
 import { drawCar, pose, type Car } from './trains2d';
 
@@ -77,12 +77,24 @@ export class Painter {
 
   /** Voie vue de près : ballast, traverses et rails ; `at` : décalages des axes, en mètres. */
   private rails(p: Flat, c: Camera, axes: number[], kind: string, tun = false) {
-    const g = this.g, city = kind === 'tram', w = axes.length > 1 ? 8.6 : 4.6; this.trace(p, c); g.lineWidth = w * c.k; g.strokeStyle = tun ? 'rgba(120,115,125,.35)' : city ? '#c9cbb9' : '#b3a898'; g.lineCap = 'butt'; g.stroke();
+    const g = this.g, city = kind === 'tram', lo = Math.min(...axes), hi = Math.max(...axes); this.trace(p, c, ((lo + hi) / 2) * c.k); g.lineWidth = (hi - lo + 4.4) * c.k; g.strokeStyle = tun ? 'rgba(120,115,125,.35)' : city ? '#c9cbb9' : '#b3a898'; g.lineCap = 'butt'; g.stroke();
     for (const o of axes) {
       if (c.k > 1.8 && !city && !tun) { this.trace(p, c, o * c.k); g.lineWidth = 2.5 * c.k; g.setLineDash([0.28 * c.k, 0.45 * c.k]); g.strokeStyle = '#8b7d6c'; g.stroke(); g.setLineDash([]); }
       for (const r of [-0.72, 0.72]) { this.trace(p, c, (o + r) * c.k); g.lineWidth = Math.max(0.7, 0.13 * c.k); g.strokeStyle = tun ? 'rgba(90,95,105,.5)' : '#59626b'; g.stroke(); }
     }
     g.lineCap = 'round';
+  }
+  private strips = new WeakMap<TEdge, { key: Layout[]; g: { p: Flat; off: number[] }[] }>();
+  /** Voies d'une section vue de près. Aux gares où les quais écartent certaines voies, celles-ci s'arrêtent à l'aiguillage et le plan de la gare prend le relais. */
+  private axes(net: Network, e: TEdge) {
+    const key = [e.a, e.b].map((n) => { const s = net.nodes.get(n)!.st, S = s ? net.stations.get(s) : undefined; return S && !S.depot ? net.layout(S) : null; }), old = this.strips.get(e); if (old && old.key.length === 2 && old.key[0] === key[0] && old.key[1] === key[1]) return old.g;
+    const n = e.tracks, all = Array.from({ length: n }, (_, i) => laneAt(i, n)), cut = (Y: Layout | null, end: boolean): [number, Set<number>] => {
+      const out = new Set<number>(), sd = Y ? Y.ids.indexOf(e.id) : -1; if (!Y || sd < 0) return [0, out]; const sg = (sd === 0) !== end ? 1 : -1; // repère de la section par rapport à l'axe de la gare
+      all.forEach((v, i) => { const k = Y.ends[sd].findIndex((q) => Math.abs(q - v * sg) < 0.1); if (k < 0 || Math.abs(Y.tracks[k] - v * sg) > 0.1) out.add(i); }); return [out.size ? (sd ? -Y.u0 : Y.u1) + Y.throat : 0, out];
+    };
+    const [a, A] = cut(key[0], false), [b, B] = cut(key[1], true), g: { p: Flat; off: number[] }[] = [], part = (off: number[], s0: number, s1: number) => { if (off.length && s1 > s0 + 1) g.push({ p: s0 < 0.5 && s1 > e.len - 0.5 ? e.pts : slice(e.pts, e.cum, s0, s1), off }); };
+    if (!A.size && !B.size) part(all, 0, e.len); else { const s1 = Math.max(a, e.len - b); part(all.filter((_, i) => !A.has(i)), 0, a); part(all.filter((_, i) => !B.has(i)), s1, e.len); part(all, a, s1); }
+    this.strips.set(e, { key: key as Layout[], g }); return g;
   }
   private tracks(sim: Sim, c: Camera, v: View) {
     const g = this.g, used = new Map<number, string[]>(), halo = this.n > 0.5 ? 'rgba(18,26,48,.8)' : 'rgba(255,255,255,.75)';
@@ -93,22 +105,23 @@ export class Painter {
       const p = this.edgeLod(e, c.k), tun = e.struct.length === 1 && e.struct[0][2] === 'tunnel' && e.struct[0][1] - e.struct[0][0] > e.len * 0.9, city = KINDS[e.kind].mode !== 'rail';
       const sel = v.sel?.t === 'edge' && v.sel.id === e.id, hov = v.hover?.t === 'edge' && v.hover.id === e.id;
       if (sel || hov) { this.trace(p, c); g.lineWidth = near ? 12 * c.k + 6 : 10; g.strokeStyle = sel ? 'rgba(255,194,51,.95)' : 'rgba(255,194,51,.55)'; g.stroke(); }
-      if (near) this.rails(p, c, e.tracks === 2 ? [-2.1, 2.1] : [0], e.kind, tun);
+      if (near) for (const q of this.axes(sim.net, e)) this.rails(q.p, c, q.off, e.kind, tun);
       else {
-        const w = (e.kind === 'hsl' ? 3.4 : city ? 2.2 : 2.8) * (e.spur ? 0.5 : e.tracks === 2 ? 1 : 0.65) * Math.min(1.5, 0.75 + c.k * 3); if (e.spur && c.k < 0.03) continue;
+        const w = (e.kind === 'hsl' ? 3.4 : city ? 2.2 : 2.8) * (e.spur ? 0.5 : e.tracks > 1 ? 1 + 0.38 * (e.tracks - 2) : 0.65) * Math.min(1.5, 0.75 + c.k * 3); if (e.spur && c.k < 0.03) continue;
         if (!tun) { this.trace(p, c); g.lineWidth = w + 2; g.strokeStyle = halo; g.stroke(); }
         else g.setLineDash([6, 5]);
         this.trace(p, c); g.lineWidth = w; g.strokeStyle = this.n > 0.5 ? '#aeb9d2' : e.kind === 'hsl' ? '#27406f' : e.kind === 'fast' ? '#33507a' : e.kind === 'metro' ? '#6c4a7d' : e.kind === 'tram' ? '#3f7f86' : '#4a525c'; g.stroke(); g.setLineDash([]);
+        if (e.tracks > 2 && c.k > 0.02) for (let i = 1; i < e.tracks - 1; i++) { this.trace(p, c, (w * (i - (e.tracks - 1) / 2)) / (e.tracks - 1.2)); g.lineWidth = Math.max(0.5, w * 0.1); g.strokeStyle = 'rgba(255,255,255,.75)'; g.stroke(); }
       }
       if (c.k > 0.04) for (const s of e.struct) if (s[2] === 'pont' && s[1] - s[0] > 40) this.bridge(e, s[0], s[1], c, near);
       const cols = used.get(e.id);
-      if (cols) { const w = near ? 3 : Math.min(4.5, 2.6 + c.k * 8), base = near ? (e.tracks === 2 ? 4.3 : 2.3) * c.k + 4 : cols.length === 1 ? 0 : (-(cols.length - 1) / 2) * w; const dir = e.pts[e.pts.length - 2] - e.pts[0] + 0.3 * (e.pts[e.pts.length - 1] - e.pts[1]) >= 0 ? 1 : -1; cols.slice(0, 7).forEach((col, i) => { this.trace(p, c, dir * (base + i * w)); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }); }
+      if (cols) { const w = near ? 3 : Math.min(4.5, 2.6 + c.k * 8), base = near ? (e.tracks * LANE * 0.5 + 0.2) * c.k + 4 : cols.length === 1 ? 0 : (-(cols.length - 1) / 2) * w; const dir = e.pts[e.pts.length - 2] - e.pts[0] + 0.3 * (e.pts[e.pts.length - 1] - e.pts[1]) >= 0 ? 1 : -1; cols.slice(0, 7).forEach((col, i) => { this.trace(p, c, dir * (base + i * w)); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }); }
       if (e.slow) { this.trace(p, c); g.lineWidth = near ? 5 * c.k : 6; g.setLineDash([10, 9]); g.lineCap = 'butt'; g.strokeStyle = e.fault ? 'rgba(209,56,46,.85)' : 'rgba(224,139,26,.95)'; g.stroke(); g.setLineDash([]); g.lineCap = 'round'; }
     }
   }
   private bridge(e: TEdge, a: number, b: number, c: Camera, near: boolean) {
     const g = this.g, o: Flat = []; for (let i = 0; i < e.cum.length; i++) if (e.cum[i] >= a && e.cum[i] <= b) o.push(e.pts[i * 2], e.pts[i * 2 + 1]);
-    if (o.length < 4) return; const w = near ? (e.tracks === 2 ? 5.4 : 3.3) * c.k : 4; g.lineWidth = near ? 2 : 1.3; g.strokeStyle = this.n > 0.5 ? '#8d9ab6' : '#58606a'; g.lineCap = 'butt'; for (const s of [-w, w]) { this.trace(o, c, s); g.stroke(); } g.lineCap = 'round';
+    if (o.length < 4) return; const w = near ? (e.tracks * LANE * 0.5 + 1.2) * c.k : 3 + e.tracks / 2; g.lineWidth = near ? 2 : 1.3; g.strokeStyle = this.n > 0.5 ? '#8d9ab6' : '#58606a'; g.lineCap = 'butt'; for (const s of [-w, w]) { this.trace(o, c, s); g.stroke(); } g.lineCap = 'round';
   }
 
   private draft(r: { pts: Flat; cum: number[]; speeds: any[]; struct: any[] }, top: number, error: boolean, c: Camera) {
@@ -136,7 +149,7 @@ export class Painter {
   private build(sim: Sim, s: Station): Geo {
     const Y = sim.net.layout(s), old = this.geo.get(Y); if (old) return old; const G: Geo = { plats: [], edges: [], roofs: [], tracks: [], stops: [], hall: null, seats: [] }, P = (u: number, v: number) => this.along(sim, s, Y, u, v);
     const strip = (u0: number, u1: number, v0: number, v1: number): Flat => { const o: Flat = [], n = Math.max(1, Math.ceil((u1 - u0) / 14)); for (let i = 0; i <= n; i++) { const q = P(u0 + ((u1 - u0) * i) / n, v0); o.push(q[0], q[1]); } for (let i = n; i >= 0; i--) { const q = P(u0 + ((u1 - u0) * i) / n, v1); o.push(q[0], q[1]); } return o; }, line = (u0: number, u1: number, f: (u: number) => number): Flat => { const o: Flat = [], n = Math.max(2, Math.ceil((u1 - u0) / 8)); for (let i = 0; i <= n; i++) { const u = u0 + ((u1 - u0) * i) / n, q = P(u, f(u)); o.push(q[0], q[1]); } return o; };
-    for (const v of Y.tracks) { const m = Y.main === 2 ? (v > 0 ? 2.1 : -2.1) : 0; if (Math.abs(v - m) < 0.1) continue; G.tracks.push(line(Y.dead ? 0 : Y.u0 - Y.throat, Y.u1 + Y.throat, (u) => { const d = u > Y.u1 ? u - Y.u1 : u < Y.u0 ? Y.u0 - u : 0; return v + (m - v) * smooth(0, 1, d / Y.throat); })); }
+    Y.tracks.forEach((v, k) => { const m = Y.ends[0][k], l = Y.ends[1][k]; if (Math.abs(v - m) < 0.1 && (Y.dead || Math.abs(v - l) < 0.1)) return; G.tracks.push(line(Y.dead ? 0 : Y.u0 - Y.throat, Y.u1 + Y.throat, (u) => { const d = u > Y.u1 ? u - Y.u1 : u < Y.u0 ? Y.u0 - u : 0; return v + ((u > 0 ? m : l) - v) * smooth(0, 1, d / Y.throat); })); });
     if (Y.dead) for (const v of Y.tracks) G.stops.push(P(0.5, v)); const m = Math.min((Y.u1 - Y.u0) * 0.24, 55), mid = (Y.u0 + Y.u1) / 2;
     for (const [a, b] of Y.plats) {
       G.plats.push(strip(Y.u0, Y.u1, a, b)); G.roofs.push(strip(mid - m, mid + m, a + (b - a) * 0.18, b - (b - a) * 0.18)); for (const [v, w] of [[a, a - 1.7], [b, b + 1.7]]) if (Y.tracks.some((t) => Math.abs(t - w) < 0.4)) G.edges.push(line(Y.u0, Y.u1, () => v));
@@ -208,9 +221,12 @@ export class Painter {
   /** Position à l'écran d'un point de la rame, voie à quai et place au dépôt comprises. */
   private spot(sim: Sim, t: Train, x: number, c: Camera, w: number) {
     const dep = t.st === 'depot', P = sim.paths.get(t.line), p = dep ? P?.[2] ?? P?.[3] : sim.path(t); if (!p) return null; const q = sim.posOn(p, x), T = TRAIN[sim.lines.get(t.line)!.type], over = x < 0 ? x : x > p.L ? x - p.L : 0, e = sim.net.edges.get(Math.abs(q.e))!;
-    let d = e.tracks === 2 ? (runsRight(sim.region.id, T.modes[0]) ? 2.1 : -2.1) : 0, wide = Math.abs(d) > 0;
+    // voie suivie, avec un passage en douceur d'une section à la suivante
+    const L = p.legs, lat = (i: number) => { const g = L[i], E = sim.net.edges.get(g.e)!, k = t.ln.find((z) => z.g === i)?.k ?? lanesOf(E.tracks, g.fwd, sim.right(E))[0]; return laneAt(k, E.tracks) * (g.fwd ? 1 : -1); }, i = q.g, z0 = x - L[i].s0, z1 = L[i].s1 - x;
+    let d = lat(i); for (const [z, j] of [[z0, i - 1], [z1, i + 1]]) { const R = Math.min(45, (L[i].s1 - L[i].s0) / 2); if (z < R && L[j]) d += ((lat(j) - d) / 2) * (1 - smooth(0, 1, Math.max(0, z) / R)); }
+    let wide = e.tracks > 1 && Math.abs(d) > 0;
     if (c.k > 0.5) {
-      for (const z of t.vq) { const s = sim.net.stations.get(z.st); if (!s) continue; const Y = sim.net.layout(s), u = z.g * (x - z.s), o = u > Y.u1 ? u - Y.u1 : u < Y.u0 && !Y.dead ? Y.u0 - u : 0; if (o >= Y.throat) continue; const f = 1 - smooth(0, 1, o / Y.throat), n = z.g * Y.tracks[Math.min(z.k, Y.tracks.length - 1)]; d += (n - d) * f; if (f > 0.05) wide = Math.abs(d) > 0 && Math.abs(d) < 2.2; }
+      for (const z of t.vq) { const s = sim.net.stations.get(z.st); if (!s) continue; const Y = sim.net.layout(s), u = z.g * (x - z.s), o = u > Y.u1 ? u - Y.u1 : u < Y.u0 && !Y.dead ? Y.u0 - u : 0; if (o >= Y.throat) continue; const f = 1 - smooth(0, 1, o / Y.throat), n = z.g * Y.tracks[Math.min(z.k, Y.tracks.length - 1)]; d += (n - d) * f; if (f > 0.05) wide = Math.abs(d) > 0 && Math.abs(d) < 2.2 && Y.main === 2; }
       const D = dep || t.dir > 1 ? sim.net.stations.get(sim.lines.get(t.line)!.dep) : undefined; if (D) { const v = this.yards.get(t.id) ?? 0, [L, th] = this.yardU(D, v), u = dep || t.dir < 4 ? x : p.L - x, f = 1 - smooth(0, 1, (u - L) / th); if (f > 0) { d += ((dep || t.dir < 4 ? v : -v) - d) * f; wide = false; } }
     }
     const o = wide ? Math.sign(d) * Math.max(Math.abs(d) * c.k, w * 0.55) : d * c.k, X = c.sx(q.x) + Math.cos(q.a) * over * c.k, Y = c.sy(q.y) - Math.sin(q.a) * over * c.k; return { x: X + Math.sin(q.a) * o, y: Y + Math.cos(q.a) * o, tun: q.tun };

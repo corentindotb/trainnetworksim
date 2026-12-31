@@ -249,7 +249,9 @@ function importMode(mode: Mode, raw: RawRegion, out: RealNetwork) {
     const rq = rs.length ? rs[Math.floor(rs.length * 0.15)] : 400;
     const v = isL ? 300 : Math.min(cfg.vmax, Math.max(cfg.vmin, Math.round((4.6 * Math.sqrt(rq)) / 10) * 10));
     const s = simplify(p, mode === 'rail' ? 3 : 2).map((k) => Math.round(k));
-    const ed: RealEdge = { a: nid(e.a), b: nid(e.b), pts: s, mode, tracks: med >= 2 ? 2 : 1, v };
+    // Trois voies et plus : on exige que presque tout le parcours les montre, sinon c'est un faisceau de garage ou une bifurcation.
+    const wide = counts.length > 5 ? counts[Math.floor(counts.length * 0.25)] : 2, tracks = med < 2 ? 1 : mode === 'rail' && L > 600 ? Math.min(4, Math.max(2, wide)) : 2;
+    const ed: RealEdge = { a: nid(e.a), b: nid(e.b), pts: s, mode, tracks, v };
     [s[0], s[1]] = out.nodes[ed.a]; [s[s.length - 2], s[s.length - 1]] = out.nodes[ed.b];
     out.edges.push(ed);
   }
@@ -297,6 +299,6 @@ export function buildRegion(raw: RawRegion): Region {
   const real = importNetwork(raw), zones = buildZones(raw);
   const f = 2, M = raw.gridN / f, dens = new Array(M * M).fill(0);
   for (let i = 0; i < raw.gridN; i++) for (let j = 0; j < raw.gridN; j++) dens[Math.floor(i / f) * M + Math.floor(j / f)] += raw.pop[i * raw.gridN + j];
-  const { id, name, area, lon, lat, half, places, water, rivers, forest, urban, roads, airports } = raw;
-  return { id, name, area, lon, lat, half, places: places.filter((p) => p[3] < 4), zones, real, densN: M, dens, water, rivers, forest, urban, roads, airports };
+  const { id, name, area, lon, lat, half, places, water, rivers, forest, urban, roads, airports, fret } = raw;
+  return { id, name, area, lon, lat, half, places: places.filter((p) => p[3] < 4), zones, real, densN: M, dens, water, rivers, forest, urban, roads, airports, fret };
 }
