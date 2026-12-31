@@ -2,7 +2,7 @@
 import { hyp } from './geo';
 import type { Region, Zone } from './region';
 
-export interface Service { line: number; dir: 0 | 1; stops: number[]; arr: number[]; dep: number[]; wait: number; extra: number } // stops : indices de gares ; min
+export interface Service { line: number; dir: 0 | 1; stops: number[]; arr: number[]; dep: number[]; wait: number; extra: number; min?: number; every: number } // stops : indices de gares ; min ; min et every : départs cadencés connus
 export interface StationInfo { id: number; x: number; y: number; mode: 'rail' | 'metro' | 'tram' }
 export interface Assignment {
   n: number; ids: number[]; idx: Map<number, number>; cost: Float32Array; hop: Int32Array; // hop : gare suivante (≥0), marche (-2-i)
@@ -15,7 +15,7 @@ export const profile = (h: number) => ({
   day: 0.55 * gauss(h, 11.5, 2.6) + 0.45 * gauss(h, 17, 2.4),
 });
 
-const BIN = 100;
+const BIN = 100, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 export class Demand {
   readonly z: Zone[]; private carBase: Float32Array; private f: Float32Array; private sumJ: Float64Array; private sumO: Float64Array; private cong: Float32Array; private park: Float32Array; private att: Float32Array;
   readonly trips: number;
@@ -46,14 +46,17 @@ export class Demand {
     const n = st.length, cost = new Float32Array(n * n).fill(Infinity), hop = new Int32Array(n * n).fill(-1);
     const at: [Service, number][][] = st.map(() => []); for (const s of sv) s.stops.forEach((q, i) => at[q].push([s, i]));
     const walk: [number, number][][] = st.map((a, i) => st.flatMap((b, j) => { const d = hyp(a.x - b.x, a.y - b.y); return i !== j && d < 480 ? [[j, d / 70 + 1] as [number, number]] : []; }));
-    const pred = new Int32Array(n), via = new Int8Array(n);
+    const pred = new Int32Array(n), via = new Int8Array(n), by: (Service | null)[] = new Array(n), on = new Float32Array(n); // service d'arrivée et minute d'arrivée
+    const wait = (u: number, s: Service, i: number) => { // correspondance : attente réelle si les deux lignes sont cadencées
+      const a = by[u]; if (!a || a.min === undefined || s.min === undefined) return s.wait + 5; const g = gcd(a.every, s.every), r = ((((s.min + s.dep[i] - on[u] - 2) % g) + g) % g) + 2; return Math.min(s.wait + 5, (a.every % s.every === 0 || s.every % a.every === 0 ? r : r + (s.every - g) / 2) + 2);
+    };
     for (let o = 0; o < n; o++) {
-      const c = cost.subarray(o * n, o * n + n), done = new Uint8Array(n); c[o] = 0; pred[o] = -1;
+      const c = cost.subarray(o * n, o * n + n), done = new Uint8Array(n); c[o] = 0; pred[o] = -1; by.fill(null);
       for (;;) {
         let u = -1; for (let i = 0; i < n; i++) if (!done[i] && c[i] < Infinity && (u < 0 || c[i] < c[u])) u = i;
         if (u < 0) break; done[u] = 1;
-        for (const [s, i] of at[u]) { const b = c[u] + s.wait + s.extra + (u === o ? 0 : 5) - s.dep[i]; for (let j = i + 1; j < s.stops.length; j++) { const w = s.stops[j], k = b + s.arr[j]; if (k < c[w]) { c[w] = k; pred[w] = u; via[w] = 0; } } }
-        for (const [w, m] of walk[u]) if (c[u] + m < c[w]) { c[w] = c[u] + m; pred[w] = u; via[w] = 1; }
+        for (const [s, i] of at[u]) { const b = c[u] + (u === o ? s.wait : wait(u, s, i)) + s.extra - s.dep[i]; for (let j = i + 1; j < s.stops.length; j++) { const w = s.stops[j], k = b + s.arr[j]; if (k < c[w]) { c[w] = k; pred[w] = u; via[w] = 0; by[w] = s; on[w] = (s.min ?? 0) + s.arr[j]; } } }
+        for (const [w, m] of walk[u]) if (c[u] + m < c[w]) { c[w] = c[u] + m; pred[w] = u; via[w] = 1; by[w] = null; }
       }
       for (let d = 0; d < n; d++) { if (d === o || c[d] === Infinity) continue; let q = d; while (pred[q] !== o) q = pred[q]; hop[o * n + d] = via[q] ? -2 - q : q; }
     }

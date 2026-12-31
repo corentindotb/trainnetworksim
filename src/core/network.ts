@@ -1,7 +1,8 @@
 // Le réseau construit : nœuds, arêtes (voies), gares ; tracé assisté, coûts, découpe.
-import { KINDS, STATION, type TrackKind } from './catalog';
+import { DEPOT, KINDS, STATION, type TrackKind } from './catalog';
 import { angDiff, at, chaikin, clamp, cumul, hyp, nearestOn, radius3, reversed, SegGrid, slice, type Flat } from './geo';
 import type { Mode, Region } from './region';
+import { Guide, type RealPos } from './guide';
 import { nameAt } from './importer';
 
 export interface TNode { id: number; x: number; y: number; st: number }
@@ -11,11 +12,16 @@ export interface TEdge {
   id: number; a: number; b: number; pts: Flat; cum: number[]; len: number;
   kind: TrackKind; tracks: number; elec: boolean; sig: number; // sig 2 : cantons raccourcis
   speeds: Seg<number>[]; struct: Seg<Struct>[]; imported: boolean;
+  spur?: boolean; slow?: number; fault?: boolean; // raccordement de dépôt ; limitation temporaire (km/h), imprévue ou non
 }
-export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number }
+export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number } // depot : places de garage, bays : postes d'entretien
+/** Plan des voies à quai, dans le repère de l'axe de la gare (u le long de l'axe, y à droite). */
+export interface Layout { a: number; dead: boolean; main: number; tracks: number[]; plats: [number, number][]; u0: number; u1: number; throat: number; ids: number[] }
 export type Snap = { t: 'node'; id: number } | { t: 'edge'; id: number; s: number };
-export interface Anchor { x: number; y: number; snap: Snap | null }
+export interface Anchor { x: number; y: number; snap: Snap | null; real?: RealPos }
 export type Level = 'auto' | 'tunnel' | 'viaduc';
+export interface DepotPlan { x: number; y: number; gx: number; gy: number; a: number; edge: number; js: [number, number][]; curves: Flat[]; yard: Flat; mode: Mode; cost: number; error: string | null }
+export interface Reshape { id: number; pts: Flat; cum: number[]; len: number; speeds: Seg<number>[]; struct: Seg<Struct>[]; cost: number; vmin: number; error: string | null }
 export interface TrackOpts { kind: TrackKind; tracks: number; elec: boolean; level: Level }
 export interface Plan {
   runs: { pts: Flat; cum: number[]; len: number; speeds: Seg<number>[]; struct: Seg<Struct>[]; from: Anchor; to: Anchor }[];
@@ -63,12 +69,13 @@ export class Terrain {
 
 export class Network {
   nodes = new Map<number, TNode>(); edges = new Map<number, TEdge>(); stations = new Map<number, Station>();
-  adj = new Map<number, number[]>(); private next = 1; rev = 0;
+  adj = new Map<number, number[]>(); private next = 1; rev = 0; private lay = new Map<number, Layout>(); private guide_?: Guide;
   private grid = new SegGrid<number>(400);
   constructor(readonly terrain: Terrain) {}
 
+  get guide() { return (this.guide_ ??= new Guide(this.terrain.r)); }
   touch() {
-    this.rev++; this.adj.clear(); this.grid = new SegGrid(400);
+    this.rev++; this.lay.clear(); this.adj.clear(); this.grid = new SegGrid(400);
     for (const n of this.nodes.keys()) this.adj.set(n, []);
     for (const e of this.edges.values()) { this.adj.get(e.a)!.push(e.id); if (e.b !== e.a) this.adj.get(e.b)!.push(e.id); this.grid.add(e.pts, e.id); }
   }
@@ -141,18 +148,34 @@ export class Network {
     return out;
   }
 
+  /** Aligne le point visé sur la direction de la voie (pas de 15°), depuis le dernier point posé. */
+  straight(anchors: Anchor[], opts: TrackOpts, x: number, y: number): { x: number; y: number; turn: number } {
+    const l = anchors[anchors.length - 1], to = Math.atan2(y - l.y, x - l.x), d = hyp(x - l.x, y - l.y); let refs = anchors.length > 1 ? [] : this.tangents(l);
+    if (anchors.length > 1) { const q = this.plan(anchors, opts).runs.pop()?.pts, n = q?.length ?? 0; if (q && n >= 4) refs = [Math.atan2(q[n - 1] - q[n - 3], q[n - 2] - q[n - 4])]; }
+    const ref = refs.length ? refs.reduce((b, c) => (Math.abs(angDiff(c, to)) < Math.abs(angDiff(b, to)) ? c : b)) : 0, k = Math.round(angDiff(to, ref) / (Math.PI / 12)), a = ref + (k * Math.PI) / 12, u = d * Math.max(0.05, Math.cos(angDiff(to, a)));
+    return { x: l.x + Math.cos(a) * u, y: l.y + Math.sin(a) * u, turn: k * 15 };
+  }
   plan(anchors: Anchor[], opts: TrackOpts): Plan {
     const K = KINDS[opts.kind], plan: Plan = { runs: [], opts, len: 0, cost: 0, land: 0, vmin: K.v, vavg: 0, rmin: Infinity, bridge: 0, tunnel: 0, error: null };
     const A = anchors.filter((a, i) => !i || hyp(a.x - anchors[i - 1].x, a.y - anchors[i - 1].y) > 5);
     if (A.length < 2) return plan;
-    const runs: Anchor[][] = [[A[0]]];
-    for (let i = 1; i < A.length; i++) { runs[runs.length - 1].push(A[i]); if (A[i].snap && i < A.length - 1) runs.push([A[i]]); }
-    let time = 0;
+    // un tronçon entre deux points aimantés suit la ligne réelle ; il forme sa propre section
+    const G = A.slice(1).map((b, i) => (A[i].real && b.real ? this.guide.between(A[i].real!, b.real) : null));
+    const runs: Anchor[][] = [[A[0]]], guides: (Flat | null)[] = [G[0]];
+    for (let i = 1; i < A.length; i++) {
+      runs[runs.length - 1].push(A[i]); const g = guides[guides.length - 1]; if (g && i > 1 && runs[runs.length - 1].length > 2) guides[guides.length - 1] = [...g, ...G[i - 1]!.slice(2)];
+      if (i < A.length - 1 && (A[i].snap || !!G[i] !== !!G[i - 1])) { runs.push([A[i]]); guides.push(G[i]); }
+    }
+    let time = 0; const heads = (g: Flat, end: boolean) => { const c = cumul(g), L = c[c.length - 1], d = Math.min(40, L / 2), p = at(g, c, end ? L : 0), q = at(g, c, end ? L - d : d); return end ? Math.atan2(p.y - q.y, p.x - q.x) : Math.atan2(q.y - p.y, q.x - p.x); };
     runs.forEach((run, ri) => {
+      if (guides[ri]) {
+        const pts = guides[ri]!.slice(), n = pts.length, F = run[0], T = run[run.length - 1]; pts[0] = F.x; pts[1] = F.y; pts[n - 2] = T.x; pts[n - 1] = T.y;
+        const cum = cumul(pts), len = cum[cum.length - 1], speeds = this.softSpeeds(pts, cum, opts.kind); this.close(plan, pts, cum, len, speeds, F, T); for (const q of speeds) time += (q[1] - q[0]) / q[2]; return;
+      }
       const V: [number, number][] = run.map((a) => [a.x, a.y]);
       const lead = (end: 0 | 1) => {
         const P = end ? V[V.length - 1] : V[0], Q = end ? V[V.length - 2] : V[1], to = Math.atan2(Q[1] - P[1], Q[0] - P[0]), d = hyp(Q[0] - P[0], Q[1] - P[1]);
-        let c = this.tangents(end ? run[run.length - 1] : run[0]);
+        const gn = end ? guides[ri + 1] : guides[ri - 1]; let c = gn ? [end ? heads(gn, false) + Math.PI : heads(gn, true)] : this.tangents(end ? run[run.length - 1] : run[0]);
         const nb = end ? runs[ri + 1]?.[1] : runs[ri - 1]?.[runs[ri - 1].length - 2];
         if (nb && !c.length) c = [Math.atan2(end ? Q[1] - nb.y : Q[1] - nb.y, end ? Q[0] - nb.x : Q[0] - nb.x)];
         if (!c.length) return;
@@ -174,14 +197,8 @@ export class Network {
         for (let k = 0; k <= n; k++) { const f = u - (sg * Math.PI) / 2 + (th * k) / n; pts.push(ox + Math.cos(f) * R, oy + Math.sin(f) * R); }
       }
       pts.push(V[V.length - 1][0], V[V.length - 1][1]);
-      const cum = cumul(pts), len = cum[cum.length - 1];
-      const speeds = this.speedSegs(pts, cum, opts.kind);
-      const struct: Seg<Struct>[] = opts.level === 'tunnel' ? [[0, len, 'tunnel']] : opts.level === 'viaduc' ? [[0, len, 'pont']] : this.bridges(pts, cum, opts.kind);
-      const c = this.cost(pts, cum, struct, opts);
-      plan.cost += c.cost; plan.land += c.land; plan.len += len;
-      for (const s of struct) if (s[2] === 'pont') plan.bridge += s[1] - s[0]; else plan.tunnel += s[1] - s[0];
-      for (const s of speeds) { plan.vmin = Math.min(plan.vmin, s[2]); time += (s[1] - s[0]) / s[2]; }
-      plan.runs.push({ pts, cum, len, speeds, struct, from: run[0], to: run[run.length - 1] });
+      const cum = cumul(pts), len = cum[cum.length - 1], speeds = this.speedSegs(pts, cum, opts.kind); this.close(plan, pts, cum, len, speeds, run[0], run[run.length - 1]);
+      for (const q of speeds) time += (q[1] - q[0]) / q[2];
     });
     plan.vavg = time ? plan.len / time : 0;
     const H = this.terrain.r.half;
@@ -190,6 +207,75 @@ export class Network {
     else if (A.some((a) => Math.abs(a.x) > H || Math.abs(a.y) > H)) plan.error = 'Tracé hors de la région';
     return plan;
   }
+
+  private close(plan: Plan, pts: Flat, cum: number[], len: number, speeds: Seg<number>[], from: Anchor, to: Anchor) {
+    const o = plan.opts, struct: Seg<Struct>[] = o.level === 'tunnel' ? [[0, len, 'tunnel']] : o.level === 'viaduc' ? [[0, len, 'pont']] : this.bridges(pts, cum, o.kind), c = this.cost(pts, cum, struct, o);
+    plan.cost += c.cost; plan.land += c.land; plan.len += len; for (const s of struct) if (s[2] === 'pont') plan.bridge += s[1] - s[0]; else plan.tunnel += s[1] - s[0];
+    for (const s of speeds) plan.vmin = Math.min(plan.vmin, s[2]); plan.runs.push({ pts, cum, len, speeds, struct, from, to });
+  }
+  /** Vitesses d'un tracé irrégulier : courbure mesurée sur une fenêtre glissante, sans relever le bruit des points. */
+  private softSpeeds(p: Flat, c: number[], kind: TrackKind): Seg<number>[] {
+    const K = KINDS[kind], L = c[c.length - 1], W = kind === 'tram' ? 24 : kind === 'metro' ? 60 : 120, d = W / 4, n = Math.max(1, Math.round(L / d)), P: { x: number; y: number }[] = [], o: Seg<number>[] = [];
+    for (let i = 0; i <= n; i++) P.push(at(p, c, (L * i) / n));
+    const v = (i: number) => { const a = P[Math.max(0, i - 2)], b = P[i], e = P[Math.min(n, i + 2)]; return i < 1 || i >= n ? K.v : clamp(Math.floor((K.k * Math.sqrt(radius3(a.x, a.y, b.x, b.y, e.x, e.y))) / 5) * 5, 10, K.v); };
+    for (let i = 0; i < n; i++) { const q = Math.min(v(i), v(i + 1)), l = o[o.length - 1]; if (l && l[2] === q) l[1] = (L * (i + 1)) / n; else o.push([(L * i) / n, (L * (i + 1)) / n, q]); }
+    return o;
+  }
+  /** Déforme une voie existante : chaque poignée tire les points voisins en douceur, sans toucher au reste. */
+  handles(e: TEdge): number[] { const st = Math.max(e.kind === 'tram' ? 60 : 250, e.len / 12), n = Math.max(2, Math.round(e.len / st)); return Array.from({ length: n - 1 }, (_, i) => (e.len * (i + 1)) / n); }
+  reshape(id: number, moves: Map<number, [number, number]>): Reshape {
+    const e = this.edges.get(id)!, H = this.handles(e), st = H[0], K = KINDS[e.kind], n = Math.max(2, Math.round(e.len / Math.min(20, st / 8))), S = new Set<number>(e.cum);
+    for (let i = 0; i <= n; i++) S.add((e.len * i) / n); const pts: Flat = []; let far = 0, last = -9;
+    for (const s of [...S].sort((a, b) => a - b)) {
+      if (s - last < 0.5 && s < e.len) continue; last = s; const q = at(e.pts, e.cum, s); let dx = 0, dy = 0;
+      moves.forEach(([mx, my], i) => { const u = (s - H[i]) / st; if (Math.abs(u) < 1) { const w = 0.5 + 0.5 * Math.cos(Math.PI * u); dx += mx * w; dy += my * w; } });
+      if (hyp(dx, dy) > 4) far++; pts.push(q.x + dx, q.y + dy);
+    }
+    const cum = cumul(pts), len = cum[cum.length - 1], all = e.struct.length === 1 && e.struct[0][1] - e.struct[0][0] > e.len * 0.95 ? e.struct[0][2] : null, struct: Seg<Struct>[] = all ? [[0, len, all]] : this.bridges(pts, cum, e.kind, id);
+    const speeds = this.softSpeeds(pts, cum, e.kind), vmin = Math.min(...speeds.map((q) => q[2])), out = pts.some((v) => Math.abs(v) > this.terrain.r.half);
+    return { id, pts, cum, len, speeds, struct, vmin, cost: this.cost(pts, cum, struct, e).cost * (far / (pts.length / 2)), error: out ? 'Tracé hors de la région' : (vmin / K.k) ** 2 < K.rmin * 0.7 ? 'Courbe trop serrée' : null };
+  }
+  applyReshape(r: Reshape) { const e = this.edges.get(r.id)!; Object.assign(e, { pts: r.pts, cum: r.cum, len: r.len, speeds: r.speeds, struct: r.struct }); this.edges.set(e.id, { ...e }); this.touch(); }
+
+  /** Voies et quais d'une gare : les voies principales au centre, les voies d'évitement de part et d'autre. */
+  layout(s: Station): Layout {
+    const old = this.lay.get(s.id); if (old) return old; const adj = this.adj.get(s.node) ?? [], E = adj.map((i) => this.edges.get(i)!); let e: TEdge | undefined = E[0], f: TEdge | undefined, bd = 1.3;
+    for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) { const d = Math.abs(angDiff(this.heading(E[j], s.node), this.heading(E[i], s.node) + Math.PI)) - (E[i].tracks + E[j].tracks) * 0.05; if (d < bd) { bd = d; e = E[i]; f = E[j]; } }
+    const dead = !f, main = Math.max(1, e?.tracks ?? 1, f?.tracks ?? 1), w = s.mode === 'rail' ? 5.5 : s.mode === 'metro' ? 4 : 2.8, tracks = main === 2 ? [2.1, -2.1] : [0], plats: [number, number][] = [], n = s.platforms;
+    // chaque côté alterne quai et voie : « Q » quai puis voie, « V » voie accolée
+    const side = (g: 1 | -1, x: number, next: 'Q' | 'V') => ({ grow: () => { if (next === 'Q') { plats.push([g * (x + 1.7), g * (x + 1.7 + w)]); x += 3.4 + w; next = 'V'; } else { x += 4.2; next = 'Q'; } tracks.push(g * x); }, end: (min = false) => { if (next === 'Q' && (min || x > 2.2)) plats.push([g * (x + 1.7), g * (x + 1.7 + w)]); } });
+    const R = side(1, main === 2 ? 2.1 : 0, 'Q'), L = side(-1, main === 2 ? 2.1 : 0, main === 2 ? 'Q' : 'V');
+    for (let i = tracks.length; i < n; i++) (i % 2 === (main === 2 ? 0 : 1) ? R : L).grow(); R.end(n <= main); L.end(main === 2 && n >= 2 && n <= 3);
+    const far = Math.max(...tracks.map(Math.abs)), room = Math.min(e?.len ?? 200, f?.len ?? Infinity), hl = Math.min(s.len / (dead ? 1 : 2), room * (dead ? 0.8 : 0.42));
+    const o: Layout = { a: e ? this.heading(e, s.node) : 0, dead, main, tracks, plats: plats.map(([a, b]) => (a < b ? [a, b] : [b, a])), u0: dead ? 0 : -hl, u1: hl, throat: Math.min(clamp(far * 7, 25, 160), Math.max(8, (room - hl) * 0.6)), ids: [e?.id ?? 0, f?.id ?? 0] };
+    this.lay.set(s.id, o); return o;
+  }
+
+  // ───────── Dépôts ─────────
+  /** Prépare un dépôt près du point visé, relié à la voie la plus proche par un triangle de raccordement. */
+  planDepot(x: number, y: number, mode: Mode, slots: number, bays: number, only?: Set<number>): DepotPlan {
+    const D = DEPOT[mode], bad = (error: string): DepotPlan => ({ x, y, gx: x, gy: y, a: 0, edge: 0, js: [], curves: [], yard: [], mode, cost: 0, error });
+    let e: TEdge | null = null, q = { d: 2500, s: 0, x: 0, y: 0 }; for (const f of this.edges.values()) { if (f.spur || KINDS[f.kind].mode !== mode || f.len < 60 || (only && !only.has(f.id))) continue; const z = nearestOn(f.pts, x, y); if (z.d < q.d) { q = z; e = f; } }
+    if (!e) return bad(`Rapproche-toi d’une voie de ${mode === 'rail' ? 'train' : mode}`);
+    const r0 = D.r, clear = (n: number) => { const st = this.nodes.get(n)!.st; return st ? this.stations.get(st)!.len / 2 + 15 : 20; }, a0 = clear(e.a), b0 = e.len - clear(e.b); if (b0 - a0 < r0 * 0.6) return bad('Voie trop courte ici : éloigne-toi des gares et des bifurcations');
+    const s = clamp(q.s, a0 + Math.min(r0, (b0 - a0) / 2), b0 - Math.min(r0, (b0 - a0) / 2)), Q = at(e.pts, e.cum, s), sg = Math.sign(Math.cos(Q.a) * (y - Q.y) - Math.sin(Q.a) * (x - Q.x)) || 1, nx = -Math.sin(Q.a) * sg, ny = Math.cos(Q.a) * sg;
+    const h = Math.max(r0 + D.len, Math.min(1500, Math.abs((x - Q.x) * nx + (y - Q.y) * ny))), gx = Q.x + nx * r0, gy = Q.y + ny * r0, X = Q.x + nx * h, Y = Q.y + ny * h, js: [number, number][] = [], curves: Flat[] = [];
+    for (const g of [-1, 1]) {
+      const sj = s + g * r0; if (sj < a0 - 1 || sj > b0 + 1) continue; const J = at(e.pts, e.cum, sj), c = 0.55 * r0, tx = -g * Math.cos(J.a), ty = -g * Math.sin(J.a), P = [[J.x, J.y], [J.x + tx * c, J.y + ty * c], [gx - nx * c, gy - ny * c], [gx, gy]], z: Flat = [];
+      for (let i = 0; i <= 14; i++) { const t = i / 14, u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; z.push(k.reduce((v, w, j) => v + w * P[j][0], 0), k.reduce((v, w, j) => v + w * P[j][1], 0)); } js.push([J.x, J.y]); curves.push(z);
+    }
+    if (!js.length) return bad('Voie trop courte ici : éloigne-toi des gares et des bifurcations');
+    const yard = [gx, gy, X, Y], H = this.terrain.r.half, wet = [0, 0.35, 0.7, 1].some((t) => this.terrain.isWater(gx + (X - gx) * t, gy + (Y - gy) * t)), hit = [...this.edges.values()].some((f) => f !== e && !(f.struct[0]?.[2] === 'tunnel') && [0.4, 0.7, 1].some((t) => nearestOn(f.pts, gx + (X - gx) * t, gy + (Y - gy) * t).d < 12));
+    const km = (hyp(X - gx, Y - gy) + 1.6 * r0 * js.length) / 1000, cost = (D.base + slots * D.slot + bays * D.bay + km * KINDS[mode === 'rail' ? 'rail' : mode].cost1 + this.terrain.dens(X, Y) * slots * 0.00012) * 1e6;
+    return { x: X, y: Y, gx, gy, a: Math.atan2(ny, nx), edge: e.id, js, curves, yard, mode, cost, error: Math.max(Math.abs(X), Math.abs(Y)) > H ? 'Hors de la région' : wet ? 'Impossible sur l’eau' : hit ? 'Une autre voie passe ici' : null };
+  }
+  addDepot(p: DepotPlan, slots: number, bays: number): Station {
+    const e = this.edges.get(p.edge)!, D = DEPOT[p.mode], kind: TrackKind = p.mode === 'rail' ? 'rail' : p.mode, o = { kind, tracks: 1, elec: e.elec, sig: 1, struct: [], imported: false, spur: true }, L = (q: Flat): Seg<number>[] => { const c = cumul(q); return [[0, c[c.length - 1], D.v]]; };
+    const g = this.node(p.gx, p.gy), d = this.node(p.x, p.y), hint = p.edge; for (const [i, [x, y]] of p.js.entries()) { const j = this.splitAt(x, y, hint), N = this.nodes.get(j)!, c = p.curves[i].slice(); c[0] = N.x; c[1] = N.y; this.edge(j, g.id, c, { ...o, speeds: L(c) }); }
+    this.edge(g.id, d.id, p.yard.slice(), { ...o, speeds: L(p.yard) });
+    const s = this.mkStation(d.id, '', p.mode, Math.max(2, slots), D.len); s.depot = slots; s.bays = bays; s.name = this.depotName(p.x, p.y); this.touch(); return s;
+  }
+  private depotName(x: number, y: number) { const b = nameAt(this.terrain.r.places, x, y), n = /^[AEIOUYÉÈÊÀÂÎÔH]/i.test(b) ? `Dépôt d’${b}` : `Dépôt de ${b}`.replace('de Le ', 'du ').replace('de Les ', 'des '), used = new Set([...this.stations.values()].map((s) => s.name)); let i = 2, q = n; while (used.has(q)) q = `${n} ${i++}`; return q; }
 
   private speedSegs(p: Flat, c: number[], kind: TrackKind): Seg<number>[] {
     const K = KINDS[kind], o: Seg<number>[] = [], n = c.length;
@@ -203,7 +289,7 @@ export class Network {
   }
 
   /** Ponts nécessaires : franchissement de l'eau et des voies existantes. */
-  private bridges(p: Flat, c: number[], kind?: TrackKind): Seg<Struct>[] {
+  private bridges(p: Flat, c: number[], kind?: TrackKind, self = 0): Seg<Struct>[] {
     const L = c[c.length - 1], raw: [number, number][] = []; let on = -1;
     for (let s = 0; s <= L; s += 12) { const q = at(p, c, s), w = this.terrain.isWater(q.x, q.y); if (w && on < 0) on = s; if (!w && on >= 0) { raw.push([on - 15, s + 15]); on = -1; } }
     if (on >= 0) raw.push([on - 15, L]);
@@ -211,7 +297,7 @@ export class Network {
       const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3], seen = new Set<number>(), n = Math.ceil(hyp(bx - ax, by - ay) / 400);
       for (let q = 0; q <= n; q++) for (const id of this.grid.near(ax + ((bx - ax) * q) / n, ay + ((by - ay) * q) / n, 1)) {
         if (seen.has(id)) continue; seen.add(id);
-        const e = this.edges.get(id)!; if (kind === 'tram' && e.kind === 'tram') continue;
+        const e = this.edges.get(id)!; if (id === self || (kind === 'tram' && e.kind === 'tram')) continue;
         for (let k = 0; k + 3 < e.pts.length; k += 2) {
           const cx = e.pts[k], cy = e.pts[k + 1], dx = e.pts[k + 2], dy = e.pts[k + 3], den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx); if (!den) continue;
           const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den, u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
@@ -262,7 +348,7 @@ export class Network {
     if (!e || q!.d > 2) { let bd = Infinity; for (const f of this.edges.values()) { const z = nearestOn(f.pts, x, y); if (z.d < bd) { bd = z.d; e = f; q = z; } } }
     const s = q!.s, f = e!; if (s < 12) return f.a; if (f.len - s < 12) return f.b;
     const n = this.node(q!.x, q!.y); this.edges.delete(f.id);
-    const { kind, tracks, elec, sig, imported } = f, o = { kind, tracks, elec, sig, imported };
+    const { kind, tracks, elec, sig, imported, spur, slow } = f, o = { kind, tracks, elec, sig, imported, spur, slow };
     this.edge(f.a, n.id, slice(f.pts, f.cum, 0, s), { ...o, speeds: cut(f.speeds, 0, s), struct: cut(f.struct, 0, s) });
     this.edge(n.id, f.b, slice(f.pts, f.cum, s, f.len), { ...o, speeds: cut(f.speeds, s, f.len), struct: cut(f.struct, s, f.len) });
     return n.id;
@@ -289,19 +375,26 @@ export class Network {
     const e = this.edges.get(id); if (!e) return; this.edges.delete(id); this.touch();
     for (const n of [e.a, e.b]) this.tidy(n); this.touch();
   }
-  removeStation(id: number) { const s = this.stations.get(id); if (!s) return; this.stations.delete(id); this.nodes.get(s.node)!.st = 0; this.touch(); this.tidy(s.node); this.touch(); }
+  removeStation(id: number) {
+    const s = this.stations.get(id); if (!s) return; this.stations.delete(id);
+    if (s.depot) { // le raccordement disparaît avec le dépôt
+      const seen = new Set([s.node]), todo = [s.node]; while (todo.length) { const n = todo.pop()!; for (const i of this.adj.get(n) ?? []) { const e = this.edges.get(i); if (!e?.spur) continue; this.edges.delete(i); const m = e.a === n ? e.b : e.a; if (!seen.has(m)) { seen.add(m); todo.push(m); } } }
+      this.nodes.get(s.node)!.st = 0; this.touch(); for (const n of seen) { this.tidy(n); this.touch(); } return;
+    }
+    this.nodes.get(s.node)!.st = 0; this.touch(); this.tidy(s.node); this.touch();
+  }
   /** Supprime un nœud devenu inutile, ou recolle les deux voies identiques qu'il séparait. */
   private tidy(n: number) {
     const N = this.nodes.get(n); if (!N || N.st) return; const a = this.adj.get(n)!;
     if (!a.length) { this.nodes.delete(n); return; }
     if (a.length !== 2) return;
     const [e, f] = a.map((i) => this.edges.get(i)!);
-    if (e.kind !== f.kind || e.tracks !== f.tracks || e.elec !== f.elec || e.sig !== f.sig || e.a === e.b || f.a === f.b || !this.smooth(e, f, n)) return;
+    if (e.kind !== f.kind || e.tracks !== f.tracks || e.elec !== f.elec || e.sig !== f.sig || e.spur !== f.spur || e.slow !== f.slow || e.a === e.b || f.a === f.b || !this.smooth(e, f, n)) return;
     const flip = <T,>(s: Seg<T>[], L: number): Seg<T>[] => s.map(([x, y, v]): Seg<T> => [L - y, L - x, v]).reverse(), sh = <T,>(s: Seg<T>[], d: number): Seg<T>[] => s.map(([x, y, v]): Seg<T> => [x + d, y + d, v]);
     const ef = e.b === n, ff = f.a === n;
     const p = ef ? e.pts : reversed(e.pts), q = ff ? f.pts : reversed(f.pts);
     this.edges.delete(e.id); this.edges.delete(f.id); this.nodes.delete(n);
-    this.edge(ef ? e.a : e.b, ff ? f.b : f.a, [...p, ...q.slice(2)], { kind: e.kind, tracks: e.tracks, elec: e.elec, sig: e.sig, imported: e.imported && f.imported,
+    this.edge(ef ? e.a : e.b, ff ? f.b : f.a, [...p, ...q.slice(2)], { kind: e.kind, tracks: e.tracks, elec: e.elec, sig: e.sig, imported: e.imported && f.imported, spur: e.spur, slow: e.slow,
       speeds: [...(ef ? e.speeds : flip(e.speeds, e.len)), ...sh(ff ? f.speeds : flip(f.speeds, f.len), e.len)], struct: [...(ef ? e.struct : flip(e.struct, e.len)), ...sh(ff ? f.struct : flip(f.struct, f.len), e.len)] });
     this.touch();
   }

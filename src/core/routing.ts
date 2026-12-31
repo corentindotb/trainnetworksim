@@ -1,6 +1,7 @@
 // Itinéraires des lignes : plus court chemin, profil de vitesse, éléments de signalisation.
 import type { TrainType } from './catalog';
 import { KINDS } from './catalog';
+import { angDiff, at, clamp } from './geo';
 import { blockCount, type Network, type TEdge } from './network';
 
 export interface Leg { e: number; fwd: boolean; s0: number; s1: number }
@@ -17,7 +18,7 @@ class Heap { a: [number, number][] = [];
   pop() { const a = this.a, r = a[0], l = a.pop()!; if (a.length) { a[0] = l; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= a.length) break; if (c + 1 < a.length && a[c + 1][0] < a[c][0]) c++; if (a[i][0] <= a[c][0]) break; [a[c], a[i]] = [a[i], a[c]]; i = c; } } return r; }
 }
 export const usable = (e: TEdge, t: TrainType) => t.modes.includes(KINDS[e.kind].mode) && (!t.elec || e.elec);
-const runTime = (e: TEdge, vmax: number) => { let s = 0; for (const [a, b, v] of e.speeds) s += (b - a) / (Math.min(v, vmax) / 3.6); return s; };
+const runTime = (e: TEdge, vmax: number) => { let s = 0; for (const [a, b, v] of e.speeds) s += (b - a) / (Math.min(v, vmax, e.slow ?? 999) / 3.6); return s; };
 
 /** Relie deux gares. `inE` : arête d'arrivée du tronçon précédent (0 si départ). */
 function route(net: Network, from: number, to: number, inE: number, t: TrainType): { e: number; fwd: boolean }[] | null {
@@ -54,6 +55,12 @@ export function buildPath(net: Network, stops: number[], t: TrainType): Path | P
   }
   return finish(net, legs, out, t);
 }
+/** Trajet à vide entre un dépôt et un terminus ; au besoin, rebrousse dans une gare de la ligne. */
+export function depotPath(net: Network, depot: number, end: number, stops: number[], t: TrainType): Path | null {
+  const p = buildPath(net, [depot, end], t); if (!('why' in p)) return p; const D = net.stations.get(depot); if (!D) return null;
+  const via = [...new Set(stops)].filter((s) => s !== end && net.stations.get(s)).sort((a, b) => { const A = net.stations.get(a)!, B = net.stations.get(b)!; return Math.hypot(A.x - D.x, A.y - D.y) - Math.hypot(B.x - D.x, B.y - D.y); }).slice(0, 6);
+  for (const v of via) { const q = buildPath(net, [depot, v, end], t); if (!('why' in q)) return q; } return null;
+}
 export function reversePath(net: Network, p: Path, t: TrainType): Path {
   const legs = [...p.legs].reverse().map((l): Leg => ({ e: l.e, fwd: !l.fwd, s0: p.L - l.s1, s1: p.L - l.s0 }));
   return finish(net, legs, [...p.stops].reverse().map((q) => ({ st: q.st, s: p.L - q.s, rev: q.rev })), t);
@@ -65,12 +72,26 @@ export function stopFront(p: { stops: Stop[]; L: number }, i: number, len: numbe
 }
 
 function finish(net: Network, legs: Leg[], stops: Stop[], t: TrainType): Path {
+  const p = shape(net, legs, stops, t, true);
+  // une panne imprévue ralentit les trains sans changer l'horaire affiché
+  if (legs.some((l) => net.edges.get(l.e)!.fault)) { const q = shape(net, legs, stops, t, false); p.arr = q.arr; p.dep = q.dep; }
+  return p;
+}
+function shape(net: Network, legs: Leg[], stops: Stop[], t: TrainType, faults: boolean): Path {
   const L = legs[legs.length - 1].s1, n = Math.ceil(L / DS) + 1, v = new Float32Array(n).fill(t.v / 3.6);
-  for (const l of legs) for (const [a, b, k] of net.edges.get(l.e)!.speeds) {
-    const E = l.s1 - l.s0, x = l.s0 + (l.fwd ? a : E - b), y = l.s0 + (l.fwd ? b : E - a);
-    for (let i = Math.floor(x / DS); i <= Math.min(n - 1, Math.floor(y / DS)); i++) v[i] = Math.min(v[i], k / 3.6);
+  const cap = (x: number, y: number, k: number) => { for (let i = Math.max(0, Math.floor(x / DS)); i <= Math.min(n - 1, Math.floor(y / DS)); i++) v[i] = Math.min(v[i], k / 3.6); };
+  for (const l of legs) { const E = net.edges.get(l.e)!, len = l.s1 - l.s0; for (const [a, b, k] of E.speeds) cap(l.s0 + (l.fwd ? a : len - b), l.s0 + (l.fwd ? b : len - a), Math.min(k, E.slow && (faults || !E.fault) ? E.slow : 999)); }
+  // Environnement : rue dense pour les tramways, aiguilles prises en voie déviée, arrivée sur butoir.
+  for (const l of legs) { const E = net.edges.get(l.e)!; if (E.kind !== 'tram' || E.struct[0]?.[2] === 'tunnel') continue; for (let s = l.s0; s < l.s1; s += 60) { const q = at(E.pts, E.cum, l.fwd ? s - l.s0 : l.s1 - s), d = net.terrain.dens(q.x, q.y); cap(s, s + 59, d > 14000 ? 30 : d > 7000 ? 40 : d > 2500 ? 50 : 70); } }
+  for (let i = 1; i < legs.length; i++) {
+    const e = net.edges.get(legs[i - 1].e)!, f = net.edges.get(legs[i].e)!, nd = legs[i].fwd ? f.a : f.b, adj = net.adj.get(nd)!; if (adj.length < 3 || net.nodes.get(nd)!.st) continue;
+    const dev = (z: TEdge) => Math.abs(angDiff(net.heading(z, nd), net.heading(e, nd) + Math.PI)), d = dev(f), rail = KINDS[f.kind].mode === 'rail', straight = adj.every((z) => z === e.id || z === f.id || dev(net.edges.get(z)!) > d - 0.03);
+    if (f.kind === 'tram') cap(legs[i].s0 - 15, legs[i].s0 + 15, 25); else if (!straight) cap(legs[i].s0 - 30, legs[i].s0 + 60, rail ? (d < 0.12 ? 130 : d < 0.35 ? 90 : 60) : 40);
   }
-  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * t.b * DS));
+  const mode = net.stations.get(stops[stops.length - 1].st)!; cap(L - (mode.mode === 'tram' ? 25 : 60), L, mode.depot ? 15 : 30);
+  // le train ne reprend sa vitesse qu'une fois sorti en entier de la zone limitée
+  const tail = Math.ceil(t.len / DS), raw = v.slice(); for (let i = 0; i < n; i++) for (let k = 1; k <= tail && i - k >= 0; k++) if (raw[i - k] < v[i]) v[i] = raw[i - k];
+  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * t.b * 0.92 * DS));
 
   // Éléments de signalisation
   const els: El[] = [], stopEl: number[] = [], stopAt = new Map(stops.map((q, i) => [Math.round(q.s * 10), i]));
@@ -114,21 +135,33 @@ function finish(net: Network, legs: Leg[], stops: Stop[], t: TrainType): Path {
   timetable(p, t); return p;
 }
 
-/** Avance d'un pas : vitesse suivante en visant `end` (arrêt ou limite d'autorisation). */
-export function drive(t: TrainType, p: Path, s: number, v: number, end: number, dt: number): number {
-  const i = Math.min(p.v.length - 1, Math.max(0, Math.floor(s / DS))), d = Math.max(0, end - s);
-  const lim = Math.min(p.v[i], p.v[Math.min(p.v.length - 1, i + 1)] + 0.5, Math.sqrt(2 * t.b * 0.85 * d) + 0.05, d / dt);
-  if (v > lim) return Math.max(lim, v - t.b * 1.3 * dt);
-  const a = Math.min(t.a, t.p / Math.max(v, 1)) * (1 - 0.35 * (v / (t.v / 3.6)) ** 2);
-  return Math.min(lim, v + a * dt);
+/** Vitesse autorisée à l'abscisse s, courbes de freinage comprises. */
+export function vmaxAt(p: Path, s: number): number {
+  const x = clamp(s / DS, 0, p.v.length - 1), i = Math.floor(x), a = p.v[i], b = p.v[Math.min(p.v.length - 1, i + 1)]; return b < a ? Math.sqrt(a * a + (b * b - a * a) * (x - i)) : a;
+}
+export interface Body { s: number; v: number; a: number }
+export interface Env { grip: number; power: number; vmax: number } // adhérence, puissance disponible, plafond (m/s)
+export const CLEAR: Env = { grip: 1, power: 1, vmax: 999 };
+/**
+ * Avance d'un pas de temps. Démarrage limité par l'adhérence puis par la puissance, résistance de l'air,
+ * freinage de service progressif, à-coups bornés. `end` : point à ne jamais dépasser (arrêt ou signal fermé).
+ */
+export function drive(t: TrainType, p: Path, m: Body, end: number, dt: number, env: Env = CLEAR): number {
+  const top = t.v / 3.6, b = t.b * env.grip, J = t.modes[0] === 'rail' ? 0.65 : 1.0, v = m.v, d = Math.max(0, end - m.s);
+  const x = m.s + v * (dt * 0.5 + (0.45 * b) / J), dx = Math.max(0, end - x); // anticipe le temps de serrage des freins
+  let vt = Math.min(vmaxAt(p, x), vmaxAt(p, m.s) + 0.3, Math.sqrt(2 * b * 0.86 * dx), env.vmax); if (d > 0.12 && env.vmax > 0) vt = Math.max(vt, 0.35);
+  const top3 = t.p / (top * 1.06) - 0.015, res = 0.015 + (Math.max(0.01, top3) * v * v) / (top * 1.06) ** 2, pull = Math.min(t.a * env.grip, (t.p * env.power) / Math.max(v, 1)) - res;
+  const want = clamp((vt - v) / Math.max(0.7, dt), -b * 1.25, Math.max(-res, pull)), hard = v > vt + 1.5 ? 2.2 : 1;
+  const a = clamp(want, m.a - J * dt * hard, m.a + J * dt); let w = Math.max(0, v + a * dt);
+  w = Math.min(w, Math.sqrt(2 * b * 1.45 * d) + 0.05, d / dt); const ds = Math.min(d, ((v + w) / 2) * dt); m.a = w > 0 ? clamp((w - v) / dt, -b * 1.5, t.a) : 0; m.v = w; m.s += ds; return ds;
 }
 
-/** Marche-type sans gêne, majorée de 6 % : sert de grille horaire. */
+/** Marche-type sans gêne, avec une marge de régularité : sert de grille horaire. */
 function timetable(p: Path, t: TrainType) {
-  let s = t.len, time = 0; p.arr[0] = 0; p.dep[0] = 0;
+  let time = 0; const m: Body = { s: t.len, v: 0, a: 0 }, k0 = t.modes[0] === 'rail' ? 1.07 : 1.09; p.arr[0] = 0; p.dep[0] = 0;
   for (let i = 1; i < p.stops.length; i++) {
-    const end = stopFront(p, i, t.len); let v = 0, k = 0;
-    while (end - s > 0.5 && k++ < 60000) { v = drive(t, p, s, v, end, 1); s += Math.max(v, 0.3); time += 1; }
-    s = end; p.arr[i] = Math.round(time * 1.06); const dw = t.dwell + (p.stops[i].rev ? 240 : 0); time += dw; p.dep[i] = p.arr[i] + dw;
+    const end = stopFront(p, i, t.len); let k = 0, run = 0; m.v = m.a = 0;
+    while (end - m.s > 0.15 && k++ < 60000) { drive(t, p, m, end, 1); run++; }
+    m.s = end; time += run * k0; p.arr[i] = Math.round(time); time += t.dwell + (p.stops[i].rev ? 240 : 0); p.dep[i] = Math.round(time);
   }
 }
