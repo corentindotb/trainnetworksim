@@ -1,0 +1,33 @@
+// Plan d'une gare : voies, quais et trains en direct, et choix des voies de chaque ligne.
+import { useState } from 'preact/hooks';
+import type { Layout, Station } from '../core/network';
+import type { Sim, Usager } from '../core/sim';
+import type { Game } from './game';
+import { Head, pl } from './parts';
+
+/** Première gare rencontrée en partant de ce côté du plan. */
+function toward(sim: Sim, S: Station, e0: number): string {
+  let e = sim.net.edges.get(e0), n = S.node; for (let k = 0; e && k < 60; k++) { n = e.a === n ? e.b : e.a; const st = sim.net.nodes.get(n)!.st; if (st) return sim.net.stations.get(st)!.name; const from = e; e = (sim.net.adj.get(n) ?? []).map((i) => sim.net.edges.get(i)!).find((q) => q !== from && !q.spur && sim.net.smooth(from, q, n)); } return '';
+}
+const W = 960, MX = 116;
+function Plan({ sim, S, Y, hot, set }: { sim: Sim; S: Station; Y: Layout; hot: number; set: (k: number) => void }) {
+  const vs = [...Y.tracks, ...Y.plats.flat()], lo = Math.min(...vs) - 3, hi = Math.max(...vs) + 3, H = Math.min(430, Math.max(150, (hi - lo) * 7)), y = (v: number) => 14 + ((v - lo) / (hi - lo)) * (H - 28), a = (Y.dead ? -12 : Y.u0 - Y.throat) - 10, b = Y.u1 + Y.throat + 10, x = (u: number) => MX + ((u - a) / (b - a)) * (W - 2 * MX);
+  const rail = (k: number) => { const v = Y.tracks[k], e1 = Y.ends[0][k], e0 = Y.ends[1][k]; return `${Y.dead ? `M${x(0)} ${y(v)}` : `M${x(a)} ${y(e0)}L${x(a + 10)} ${y(e0)}L${x(Y.u0)} ${y(v)}`}L${x(Y.u1)} ${y(v)}L${x(b - 10)} ${y(e1)}L${x(b)} ${y(e1)}`; };
+  const on = sim.trains.flatMap((t) => { const q = t.vq.find((z) => z.st === S.id); if (!q || t.st === 'um' || t.st === 'depot') return []; const L = sim.typeOf(t).len, u0 = q.g * (t.s - L - q.s), u1 = q.g * (t.s - q.s), p = Math.max(a, Math.min(u0, u1)), r = Math.min(b, Math.max(u0, u1)); return r - p > 3 ? [{ t, k: q.k, p, r, fwd: q.g > 0 }] : []; });
+  const f = (u: number, k: number) => { const v = Y.tracks[k]; const t = u > Y.u1 ? Math.min(1, (u - Y.u1) / Y.throat) : u < Y.u0 && !Y.dead ? Math.min(1, (Y.u0 - u) / Y.throat) : 0; return v + ((u > 0 ? Y.ends[0][k] : Y.ends[1][k]) - v) * t; };
+  return <svg class="quais" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Plan des voies de ${S.name}`}>
+    {Y.plats.map(([p, q], i) => <rect key={i} x={x(Y.u0)} y={y(p)} width={x(Y.u1) - x(Y.u0)} height={y(q) - y(p)} rx="4" fill="#ddd8cb" stroke="#bfb9a8" />)}
+    {Y.tracks.map((_, k) => <path key={k} d={rail(k)} fill="none" stroke={k === hot ? '#e08b1a' : '#59626b'} stroke-width={k === hot ? 5 : 3} stroke-linejoin="round" />)}{Y.dead && Y.tracks.map((v, k) => <rect key={k} x={x(0) - 5} y={y(v) - 8} width="6" height="16" rx="2" fill="#b93226" />)}
+    {on.map(({ t, k, p, r }) => { const l = sim.lines.get(t.line)!, m = (p + r) / 2, w = x(r) - x(p); return <g key={t.id}><path d={`M${x(p) + 5} ${y(f(p, k))}L${x(Math.max(p, Math.min(r, Y.u0)))} ${y(f(Math.max(p, Math.min(r, Y.u0)), k))}L${x(Math.max(p, Math.min(r, Y.u1)))} ${y(f(Math.max(p, Math.min(r, Y.u1)), k))}L${x(r) - 5} ${y(f(r, k))}`} fill="none" stroke={l.color} stroke-width="13" stroke-linecap="round" stroke-linejoin="round" />{w > 90 && <text x={x(m)} y={y(f(m, k)) + 4.5} text-anchor="middle" class="blanc">{l.name.length > w / 9 ? '' : l.name}</text>}</g>; })}
+    {Y.tracks.map((v, k) => <g key={k} class="num" onPointerEnter={() => set(k)} onPointerLeave={() => set(-1)}><rect x={x(Y.dead ? Y.u1 : Y.u0) - (Y.dead ? 34 : -6)} y={y(v) - 10} width="28" height="20" rx="4" fill={k === hot ? '#e08b1a' : '#17233b'} /><text x={x(Y.dead ? Y.u1 : Y.u0) + (Y.dead ? -20 : 20)} y={y(v) + 5} text-anchor="middle" class="blanc">{Y.nom[k]}</text></g>)}
+    {[Y.ids[0], Y.ids[1]].map((e, i) => { const t = e ? toward(sim, S, e) : ''; return t && <text key={i} x={i ? 8 : W - 8} y={H / 2} text-anchor={i ? 'start' : 'end'}>{t.split(' ').reduce<string[]>((o, w) => { if (o.length && (o[o.length - 1] + ' ' + w).length < 15) o[o.length - 1] += ` ${w}`; else o.push(w); return o; }, []).slice(0, 3).map((w, j) => <tspan key={j} x={i ? 8 : W - 8} dy={j ? 16 : 0}>{w}</tspan>)}</text>; })}</svg>;
+}
+export function GarePlan({ g, id }: { g: Game; id: number }) {
+  const [hot, setHot] = useState(-1), s = g.sim, S = s.net.stations.get(id)!, Y = s.net.layout(S), U = s.usersOf(id), close = () => { g.gare = 0; g.emit(); }, cols = Y.tracks.map((_, k) => k).sort((a, b) => Y.tracks[a] - Y.tracks[b]), some = U.some((u) => u.l.quais[id]);
+  const has = (u: Usager, k: number) => u.l.quais[id]?.[u.d]?.includes(k) ?? false, flip = (u: Usager, k: number) => { const q = u.l.quais[id]?.[u.d] ?? []; s.setQuais(u, id, q.includes(k) ? q.filter((x) => x !== k) : [...q, k]); g.emit(); };
+  return <div class="voile" onClick={(e) => e.target === e.currentTarget && close()}><section class="fiche plan-gare"><Head kicker={`${pl(S.platforms, 'voie')} à quai${Y.tracks.length > S.platforms ? `, ${pl(Y.tracks.length - S.platforms, 'voie directe', 'voies directes')} sans quai` : ''}, quais de ${S.len} m${Y.under ? ', souterraine' : ''}`} close={close}><h2>{S.name}</h2></Head>
+    <Plan sim={s} S={S} Y={Y} hot={hot} set={setHot} />
+    {U.length ? <><div class="ligne"><h3>Qui s’arrête où</h3><span class="legende"><button class="ok" onClick={() => { s.spread(id); g.emit(); }}>Répartir pour moi</button>{some && <button onClick={() => { for (const u of U) s.setQuais(u, id, null); g.emit(); }}>Tout libérer</button>}</span></div>
+      <div class="tablo"><table class="affecte"><thead><tr><th>Ligne</th>{cols.map((k) => <th key={k} class={k === hot ? 'on' : ''}>{Y.nom[k]}</th>)}<th /></tr></thead><tbody>{U.map((u) => { const own = !!u.l.quais[id]?.[u.d]; return <tr key={`${u.l.id}/${u.d}`}><td><i style={{ background: u.l.color }} />{u.l.name}<small>{u.term ? 'terminus' : `vers ${u.dest}`}{u.stop ? '' : ', sans arrêt'}</small></td>{cols.map((k) => { const no = u.stop && k >= S.platforms; return <td key={k}><button class={`case${has(u, k) ? ' on' : own || no ? '' : ' libre'}`} style={has(u, k) ? { background: u.l.color, borderColor: u.l.color } : undefined} disabled={no} aria-pressed={has(u, k)} aria-label={`${u.l.name} ${u.term ? '' : `vers ${u.dest}`}, voie ${Y.nom[k]}`} onPointerEnter={() => setHot(k)} onPointerLeave={() => setHot(-1)} onClick={() => flip(u, k)} /></td>; })}<td>{own ? <button class="lien" onClick={() => { s.setQuais(u, id, null); g.emit(); }}>libérer</button> : <small>au choix</small>}</td></tr>; })}</tbody></table></div>
+      <p class="note">Coche les voies réservées à chaque ligne. Sans coche, le régulateur choisit la voie la plus directe. Si une voie réservée reste prise plus de trois minutes, le train va ailleurs.</p></> : <p class="note">Aucune ligne ne passe par cette gare pour l’instant.</p>}</section></div>;
+}

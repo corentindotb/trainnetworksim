@@ -42,10 +42,11 @@ export class Demand {
     return d < 900 ? walk : d < 9000 ? Math.min(walk, 7 + d / 380) : -1;
   }
 
-  assign(st: StationInfo[], sv: Service[], fare: number): Assignment {
+  /** links : passages aménagés, en indices de gares. Sans passage, on marche plus lentement et moins loin. */
+  assign(st: StationInfo[], sv: Service[], fare: number, links: [number, number][] = []): Assignment {
     const n = st.length, cost = new Float32Array(n * n).fill(Infinity), hop = new Int32Array(n * n).fill(-1);
     const at: [Service, number][][] = st.map(() => []); for (const s of sv) s.stops.forEach((q, i) => at[q].push([s, i]));
-    const walk: [number, number][][] = st.map((a, i) => st.flatMap((b, j) => { const d = hyp(a.x - b.x, a.y - b.y); return i !== j && d < 480 ? [[j, d / 70 + 1] as [number, number]] : []; }));
+    const eased = new Set(links.flatMap(([a, b]) => [a * n + b, b * n + a])), walk: [number, number][][] = st.map((a, i) => st.flatMap((b, j) => { const d = hyp(a.x - b.x, a.y - b.y), k = eased.has(i * n + j); return i !== j && (k || d < 480) ? [[j, k ? Math.max(0.5, d / 80 - 2) : d / 65 + 3] as [number, number]] : []; })); // le passage efface aussi une partie de la gêne d'une correspondance
     const pred = new Int32Array(n), via = new Int8Array(n), by: (Service | null)[] = new Array(n), on = new Float32Array(n); // service d'arrivée et minute d'arrivée
     const wait = (u: number, s: Service, i: number) => { // correspondance : attente réelle si les deux lignes sont cadencées
       const a = by[u]; if (!a || a.min === undefined || s.min === undefined) return s.wait + 5; const g = gcd(a.every, s.every), r = ((((s.min + s.dep[i] - on[u] - 2) % g) + g) % g) + 2; return Math.min(s.wait + 5, (a.every % s.every === 0 || s.every % a.every === 0 ? r : r + (s.every - g) / 2) + 2);

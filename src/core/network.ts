@@ -14,11 +14,14 @@ export interface TEdge {
   speeds: Seg<number>[]; struct: Seg<Struct>[]; imported: boolean;
   spur?: boolean; slow?: number; fault?: boolean; // raccordement de dépôt ; limitation temporaire (km/h), imprévue ou non
 }
-export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number } // depot : places de garage, bays : postes d'entretien
+export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number; under?: boolean } // under : gare souterraine ; depot : places de garage, bays : postes d'entretien
 /** Plan des voies d'une gare, dans le repère de son axe (u le long de l'axe, y à droite). `ends` : position de chaque voie au bout de l'aiguillage, côté ids[0] puis ids[1]. Les voies de rang ≥ platforms n'ont pas de quai. */
-export interface Layout { a: number; dead: boolean; main: number; tracks: number[]; ends: [number[], number[]]; plats: [number, number][]; u0: number; u1: number; throat: number; ids: number[] }
+export interface Layout { a: number; dead: boolean; main: number; tracks: number[]; ends: [number[], number[]]; plats: [number, number][]; u0: number; u1: number; throat: number; ids: number[]; under: boolean; nom: string[] } // nom : numéro affiché de chaque voie, dans l'ordre du plan
 /** Entraxe entre deux voies, et nombre maximal de voies d'une section. */
 export const LANE = 4.2, MAX_TRACKS = 6;
+/** Passage à pied entre deux gares, et distance maximale qu'il peut couvrir (m). */
+export interface Link { a: number; b: number }
+export const LINK_MAX = 900;
 /** Position de la voie i d'une section de n voies, à droite du sens de tracé de la section. */
 export const laneAt = (i: number, n: number) => (i - (n - 1) / 2) * LANE;
 /** Voies ouvertes à un sens, de l'extérieur vers l'intérieur. Quand leur nombre est impair, celle du milieu sert aux deux sens. */
@@ -74,7 +77,7 @@ export class Terrain {
 }
 
 export class Network {
-  nodes = new Map<number, TNode>(); edges = new Map<number, TEdge>(); stations = new Map<number, Station>();
+  nodes = new Map<number, TNode>(); edges = new Map<number, TEdge>(); stations = new Map<number, Station>(); links: Link[] = [];
   adj = new Map<number, number[]>(); private next = 1; rev = 0; private lay = new Map<number, Layout>(); private guide_?: Guide;
   private grid = new SegGrid<number>(400);
   constructor(readonly terrain: Terrain) {}
@@ -273,7 +276,9 @@ export class Network {
     // raccord de chaque voie à quai avec les voies de la section qui arrive de ce côté
     const mains = tracks.slice(0, main).sort((a, b) => a - b), ends = [e, f].map((q) => { const m = q?.tracks ?? main, d = (main - m) >> 1; return tracks.map((v, k) => laneAt(k < main ? clamp(mains.indexOf(v) - d, 0, m - 1) : v > 0 ? m - 1 : 0, m)); }) as [number[], number[]];
     const far = Math.max(...tracks.map(Math.abs)), room = Math.min(e?.len ?? 200, f?.len ?? Infinity), hl = Math.min(s.len / (dead ? 1 : 2), room * (dead ? 0.8 : 0.42));
-    const o: Layout = { a: e ? this.heading(e, s.node) : 0, dead, main, tracks, ends, plats: plats.map(([a, b]) => (a < b ? [a, b] : [b, a])), u0: dead ? 0 : -hl, u1: hl, throat: Math.min(clamp(far * 7, 25, 160), Math.max(8, (room - hl) * 0.6)), ids: [e?.id ?? 0, f?.id ?? 0] };
+    const order = tracks.map((_, k) => k).sort((a, b) => tracks[a] - tracks[b]), nom: string[] = []; let q = 0, x = 0; for (const k of order) nom[k] = k < s.platforms ? String(++q) : `D${++x}`;
+    const deep = (g: TEdge) => g.struct.some((z) => z[2] === 'tunnel' && (g.a === s.node ? z[0] < 5 : z[1] > g.len - 5)), under = s.under ?? (E.length > 0 && E.every(deep));
+    const o: Layout = { under, nom, a: e ? this.heading(e, s.node) : 0, dead, main, tracks, ends, plats: plats.map(([a, b]) => (a < b ? [a, b] : [b, a])), u0: dead ? 0 : -hl, u1: hl, throat: Math.min(clamp(far * 7, 25, 160), Math.max(8, (room - hl) * 0.6)), ids: [e?.id ?? 0, f?.id ?? 0] };
     this.lay.set(s.id, o); return o;
   }
 
@@ -390,19 +395,30 @@ export class Network {
     }
     let i = 2; while (used.has(`${base} ${i}`)) i++; return `${base} ${i}`;
   }
-  stationCost(mode: Mode, platforms: number, len: number, x: number, y: number) {
-    const S = STATION[mode]; return (S.base + S.plat * platforms * (len / S.len) + this.terrain.dens(x, y) * (mode === 'tram' ? 0.00003 : 0.0009)) * 1e6;
+  stationCost(mode: Mode, platforms: number, len: number, x: number, y: number, under = false) {
+    const S = STATION[mode], [base, plat] = under ? S.under : [S.base, S.plat]; return (base + plat * platforms * (len / S.len) + this.terrain.dens(x, y) * (mode === 'tram' || under ? 0.00003 : 0.0009)) * 1e6;
   }
-  addStation(a: Anchor, mode: Mode, platforms: number, len: number): Station {
+  /** La voie est-elle en tunnel au point visé ? null hors de toute voie. */
+  deepAt(a: Anchor): boolean | null {
+    const f = (e: TEdge, s: number) => e.struct.some((z) => z[2] === 'tunnel' && s >= z[0] - 1 && s <= z[1] + 1); if (a.snap?.t === 'edge') return f(this.edges.get(a.snap.id)!, a.snap.s);
+    if (a.snap) { const E = (this.adj.get(a.snap.id) ?? []).map((i) => this.edges.get(i)!); return E.length ? E.every((e) => f(e, e.a === (a.snap as { id: number }).id ? 0 : e.len)) : null; } return null;
+  }
+  // ───────── Correspondances à pied ─────────
+  gap(a: number, b: number) { const A = this.stations.get(a)!, B = this.stations.get(b)!; return hyp(A.x - B.x, A.y - B.y); }
+  linked(a: number, b: number) { return this.links.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a)); }
+  /** Gares assez proches pour y aller à pied, la plus proche d'abord. */
+  around(id: number) { return [...this.stations.values()].filter((s) => s.id !== id && !s.depot && this.gap(id, s.id) <= LINK_MAX).sort((a, b) => this.gap(id, a.id) - this.gap(id, b.id)); }
+  linkCost(a: number, b: number) { const d = this.gap(a, b), deep = [a, b].some((i) => this.layout(this.stations.get(i)!).under), rail = [a, b].some((i) => this.stations.get(i)!.mode === 'rail'); return ((deep ? 5 : rail ? 2.5 : 0.6) + d * (deep ? 0.045 : rail ? 0.02 : 0.006)) * 1e6; }
+  addStation(a: Anchor, mode: Mode, platforms: number, len: number, under = false): Station {
     const n = a.snap?.t === 'node' ? a.snap.id : a.snap ? this.splitAt(a.x, a.y, a.snap.id) : this.node(a.x, a.y).id;
-    const N = this.nodes.get(n)!, s = this.mkStation(n, this.stationName(N.x, N.y), mode, platforms, len); this.touch(); return s;
+    const N = this.nodes.get(n)!, s = this.mkStation(n, this.stationName(N.x, N.y), mode, platforms, len); if (under) s.under = true; this.touch(); return s;
   }
   removeEdge(id: number) {
     const e = this.edges.get(id); if (!e) return; this.edges.delete(id); this.touch();
     for (const n of [e.a, e.b]) this.tidy(n); this.touch();
   }
   removeStation(id: number) {
-    const s = this.stations.get(id); if (!s) return; this.stations.delete(id);
+    const s = this.stations.get(id); if (!s) return; this.stations.delete(id); this.links = this.links.filter((l) => l.a !== id && l.b !== id);
     if (s.depot) { // le raccordement disparaît avec le dépôt
       const seen = new Set([s.node]), todo = [s.node]; while (todo.length) { const n = todo.pop()!; for (const i of this.adj.get(n) ?? []) { const e = this.edges.get(i); if (!e?.spur) continue; this.edges.delete(i); const m = e.a === n ? e.b : e.a; if (!seen.has(m)) { seen.add(m); todo.push(m); } } }
       this.nodes.get(s.node)!.st = 0; this.touch(); for (const n of seen) { this.tidy(n); this.touch(); } return;
@@ -427,10 +443,10 @@ export class Network {
 
   toJSON() {
     const r1 = (v: number) => Math.round(v * 10) / 10;
-    return { next: this.next, nodes: [...this.nodes.values()], stations: [...this.stations.values()], edges: [...this.edges.values()].map(({ cum, len, ...e }) => ({ ...e, pts: e.pts.map(r1) })) };
+    return { next: this.next, links: this.links.map((l) => ({ ...l })), nodes: [...this.nodes.values()], stations: [...this.stations.values()], edges: [...this.edges.values()].map(({ cum, len, ...e }) => ({ ...e, pts: e.pts.map(r1) })) };
   }
   static from(t: Terrain, j: any): Network {
-    const n = new Network(t); n.next = j.next;
+    const n = new Network(t); n.next = j.next; n.links = (j.links ?? []).map((l: Link) => ({ ...l }));
     for (const x of j.nodes) n.nodes.set(x.id, { ...x }); for (const x of j.stations) n.stations.set(x.id, { ...x });
     for (const x of j.edges) { const cum = cumul(x.pts); n.edges.set(x.id, { ...x, cum, len: cum[cum.length - 1] }); }
     n.touch(); return n;

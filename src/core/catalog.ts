@@ -104,10 +104,11 @@ export const TRAINS: TrainType[] = [
 export const canRun = (t: TrainType, elec: boolean) => elec || !t.elec;
 export const TRAIN = Object.fromEntries(TRAINS.map((t) => [t.id, t])) as Record<string, TrainType>;
 
-export const STATION: Record<Mode, { base: number; plat: number; len: number; lens: number[]; label: string; maint: number }> = {
-  rail: { base: 4, plat: 2.5, len: 220, lens: [110, 220, 400], label: 'Gare', maint: 130 },
-  metro: { base: 12, plat: 6, len: 100, lens: [60, 100], label: 'Station de métro', maint: 160 },
-  tram: { base: 0.5, plat: 0.4, len: 50, lens: [50], label: 'Arrêt de tram', maint: 12 },
+/** under : base et prix par voie d'une gare souterraine. */
+export const STATION: Record<Mode, { base: number; plat: number; under: [number, number]; len: number; lens: number[]; label: string; maint: number }> = {
+  rail: { base: 4, plat: 2.5, under: [70, 16], len: 220, lens: [110, 220, 400], label: 'Gare', maint: 130 },
+  metro: { base: 12, plat: 6, under: [38, 12], len: 100, lens: [60, 100], label: 'Station de métro', maint: 160 },
+  tram: { base: 0.5, plat: 0.4, under: [22, 9], len: 50, lens: [50], label: 'Arrêt de tram', maint: 12 },
 };
 /** Dépôts : M€ de base et par place, longueur de voie de garage, rayon des raccordements (m), entretien k€/an par place. */
 export const DEPOT: Record<Mode, { base: number; slot: number; bay: number; len: number; r: number; v: number; maint: number; label: string }> = {
@@ -115,13 +116,13 @@ export const DEPOT: Record<Mode, { base: number; slot: number; bay: number; len:
   metro: { base: 18, slot: 2.6, bay: 5, len: 110, r: 70, v: 25, maint: 55, label: 'Dépôt de métro' },
   tram: { base: 6, slot: 1, bay: 2.5, len: 60, r: 28, v: 15, maint: 22, label: 'Dépôt de tramway' },
 };
-/** Places occupées au dépôt : une rame longue en prend deux. */
 /** Rames identiques accouplées : intervalle entre deux rames, modèles qui le permettent, et train obtenu. */
 export const UM_GAP = 0.6, canCouple = (t: TrainType) => t.look.cars[0].k !== 'loco' && t.len <= 205;
 const sets = new Map<string, TrainType>();
 export function coupled(t: TrainType, n: number): TrainType {
   if (n < 2) return t; const k = t.id + n; let q = sets.get(k); if (!q) sets.set(k, (q = { ...t, len: +(t.len * n + UM_GAP * (n - 1)).toFixed(1), cars: t.cars * n, seats: t.seats * n, cap: t.cap * n, doors: t.doors * n, km: t.km * n })); return q;
 }
+/** Places occupées au dépôt : une rame longue en prend deux, une très longue quatre. */
 export const slotsOf = (t: TrainType) => (t.len > 270 ? 4 : t.len > 130 ? 2 : 1);
 export const LINE_COLORS = ['#d1382e', '#1c6fb0', '#2a9d6f', '#e08b1a', '#7a4fb0', '#0f8f9c', '#b8336a', '#7d8b1f', '#8a5a34', '#44546a', '#d95f87', '#3f51b5'];
 
