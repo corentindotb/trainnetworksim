@@ -54,3 +54,5 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:14px}dt{fo
 .charge{position:absolute;left:28px;bottom:28px;width:330px;background:var(--nuit);color:#fff;border-radius:5px;padding:12px 15px 14px;display:grid;gap:8px}.charge i{height:4px;background:var(--ambre);border-radius:2px;transition:width .4s}.flotte{position:absolute;left:28px;bottom:104px;max-width:420px}
 @media (max-width:1320px){.top{gap:14px}.chiffres i{display:none}.menu button{padding:9px 7px 7px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Chromium ne redessine pas toujours la carte autour d’un panneau tout à fait opaque : on évite l’opacité parfaite. */
+.fiche,.outils,.barre,.infos,.coin{opacity:.999}

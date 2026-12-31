@@ -29,7 +29,7 @@ try {
   let a = await open();
   await a.click('.plan-ligne button', 'Strasbourg'); await a.click('.depart label', 'Réseau réel'); await a.click('button', 'Commencer');
   const edges = await a.until('window.__jeu?.sim.net.edges.size', 'ouverture de la partie');
-  await a.run('window.__jeu.setSpeed(3)'); await pause(5000); await a.run('window.__jeu.setSpeed(0)');
+  await a.run('window.__jeu.setSpeed(3)'); await pause(5000); await a.run('window.__jeu.setSpeed(0)'); await pause(1500);
   const time = await a.run('window.__jeu.sim.time'); if (!(time > 0)) throw new Error('le temps ne passe pas');
   writeFileSync('essai.png', Buffer.from((await a.send('Page.captureScreenshot')).result.data, 'base64'));
   await a.run('window.__jeu.save(true)'); await a.close();

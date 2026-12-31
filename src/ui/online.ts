@@ -11,6 +11,7 @@ export async function search(q: string): Promise<Place[]> {
   if (!r.ok) throw new Error(`recherche indisponible (${r.status})`);
   return ((await r.json()) as any[]).map((x) => { const p = String(x.display_name).split(', '); return { name: x.name || p[0], area: [p[1], p[p.length - 1]].filter((v, i, a) => v && v !== p[0] && a.indexOf(v) === i).join(', '), lon: +x.lon, lat: +x.lat }; });
 }
+let first = 0; // serveur qui a répondu en dernier : on commence par lui
 const MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 // Ces serveurs publics et gratuits sont souvent saturés : on insiste quelques minutes, sans les marteler.
 const PATIENCE = 240_000, got = new Map<string, OsmEl[]>(); // morceaux déjà reçus, gardés si une étape suivante échoue
@@ -19,8 +20,8 @@ async function overpass(q: string, wait: (s: string) => void, patience = PATIENC
   const end = Date.now() + patience; let err = '';
   for (let k = 0; ; k++) {
     try {
-      const r = await fetch(MIRRORS[k % 2], { method: 'POST', body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(150_000) });
-      if (r.ok) { const j = await r.json(); if (!j.remark?.includes('error')) { got.set(q, j.elements); return j.elements; } err = 'zone trop dense pour le serveur'; }
+      const r = await fetch(MIRRORS[(first + k) % 2], { method: 'POST', body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(150_000) });
+      if (r.ok) { const j = await r.json(); if (!j.remark?.includes('error')) { first = (first + k) % 2; got.set(q, j.elements); return j.elements; } err = 'zone trop dense pour le serveur'; }
       else { err = `serveurs OpenStreetMap saturés (${r.status}), réessaie dans quelques minutes`; if (r.status === 400) throw new Error('requête refusée'); }
     } catch (e) { if ((e as Error).message === 'requête refusée') throw e; if (!navigator.onLine) throw new Error('pas de connexion Internet'); err ||= 'serveurs OpenStreetMap injoignables'; }
     const pause = k % 2 ? Math.min(20_000, 6000 + 2000 * k) : 1500; // une pause après avoir essayé les deux serveurs
@@ -46,9 +47,10 @@ export async function population(lon: number, lat: number, n: number): Promise<n
 export async function download(p: Place, say: (s: string, f: number) => void): Promise<Region> {
   const dLat = HALF_ONLINE / 111_320, dLon = dLat / Math.cos((p.lat * Math.PI) / 180), q = queries([p.lat - dLat, p.lon - dLon, p.lat + dLat, p.lon + dLon].map((v) => v.toFixed(4)).join(','), p.lat, p.lon);
   const id = `osm-${p.lat.toFixed(2)}_${p.lon.toFixed(2)}`.replace(/\./g, 'd'), N = 280;
-  try { return JSON.parse(await store.read(id)); } catch { /* pas encore téléchargée */ }
+  let old: Region | null = null; try { old = JSON.parse(await store.read(id)); } catch { /* pas encore téléchargée */ }
+  if (old && !(old as any).missing) return old; // une carte incomplète est redemandée
   const popWait = population(p.lon, p.lat, N).catch(() => null); // en parallèle : environ une minute
-  say('Voies ferrées, gares et localités…', 0.1); const els = [...await overpass(q.rail, (t) => say(t, 0.1))]; const miss: string[] = [];
+  say('Voies ferrées, gares et localités…', 0.1); let els: OsmEl[]; try { els = [...await overpass(q.rail, (t) => say(t, 0.1))]; } catch (e) { if (old) return old; throw e; } const miss: string[] = [];
   for (const [k, n, f] of [['water', 'Cours d’eau et littoral…', 0.35], ['road', 'Routes…', 0.62], ['land', 'Forêts et zones bâties…', 0.78]] as const) { say(n, f); try { for (const e of await overpass(q[k], (t) => say(t, f), PATIENCE / 2)) els.push(e); } catch { miss.push(n.replace('…', '').toLowerCase()); } }
   say('Population…', 0.88); const pop = await popWait; if (!pop) miss.push('population détaillée');
   say('Assemblage du réseau…', 0.93); await new Promise((ok) => setTimeout(ok, 30));
