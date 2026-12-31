@@ -4,7 +4,7 @@ Jeu de construction et de gestion ferroviaire sur des lieux réels : trace des v
 
 ## Jouer
 
-**Windows** : ouvre l'onglet [Actions](../../actions), choisis la dernière exécution réussie, puis télécharge `GrandReseau-Windows` en bas de page. L'archive contient un installateur et une version portable. L'application n'est pas signée : au premier lancement, Windows affiche un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
+**Windows** : télécharge la [dernière version](../../releases/latest), soit l'installateur (`GrandReseau-Installation`), soit la version portable, qui se lance sans installation. L'application n'est pas signée : au premier lancement, Windows affiche un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
 
 **Depuis le code** (Node.js 22) :
 
