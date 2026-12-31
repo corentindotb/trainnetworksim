@@ -29,7 +29,7 @@ jobs:
         run: node tools/essai_app.mjs "release/win-unpacked/Grand Réseau.exe"
       - name: Mettre à jour la version 0.1.1 déjà installée
         shell: pwsh
-        timeout-minutes: 20
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
