@@ -27,7 +27,7 @@ jobs:
         shell: bash
         timeout-minutes: 9
         continue-on-error: true
-        run: node node_modules/electron/install.js; ls node_modules/electron/dist | head -3; node tools/diag_fermeture.mjs 9500 7 quit; node tools/diag_fermeture.mjs 9501 3 croix
+        run: node node_modules/electron/install.js; ls node_modules/electron/dist | head -3; node tools/diag_fermeture.mjs 9500 12 quit; node tools/diag_fermeture.mjs 9501 3 croix
       - run: npm run dist
       - name: Lancer l'application et y jouer
         shell: bash

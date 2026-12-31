@@ -46,8 +46,10 @@ ipcMain.handle('list', async () => {
   return out;
 });
 // écriture atomique : une coupure ne corrompt pas la partie précédente
-let pending = 0, quitting = false;
-app.on('before-quit', (e) => { if (pending) { e.preventDefault(); quitting = true; } }); // laisse finir la sauvegarde en cours
+let pending = 0, quitting = false, last = null; // last : à faire juste avant de s'arrêter
+// Laisse finir la sauvegarde en cours. Avec app.quit(), la fenêtre enregistre en se fermant, donc après « before-quit » : il faut aussi retenir « will-quit ».
+const hold = (e) => { if (pending) { e.preventDefault(); quitting = true; } return pending > 0; };
+app.on('before-quit', hold); app.on('will-quit', (e) => { if (!hold(e)) { last?.(); last = null; } });
 const put = async (p, s) => { await fs.writeFile(p + '.tmp', s); await fs.rename(p + '.tmp', p); };
 ipcMain.handle('write', async (_, id, meta, data) => {
   pending++;
@@ -69,7 +71,7 @@ ipcMain.handle('installUpdate', async () => {
   if (busy) return null; if (!found) return 'Cherche d’abord une mise à jour.'; busy = true;
   try {
     const exe = await maj.download(web, found, path.join(app.getPath('temp'), 'GrandReseau-mise-a-jour'), (p) => win?.webContents.send('progress', p));
-    app.once('will-quit', () => maj.install(exe)); // une fois la partie en cours enregistrée et la fenêtre fermée
+    last = () => maj.install(exe); // une fois la partie en cours enregistrée et la fenêtre fermée
     app.quit(); return null;
   } catch (e) { return `Mise à jour impossible : ${e.message}. La version actuelle reste en place.`; } finally { busy = false; }
 });

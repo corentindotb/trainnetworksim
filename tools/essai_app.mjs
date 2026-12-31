@@ -36,7 +36,10 @@ try {
   if (resume) { // partie d'une version précédente
     await a.click('.parties button', resume); await loaded(a, 'reprise de l’ancienne partie'); await shot(a, 'essai-reprise.png');
     const r = await a.run('(() => { const s = window.__jeu.sim, L = [...s.lines.values()]; for (let i = 0; i < 7200; i++) s.step(1); return { lignes: L.length, rames: s.trains.length, depots: [...s.net.stations.values()].filter((q) => q.depot).length, sansDepot: L.filter((l) => !l.dep && !l.error).length, roulent: s.trains.filter((t) => t.st !== "depot").length }; })()');
-    console.log('Ancienne partie :', JSON.stringify(r)); if (!r.lignes || !r.rames || !r.depots || r.sansDepot || !r.roulent) throw new Error('ancienne partie mal reprise'); await a.close(); process.exit(process.exitCode ?? 0);
+    console.log('Ancienne partie :', JSON.stringify(r)); if (!r.lignes || !r.rames || !r.depots || r.sansDepot || !r.roulent) throw new Error('ancienne partie mal reprise');
+    // quitter partie ouverte : tout ce qui vient d'être joué doit être sur le disque
+    const [id, time] = await a.run('[window.__jeu.saveId, window.__jeu.sim.time + window.__jeu.sim.day * 86400]'); await a.close(); const f = JSON.parse(readFileSync(path.join(process.env.APPDATA, 'Grand Réseau', 'parties', `${id}.json`), 'utf8')), saved = f.time + f.day * 86400;
+    if (Math.abs(saved - time) > 60) throw new Error(`partie perdue en quittant : ${saved} au lieu de ${time}`); console.log('Partie enregistrée en quittant.'); process.exit(process.exitCode ?? 0);
   }
   await a.click('.plan-ligne button', 'Strasbourg'); await a.click('.depart label', 'Réseau réel'); await a.click('button', 'Commencer');
   const edges = await loaded(a, 'ouverture de la partie');
