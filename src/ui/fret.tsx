@@ -3,6 +3,7 @@ import { GOODS, STATION, TRAIN, type Good } from '../core/catalog';
 import { shut } from '../core/chantier';
 import { haul, KIND, type Flow } from '../core/fret';
 import { MONTH, type Line, type Train } from '../core/sim';
+import { useState } from 'preact/hooks';
 import type { Game } from './game';
 import { eur, Head, Name, nf, pl, Seg, Stat, Step } from './parts';
 import { Site as Works } from './travaux';
@@ -10,9 +11,9 @@ import { Site as Works } from './travaux';
 export const Puce = ({ k }: { k: Good }) => <i class="puce" style={{ background: GOODS[k].col }} />;
 const served = (f: Flow) => Math.min(1, f.prev / Math.max(1, f.t * f.k));
 /** Tableau de flux ; `at` : site d'où l'on regarde (l'autre bout est affiché), sinon les deux noms. */
-export function Flows({ g, L, at }: { g: Game; L: Flow[]; at?: number }) {
-  const s = g.sim, nm = (i: number) => <button class="lien" onClick={() => g.select({ t: 'site', id: i }, true)}>{s.sites[i].name}</button>;
-  return <table class="tab flux"><thead><tr><th>{at === undefined ? 'Trajet' : 'Avec'}</th><th>Tonnes / jour</th><th>En attente</th><th>Livré hier</th></tr></thead><tbody>{L.map((f, i) => <tr key={i}><td><Puce k={f.g} />{at === undefined ? <>{nm(f.a)} → {nm(f.b)}</> : nm(f.a === at ? f.b : f.a)}<small>{GOODS[f.g].label}</small></td><td>{nf(f.t * f.k)}</td><td>{s.terminals(f.a).length ? `${nf(f.stock)} t` : 'sans terminal'}</td><td class={f.prev && served(f) < 0.5 ? 'bad' : ''}>{f.prev ? `${nf(served(f) * 100)} %` : 'rien'}</td></tr>)}</tbody></table>;
+export function Flows({ g, L: all, at }: { g: Game; L: Flow[]; at?: number }) {
+  const [open, set] = useState(false), S = [...all].sort((a, b) => b.t * b.k - a.t * a.k), L = open || S.length < 8 ? S : S.slice(0, 6), s = g.sim, nm = (i: number) => <button class="lien" onClick={() => g.select({ t: 'site', id: i }, true)}>{s.sites[i].name}</button>;
+  return <><table class="tab flux"><thead><tr><th>{at === undefined ? 'Flux' : 'Avec'}</th><th>Tonnes / j</th><th>En attente</th><th>Livré</th></tr></thead><tbody>{L.map((f, i) => <tr key={i}><td><Puce k={f.g} />{at === undefined ? <><span class="vers">vers</span> {nm(f.b)}</> : nm(f.a === at ? f.b : f.a)}<small>{GOODS[f.g].label}{at !== undefined && !s.terminals(f.a === at ? f.b : f.a).length && ', à relier'}</small></td><td>{nf(f.t * f.k)}</td><td>{s.terminals(f.a).length ? `${nf(f.stock)} t` : '–'}</td><td class={f.prev && served(f) < 0.5 ? 'bad' : ''}>{f.prev ? `${nf(served(f) * 100)} %` : 'rien'}</td></tr>)}</tbody></table>{L.length < S.length && <button class="lien" onClick={() => set(true)}>Voir les {S.length - L.length} autres</button>}</>;
 }
 const worth = (g: Game, L: Flow[]) => L.reduce((a, f) => { const A = g.sim.sites[f.a], B = g.sim.sites[f.b]; return a + f.t * f.k * haul(f.g, Math.hypot(A.x - B.x, A.y - B.y)) * MONTH; }, 0);
 export function SitePanel({ g, id }: { g: Game; id: number }) {

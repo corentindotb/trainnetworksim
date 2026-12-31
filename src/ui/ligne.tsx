@@ -10,7 +10,7 @@ import { due } from './travaux';
 
 export const punct = (l: Line) => (l.tripsY ? `${nf(100 * Math.max(0, 1 - l.lateY / Math.max(l.tripsY, l.lateY)))} %` : 'demain');
 export const FQ = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 40, 60, 90, 120], near = (v: number, F = FQ) => F.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(F[b] - v) ? i : b), 0);
-const FQF = [30, 40, 60, 90, 120, 180, 240, 360, 480, 720];
+const FQF = [30, 40, 60, 90, 120, 180, 240, 360, 480, 720, 1440];
 const NOMS = ['Omnibus', 'Express', 'Direct'];
 const stName = (g: Game, q: number) => g.sim.net.stations.get(q)?.name ?? 'Gare supprimée';
 type Up = (p: Parameters<Game['sim']['updateLine']>[1]) => void;

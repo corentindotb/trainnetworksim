@@ -111,7 +111,7 @@ export class Sim {
   }
   buildStation(a: import('./network').Anchor, mode: Station['mode'], platforms: number, len: number, deep = false, site?: number): Station | string {
     if (a.snap?.t === 'node' && this.net.nodes.get(a.snap.id)!.st) return 'Il y a déjà une gare ici';
-    const S = site === undefined ? null : this.sites[site]; if (S && hyp(S.x - a.x, S.y - a.y) > reach(S)) return `Trop loin de ${S.name}`; const under = !S && (this.net.deepAt(a) ?? deep), c = this.net_(this.net.stationCost(mode, platforms, len, a.x, a.y, under) + (S ? GANTRY : 0)); if (!this.afford(c)) return 'Fonds insuffisants';
+    const S = site === undefined ? null : this.sites[site]; if (!a.snap && !deep && this.terrain.isWater(a.x, a.y)) return 'Impossible de construire sur l’eau'; if (S && hyp(S.x - a.x, S.y - a.y) > reach(S)) return `Trop loin de ${S.name}`; const under = !S && (this.net.deepAt(a) ?? deep), c = this.net_(this.net.stationCost(mode, platforms, len, a.x, a.y, under) + (S ? GANTRY : 0)); if (!this.afford(c)) return 'Fonds insuffisants';
     this.snapshot('gare'); const s = this.net.addStation(a, mode, platforms, len, under); if (S) { s.site = S.id; const N = new Set([...this.net.stations.values()].map((q) => q.name)), n0 = `Terminal ${S.name}`.slice(0, 40); let n = n0; for (let i = 2; N.has(n); i++) n = `${n0.slice(0, 37)} ${i}`; s.name = n; } if (this.opt.chantiers) s.wip = this.site('neuf', stationDays(mode, platforms, under)); this.commit(c); return s;
   }
   /** Aménage un passage à pied entre deux gares voisines, ou le retire. */
@@ -166,7 +166,7 @@ export class Sim {
   addLine(stops: number[], type: string, color: string, name?: string): Line {
     const used = new Set([...this.lines.values()].map((q) => q.name)); const F = !!TRAIN[type].fret, w = F ? 'Fret' : 'Ligne'; let n = F ? 1 : this.lines.size + 1; while (used.has(`${w} ${n}`)) n++;
     const l: Line = { id: this.id++, name: name ?? `${w} ${n}`, color, stops, type, fleet: 0, peak: 15, off: 30, eve: 60, start: 5, end: 23, min: [0, 0], depot: 0, dep: 0, sv: [OMNIBUS()], k: [0, 0], um: [1, 1], voie: 'auto', quais: {}, eff: stops, soon: 0, shut: false, tar: 1, active: true, next: [0, 0], error: null, delay: 0, trips: 0, late: 0, cancelled: 0, pax: 0, paxY: 0, load: 0, rev: 0, revY: 0, cost: 0, costY: 0, tripsY: 0, lateY: 0 };
-    if (TRAIN[type].modes[0] !== 'rail') { l.peak = 6; l.off = 10; l.eve = 20; } if (F) { l.peak = 240; l.off = 120; l.eve = 120; l.start = 0; l.end = 24; }
+    if (TRAIN[type].modes[0] !== 'rail') { l.peak = 6; l.off = 10; l.eve = 20; } if (F) { l.peak = l.off = l.eve = this.beat(stops, type); l.start = 0; l.end = 24; }
     this.lines.set(l.id, l); this.changed(); l.min[1] = this.bestMin(l); this.schedule(l); return l;
   }
   updateLine(l: Line, patch: Partial<Pick<Line, 'name' | 'color' | 'stops' | 'peak' | 'off' | 'eve' | 'start' | 'end' | 'active' | 'min' | 'depot' | 'sv' | 'um' | 'voie' | 'tar'>>) {
@@ -193,8 +193,10 @@ export class Sim {
   }
   /** Production des sites reliés : elle s'accumule au terminal, quatre jours au plus. */
   private produce(min: number) { const S = new Set([...this.net.stations.values()].filter((q) => q.site !== undefined && !shut(q)).map((q) => q.site!)); if (S.size) for (const f of this.cargo) if (S.has(f.a)) f.stock = Math.min(4 * f.t * f.k, f.stock + (f.t * f.k * min) / 1440); }
+  /** Intervalle, en minutes, qui remplit des trains de fret sans laisser traîner la marchandise. */
+  private beat(stops: number[], type: string) { const T = TRAIN[type], F = this.flowsOn(stops, T.fret), at = (q: Flow, k: 'a' | 'b') => stops.findIndex((s) => this.net.stations.get(s)?.site === q[k]), way = [0, 0]; for (const f of F) way[at(f, 'a') < at(f, 'b') ? 0 : 1] += f.t * f.k; const m = (1300 * T.cap) / Math.max(1, ...way); return [60, 90, 120, 180, 240, 360, 480, 720].find((v) => v >= m * 0.8) ?? 1440; }
   /** Changer de matériel revend les rames actuelles. */
-  setType(l: Line, type: string) { this.setFleet(l, 0); l.type = type; this.changed([l.id]); this.schedule(l); }
+  setType(l: Line, type: string) { this.setFleet(l, 0); if (TRAIN[type].fret && type !== l.type) l.peak = l.off = l.eve = this.beat(l.stops, type); l.type = type; this.changed([l.id]); this.schedule(l); }
   /** Pourquoi ce matériel ne peut pas assurer la ligne, ou null s'il convient. */
   unfit(l: Line, T: TrainType): string | null { const r = this.resolve(l, T); return 'why' in r ? r.why : null; }
   /** Parcours d'une ligne. Tant que des travaux sont en cours, elle dessert la partie déjà ouverte ; si rien n'est ouvert, elle attend (`shut`). */
@@ -247,7 +249,7 @@ export class Sim {
   /** Minute de départ conseillée au second terminus (option « horaires précis »). */
   bestMin(l: Line) { const p = this.paths.get(l.id), T = TRAIN[l.type]; return p ? Math.ceil((l.min[0] * 60 + last(p[0].arr) + T.turn + 30) / 60) % Math.min(l.peak, l.off, l.eve) : 0; }
   /** Temps qu'il faut à une rame pour sortir du dépôt et se mettre à quai au terminus d. */
-  lead(l: Line, d: 0 | 1) { const p = this.paths.get(l.id)?.[2 + d]; return p ? last(p.arr) + 150 : 0; }
+  lead(l: Line, d: 0 | 1) { const p = this.paths.get(l.id)?.[2 + d]; return p ? last(p.arr) + Math.max(150, TRAIN[l.type].dwell + 100) : 0; }
   /** Départ suivant ; avec les horaires précis, calé sur la minute choisie. */
   private after(l: Line, d: 0 | 1, t: number, first = false) {
     if (!this.opt.horaires) return first ? t : t + this.headway(l, t);
@@ -585,7 +587,7 @@ export class Sim {
     }
     l.delay = l.delay * 0.97 + Math.max(0, t.delay) * 0.03; const moved = this.alightAll(t, st);
     if (fin) {
-      if (t.delay > (T.modes[0] === 'rail' ? 300 : 180)) l.late++;
+      if (t.delay > (T.fret ? 900 : T.modes[0] === 'rail' ? 300 : 180)) l.late++;
       const d = (1 - t.dir) as 0 | 1, ready = this.time + Math.max(T.turn, T.dwell + moved / T.doors); t.load = []; t.pax = 0; this.settle(t, st, d, ready);
       const S = this.net.stations.get(st)!, full = (this.pocc.get(st)?.length ?? 0) >= S.platforms - 1, others = this.trains.filter((o) => o !== t && o.line === l.id && o.dir === d && o.st === 'term').length;
       const spare = this.opt.usure && this.worn(t) > 0.8 && this.trains.some((o) => o.line === l.id && o.st === 'depot' && o.wear < 0.5 && o.rep <= this.time);

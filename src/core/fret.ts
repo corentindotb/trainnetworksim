@@ -31,10 +31,10 @@ const mass = (s: Site) => 90 * s.ha ** 0.6;
 export function flowsOf(S: Site[]): Flow[] {
   const o: Flow[] = []; for (const a of S) for (const [g, w] of Object.entries(KIND[a.kind].out) as [Good, number][]) {
     const C = S.filter((b) => b !== a && KIND[b.kind].want[g]).map((b) => { const d = hyp(a.x - b.x, a.y - b.y); return { b, w: d < 4000 ? 0 : KIND[b.kind].want[g]! * mass(b) * Math.min(1, d / 15000) }; }).filter((q) => q.w > 0).sort((p, q) => q.w - p.w).slice(0, 3), sum = C.reduce((n, q) => n + q.w, 0);
-    for (const q of C) { const t = Math.round((mass(a) * w * GOODS[g].mass * q.w) / sum / 10) * 10; if (t >= 100 * GOODS[g].mass) o.push({ a: a.id, b: q.b.id, g, t, k: 1, stock: 0, got: 0, prev: 0 }); }
+    for (const q of C) { const t = Math.round((mass(a) * w * GOODS[g].mass * q.w) / sum / 10) * 10; if (t >= 100 * GOODS[g].mass) o.push({ a: a.id, b: q.b.id, g, t, k: 1, stock: t, got: 0, prev: 0 }); }
   } return o;
 }
 /** Prix du transport d'une tonne sur une distance donnée (m). */
-export const haul = (g: Good, d: number) => GOODS[g].px * (2.5 + (0.09 * d) / 1000);
+export const haul = (g: Good, d: number) => GOODS[g].px * (4 + (0.14 * d) / 1000);
 /** Évolution d'un flux en un mois : une desserte fiable attire du trafic, une mauvaise en fait perdre. */
 export const evolve = (f: Flow) => { const r = f.prev / (f.t * f.k); f.k = Math.max(0.7, Math.min(2.5, f.k * (r > 0.75 ? 1.02 : r < 0.25 ? 0.99 : 1.005))); };

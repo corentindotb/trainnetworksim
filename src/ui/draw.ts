@@ -29,7 +29,7 @@ interface Geo { plats: Flat[]; edges: Flat[]; roofs: Flat[]; tracks: Flat[]; sto
 export class Painter {
   private lod = new Map<number, { rev: TEdge; l: Flat[]; b: [number, number, number, number] }>(); private dens: HTMLCanvasElement | null = null; private glow: HTMLCanvasElement | null = null; private ghost: { p: Flat[]; b: number[]; m: string }[]; private wcache = new Map<string, number>(); private geo = new WeakMap<Layout, Geo>();
   private n = 0; private yards = new Map<number, number>(); // obscurité, position latérale de chaque rame au dépôt
-  hits: { x: number; y: number; r: number; id: number; site?: boolean }[] = [];
+  hits: { x: number; y: number; r: number; id: number; site?: boolean }[] = []; private kept: number[][] = []; // noms des sites déjà écrits
   readonly extra: Couches;
   constructor(readonly g: CanvasRenderingContext2D, readonly r: Region) { this.extra = new Couches({ g, trace: (p, c, o) => this.trace(p, c, o), block: (...a) => this.block(...a), tag: (...a) => this.tag(...a), rails: (...a) => this.rails(...a), lodOf: (e, k) => this.edgeLod(e, k), seen: (e, c) => { this.edgeLod(e, c.k); return this.seen(this.lod.get(e.id)!.b, c); } }); this.ghost = r.real.edges.map((e) => ({ p: [e.pts, simplify(e.pts, 60)], b: box(e.pts), m: e.mode })); }
   private edgeLod(e: TEdge, k: number) {
@@ -60,7 +60,7 @@ export class Painter {
     this.tracks(sim, c, v); if (v.carte) this.extra.over(sim, c, v.carte); if (near) this.places(sim, c, v); if (near && n > 0.01) { g.fillStyle = `rgba(13,20,44,${0.42 * n})`; g.fillRect(0, 0, c.w, c.h); this.lamps(sim, c, n); }
     if (v.plan) this.plan(v, c); if (v.depot) this.depotGhost(v.depot, c); if (v.reshape) this.reshape(v, c);
     this.links(sim, c); this.stations(sim, c, v); this.trains(sim, c, v); if (near && !v.carte) for (const s of sim.net.stations.values()) if (s.site !== undefined && !shut(s)) { const m = (s.len / 2 + 60) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x > -m && y > -m && x < c.w + m && y < c.h + m) this.extra.gantry(sim, s.id, c, v.t); } if (v.layers.fret || v.sel?.t === 'site') this.sites(sim, c, v); this.marks(sim, c, v); if (v.anim) this.weather(sim, c, v.t);
-    if (v.layers.labels) this.labels(sim, c, v);
+    if (v.layers.labels) this.labels(sim, c, v); this.kept = [];
     if (v.stationGhost) { const q = v.stationGhost; g.beginPath(); g.arc(c.sx(q.x), c.sy(q.y), 9, 0, 7); g.fillStyle = q.ok ? 'rgba(255,255,255,.95)' : 'rgba(209,56,46,.4)'; g.fill(); g.lineWidth = 3; g.strokeStyle = q.ok ? '#1c6fb0' : '#d1382e'; g.stroke(); }
     if (v.ray) { const r = v.ray, x0 = c.sx(r.x0), y0 = c.sy(r.y0), x1 = c.sx(r.x1), y1 = c.sy(r.y1), l = Math.hypot(x1 - x0, y1 - y0) || 1, f = 4000 / l; g.setLineDash([9, 7]); g.lineWidth = 1.4; g.strokeStyle = 'rgba(28,111,176,.8)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); g.stroke(); g.setLineDash([]); this.tag(r.turn ? `${r.turn > 0 ? 'à gauche' : 'à droite'} ${Math.abs(r.turn)}°` : 'tout droit', x1 + 14, y1 - 14, '#1c6fb0'); }
     if (v.cursor) { g.beginPath(); g.arc(c.sx(v.cursor.x), c.sy(v.cursor.y), v.cursor.on || v.cursor.real ? 8 : 4, 0, 7); g.lineWidth = 2.5; g.strokeStyle = v.cursor.on || v.cursor.real ? '#e08b1a' : n > 0.5 ? '#fff' : INK; g.stroke(); if (v.cursor.real) this.tag('sur la ligne réelle', c.sx(v.cursor.x) + 14, c.sy(v.cursor.y) - 14, '#b56c0c'); }
@@ -240,13 +240,14 @@ export class Painter {
 
   /** Sites industriels, et flux du site choisi. */
   private sites(sim: Sim, c: Camera, v: View) {
+    const B = this.kept;
     const g = this.g, on = v.sel?.t === 'site' ? v.sel.id : v.hover?.t === 'site' ? v.hover.id : -1;
     if (on >= 0) { const L = sim.cargo.filter((f) => f.a === on || f.b === on), M = Math.max(1, ...L.map((f) => f.t * f.k)); for (const f of L) { const A = sim.sites[f.a], B = sim.sites[f.b], x0 = c.sx(A.x), y0 = c.sy(A.y), x1 = c.sx(B.x), y1 = c.sy(B.y), bow = f.a === on ? 0.14 : 0.2, mx = (x0 + x1) / 2 + (y1 - y0) * bow, my = (y0 + y1) / 2 - (x1 - x0) * bow, w = 2 + 6 * ((f.t * f.k) / M), an = Math.atan2(y1 - my, x1 - mx); for (const [lw, col] of [[w + 3, 'rgba(255,255,255,.85)'], [w, GOODS[f.g].col]] as const) { g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(mx, my, x1 - Math.cos(an) * 20, y1 - Math.sin(an) * 20); g.lineWidth = lw; g.strokeStyle = col; g.stroke(); } g.beginPath(); g.moveTo(x1 - Math.cos(an) * 9, y1 - Math.sin(an) * 9); g.lineTo(x1 - Math.cos(an - 0.4) * 24, y1 - Math.sin(an - 0.4) * 24); g.lineTo(x1 - Math.cos(an + 0.4) * 24, y1 - Math.sin(an + 0.4) * 24); g.closePath(); g.fillStyle = GOODS[f.g].col; g.fill(); } }
     for (const q of sim.sites) {
       const x = c.sx(q.x), y = c.sy(q.y); if (x < -200 || y < -60 || x > c.w + 60 || y > c.h + 60) continue; const hot = on === q.id, r = hot ? 13 : 11, ok = sim.terminals(q.id).length > 0;
       if (v.ring) { g.beginPath(); g.arc(x, y, reach(q) * c.k, 0, 7); g.fillStyle = 'rgba(122,82,48,.1)'; g.fill(); g.setLineDash([6, 5]); g.lineWidth = 1.6; g.strokeStyle = 'rgba(122,82,48,.75)'; g.stroke(); g.setLineDash([]); }
       g.beginPath(); g.roundRect(x - r, y - r, 2 * r, 2 * r, 4); g.fillStyle = hot ? '#ffc233' : ok ? '#7a5230' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = hot || ok ? '#fff' : '#7a5230'; g.stroke(); const z = r / 11; g.fillStyle = hot || !ok ? '#4d3218' : '#fff'; g.beginPath(); for (const [a, b] of [[-7, 6], [-7, -2], [-3, -5], [-3, -2], [1, -5], [1, -2], [3, -3.4], [3, -8], [6, -8], [6, 6]]) g.lineTo(x + a * z, y + b * z); g.closePath(); g.fill();
-      this.hits.push({ x, y, r: r + 4, id: q.id, site: true }); if (c.k > 0.018 || hot) { const f = `600 12px ${FONT}`; this.text(q.name, x + r + 6, y + 4, f, this.n > 0.5 ? '#ecd9c2' : '#5c3b1c', this.n > 0.5 ? 'rgba(14,21,42,.9)' : undefined); }
+      this.hits.push({ x, y, r: r + 4, id: q.id, site: true }); if (c.k > 0.018 || hot) { const f = `600 12px ${FONT}`, w = this.width(q.name, f), b = [x + r + 4, y - 9, x + r + 10 + w, y + 8]; if (!hot && B.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; B.push(b, [x - r, y - r, x + r, y + r]); this.text(q.name, x + r + 6, y + 4, f, this.n > 0.5 ? '#ecd9c2' : '#5c3b1c', this.n > 0.5 ? 'rgba(14,21,42,.9)' : undefined); }
     }
   }
 
@@ -304,7 +305,7 @@ export class Painter {
   private text(s: string, x: number, y: number, font: string, col: string, halo = 'rgba(247,247,240,.9)') { const g = this.g; g.font = font; g.lineWidth = 3.5; g.strokeStyle = halo; g.strokeText(s, x, y); g.fillStyle = col; g.fillText(s, x, y); }
   private width(s: string, font: string) { const k = font + s; let w = this.wcache.get(k); if (w === undefined) { this.g.font = font; w = this.g.measureText(s).width; this.wcache.set(k, w); } return w; }
   private labels(sim: Sim, c: Camera, v: View) {
-    const boxes: number[][] = [], D = this.n > 0.5, put = (x: number, y: number, w: number, h: number) => { if (x > c.w || y > c.h || x + w < 0 || y + h < 0) return false; for (const b of boxes) if (x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1]) return false; boxes.push([x, y, x + w, y + h]); return true; };
+    const boxes = this.kept.slice(), D = this.n > 0.5, put = (x: number, y: number, w: number, h: number) => { if (x > c.w || y > c.h || x + w < 0 || y + h < 0) return false; for (const b of boxes) if (x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1]) return false; boxes.push([x, y, x + w, y + h]); return true; };
     const served = new Set([...sim.lines.values()].flatMap((l) => l.stops)), pick = new Set(v.linePick), S = [...sim.net.stations.values()].filter((s) => { const x = c.sx(s.x), y = c.sy(s.y); return x > -100 && y > -20 && x < c.w && y < c.h + 20; });
     const pr = (s: (typeof S)[0]) => ((v.sel?.t === 'station' && v.sel.id === s.id) || (v.hover?.t === 'station' && v.hover.id === s.id) ? 100 : 0) + (pick.has(s.id) ? 50 : 0) + (served.has(s.id) ? 20 : 0) + (s.depot ? 3 : s.mode === 'rail' ? s.platforms : 0);
     const P = this.r.places.filter((p) => { const x = c.sx(p[1]), y = c.sy(p[2]); return x > -80 && y > -20 && x < c.w + 80 && y < c.h + 20 && (p[3] === 0 || p[3] === 1 || (p[3] === 2 && c.k > 0.035) || (p[3] === 3 && c.k > 0.09)); }).sort((a, b) => a[3] - b[3] || b[4] - a[4]), halo = D ? 'rgba(14,21,42,.9)' : undefined;
