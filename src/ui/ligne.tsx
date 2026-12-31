@@ -5,6 +5,7 @@ import { MAX_TRACKS } from '../core/network';
 import type { Line, Svc } from '../core/sim';
 import type { Game } from './game';
 import { eur, Head, I, Icon, mn, Name, nf, Num, pl, Portrait, Seg, Slide, Stat, Step } from './parts';
+import { due } from './travaux';
 
 export const punct = (l: Line) => (l.tripsY ? `${nf(100 * Math.max(0, 1 - l.lateY / Math.max(l.tripsY, l.lateY)))} %` : 'demain');
 export const FQ = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 40, 60, 90, 120], near = (v: number) => FQ.reduce((b, x, i) => (Math.abs(x - v) < Math.abs(FQ[b] - v) ? i : b), 0);
@@ -43,7 +44,7 @@ export function LinePanel({ g, id }: { g: Game; id: number }) {
   const T = TRAIN[l.type], need = s.needed(l), up: Up = (p) => { s.updateLine(l, p); g.emit(); }, cyc = s.cycle(l), D = l.dep ? s.net.stations.get(l.dep) : null, U = D && s.depotUse(D.id), buy = (n: number) => { const e = s.setFleet(l, n); if (e) g.toast(e, true); g.emit(); }, miss = need - l.fleet, lack = U ? Math.max(0, miss) * slotsOf(T) - U.free : 0;
   const others = [...s.net.stations.values()].filter((q) => q.depot && T.modes.includes(q.mode));
   return <section class="fiche"><Head kicker={`${l.stops.length} arrêts, ${cyc ? `${nf(cyc / 60)} min aller-retour` : 'parcours invalide'}`} close={() => g.select(null)}><Name label="Nom de la ligne" v={l.name} set={(n) => up({ name: n })} /></Head>
-    {l.error && <p class="alerte">{l.error}</p>}
+    {l.error && <p class="alerte">{l.error}</p>}{!l.error && l.soon > 0 && <p class="conseil">{l.shut ? `Ouverture ${due(g, l.soon)}, à la fin des travaux.` : `En attendant la fin des travaux, ${due(g, l.soon)}, la ligne va de ${stName(g, l.eff[0])} à ${stName(g, l.eff[l.eff.length - 1])}.`}</p>}
     {!l.error && !D && <div class="alerte"><p>Il faut un dépôt relié à la ligne : les rames en sortent le matin et y rentrent le soir.</p><footer><button class="ok" onClick={() => g.autoDepot(id)}>Le placer pour moi</button><button onClick={() => { g.depot.mode = s.net.stations.get(l.stops[0])?.mode ?? 'rail'; g.setTool('depot'); }}>Choisir l’endroit</button></footer></div>}
     {!l.error && D && lack > 0 && <div class="alerte"><p>{D.name} est trop petit : il manque {pl(lack, 'place')} pour toutes les rames.</p><footer>{U!.slots + lack <= 24 && <button class="ok" onClick={() => { const e = s.upgradeDepot(D.id, U!.slots + lack, D.bays ?? 0); if (e) g.toast(e, true); g.emit(); }}>Agrandir ({eur(s.net_(lack * DEPOT[D.mode].slot * 1e6))})</button>}<button onClick={() => g.autoDepot(id)}>Construire un autre dépôt</button></footer></div>}
     {!l.error && D && !l.fleet && <p class="conseil">Achète des rames pour ouvrir la ligne : il en faut {need} pour tenir ces fréquences.</p>}{!l.error && D && l.fleet > 0 && miss > 0 && <p class="conseil">Il manque {pl(miss, 'rame')} pour tenir la fréquence prévue.</p>}
@@ -58,6 +59,7 @@ export function LinePanel({ g, id }: { g: Game; id: number }) {
       <Units g={g} l={l} up={up} /></>}
     {tab === 'arrets' && <><Services g={g} l={l} up={up} /><button onClick={() => g.editLine(id)}>Modifier le parcours</button></>}
     {tab === 'voies' && <Tracks g={g} l={l} up={up} />}
-    {tab === 'comptes' && <><h3>Hier</h3><div class="stats"><Stat l="Voyageurs" v={l.tripsY ? nf(l.paxY) : 'demain'} /><Stat l="Ponctualité" v={punct(l)} /><Stat l="Recettes / mois" v={l.tripsY ? eur(l.revY) : 'demain'} /><Stat l="Dépenses / mois" v={l.tripsY ? eur(l.costY) : 'demain'} /><Stat l="Remplissage moyen" v={`${nf(l.load * 100)} %`} bad={l.load > 0.9} /><Stat l="Retard moyen" v={mn(l.delay)} bad={l.delay > 300} /></div></>}
+    {tab === 'comptes' && <><h3>Hier</h3><div class="stats"><Stat l="Voyageurs" v={l.tripsY ? nf(l.paxY) : 'demain'} /><Stat l="Ponctualité" v={punct(l)} /><Stat l="Recettes / mois" v={l.tripsY ? eur(l.revY) : 'demain'} /><Stat l="Dépenses / mois" v={l.tripsY ? eur(l.costY) : 'demain'} /><Stat l="Remplissage moyen" v={`${nf(l.load * 100)} %`} bad={l.load > 0.9} /><Stat l="Retard moyen" v={mn(l.delay)} bad={l.delay > 300} /></div>
+      <h3>Prix sur cette ligne</h3><Slide label="Tarif" v={l.tar} min={0} max={2} step={0.05} show={(n) => (n === 0 ? 'gratuit' : `${nf(n * 100)} %`)} set={(tar) => up({ tar })} /><p class="note">Par rapport aux tarifs du réseau. Plus cher, la ligne rapporte plus par voyageur mais en attire moins.</p><button class="lien" onClick={() => g.show('tarifs')}>Tarifs du réseau</button></>}
     <footer><button disabled={!!l.error} onClick={() => { g.graph = id; g.emit(); }}><Icon d={I.graph} s={16} />Graphique de circulation</button><button onClick={() => up({ active: !l.active })}>{l.active ? 'Suspendre' : 'Reprendre'}</button><button class="rouge" onClick={() => { if (!sure) return setSure(true); s.removeLine(id); g.select(null); }}>{sure ? 'Confirmer' : 'Supprimer'}</button></footer></section>;
 }

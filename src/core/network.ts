@@ -1,5 +1,6 @@
 // Le réseau construit : nœuds, arêtes (voies), gares ; tracé assisté, coûts, découpe.
 import { DEPOT, KINDS, STATION, type TrackKind } from './catalog';
+import type { Work } from './chantier';
 import { angDiff, at, chaikin, clamp, cumul, hyp, nearestOn, radius3, reversed, SegGrid, slice, type Flat } from './geo';
 import type { Mode, Region } from './region';
 import { Guide, type RealPos } from './guide';
@@ -12,9 +13,9 @@ export interface TEdge {
   id: number; a: number; b: number; pts: Flat; cum: number[]; len: number;
   kind: TrackKind; tracks: number; elec: boolean; sig: number; // sig 2 : cantons raccourcis
   speeds: Seg<number>[]; struct: Seg<Struct>[]; imported: boolean;
-  spur?: boolean; slow?: number; fault?: boolean; // raccordement de dépôt ; limitation temporaire (km/h), imprévue ou non
+  wip?: Work; spur?: boolean; slow?: number; fault?: boolean; // raccordement de dépôt ; limitation temporaire (km/h), imprévue ou non
 }
-export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number; under?: boolean } // under : gare souterraine ; depot : places de garage, bays : postes d'entretien
+export interface Station { id: number; name: string; node: number; platforms: number; len: number; mode: Mode; x: number; y: number; depot?: number; bays?: number; under?: boolean; wip?: Work } // under : gare souterraine ; depot : places de garage, bays : postes d'entretien
 /** Plan des voies d'une gare, dans le repère de son axe (u le long de l'axe, y à droite). `ends` : position de chaque voie au bout de l'aiguillage, côté ids[0] puis ids[1]. Les voies de rang ≥ platforms n'ont pas de quai. */
 export interface Layout { a: number; dead: boolean; main: number; tracks: number[]; ends: [number[], number[]]; plats: [number, number][]; u0: number; u1: number; throat: number; ids: number[]; under: boolean; nom: string[] } // nom : numéro affiché de chaque voie, dans l'ordre du plan
 /** Entraxe entre deux voies, et nombre maximal de voies d'une section. */
@@ -379,7 +380,7 @@ export class Network {
     if (!e || q!.d > 2) { let bd = Infinity; for (const f of this.edges.values()) { const z = nearestOn(f.pts, x, y); if (z.d < bd) { bd = z.d; e = f; q = z; } } }
     const s = q!.s, f = e!; if (s < 12) return f.a; if (f.len - s < 12) return f.b;
     const n = this.node(q!.x, q!.y); this.edges.delete(f.id);
-    const { kind, tracks, elec, sig, imported, spur, slow } = f, o = { kind, tracks, elec, sig, imported, spur, slow };
+    const { kind, tracks, elec, sig, imported, spur, slow, wip } = f, o = { kind, tracks, elec, sig, imported, spur, slow, wip: wip && { ...wip } };
     this.edge(f.a, n.id, slice(f.pts, f.cum, 0, s), { ...o, speeds: cut(f.speeds, 0, s), struct: cut(f.struct, 0, s) });
     this.edge(n.id, f.b, slice(f.pts, f.cum, s, f.len), { ...o, speeds: cut(f.speeds, s, f.len), struct: cut(f.struct, s, f.len) });
     return n.id;
@@ -403,6 +404,8 @@ export class Network {
     const f = (e: TEdge, s: number) => e.struct.some((z) => z[2] === 'tunnel' && s >= z[0] - 1 && s <= z[1] + 1); if (a.snap?.t === 'edge') return f(this.edges.get(a.snap.id)!, a.snap.s);
     if (a.snap) { const E = (this.adj.get(a.snap.id) ?? []).map((i) => this.edges.get(i)!); return E.length ? E.every((e) => f(e, e.a === (a.snap as { id: number }).id ? 0 : e.len)) : null; } return null;
   }
+  /** Aucune voie au sol à moins de d mètres ? */
+  clear(x: number, y: number, d: number) { for (const id of this.grid.near(x, y, d)) { const e = this.edges.get(id)!; if (nearestOn(e.pts, x, y).d < d + e.tracks * 2.1 && !e.struct.some((z) => z[2] === 'tunnel' && z[1] - z[0] > e.len * 0.9)) return false; } return true; }
   // ───────── Correspondances à pied ─────────
   gap(a: number, b: number) { const A = this.stations.get(a)!, B = this.stations.get(b)!; return hyp(A.x - B.x, A.y - B.y); }
   linked(a: number, b: number) { return this.links.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a)); }
@@ -431,12 +434,12 @@ export class Network {
     if (!a.length) { this.nodes.delete(n); return; }
     if (a.length !== 2) return;
     const [e, f] = a.map((i) => this.edges.get(i)!);
-    if (e.kind !== f.kind || e.tracks !== f.tracks || e.elec !== f.elec || e.sig !== f.sig || e.spur !== f.spur || e.slow !== f.slow || e.a === e.b || f.a === f.b || !this.smooth(e, f, n)) return;
+    if (e.kind !== f.kind || e.tracks !== f.tracks || e.elec !== f.elec || e.sig !== f.sig || e.spur !== f.spur || e.slow !== f.slow || e.wip?.t1 !== f.wip?.t1 || e.wip?.k !== f.wip?.k || e.a === e.b || f.a === f.b || !this.smooth(e, f, n)) return;
     const flip = <T,>(s: Seg<T>[], L: number): Seg<T>[] => s.map(([x, y, v]): Seg<T> => [L - y, L - x, v]).reverse(), sh = <T,>(s: Seg<T>[], d: number): Seg<T>[] => s.map(([x, y, v]): Seg<T> => [x + d, y + d, v]);
     const ef = e.b === n, ff = f.a === n;
     const p = ef ? e.pts : reversed(e.pts), q = ff ? f.pts : reversed(f.pts);
     this.edges.delete(e.id); this.edges.delete(f.id); this.nodes.delete(n);
-    this.edge(ef ? e.a : e.b, ff ? f.b : f.a, [...p, ...q.slice(2)], { kind: e.kind, tracks: e.tracks, elec: e.elec, sig: e.sig, imported: e.imported && f.imported, spur: e.spur, slow: e.slow,
+    this.edge(ef ? e.a : e.b, ff ? f.b : f.a, [...p, ...q.slice(2)], { kind: e.kind, tracks: e.tracks, elec: e.elec, sig: e.sig, imported: e.imported && f.imported, spur: e.spur, slow: e.slow, wip: e.wip,
       speeds: [...(ef ? e.speeds : flip(e.speeds, e.len)), ...sh(ff ? f.speeds : flip(f.speeds, f.len), e.len)], struct: [...(ef ? e.struct : flip(e.struct, e.len)), ...sh(ff ? f.struct : flip(f.struct, f.len), e.len)] });
     this.touch();
   }

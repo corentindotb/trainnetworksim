@@ -4,7 +4,11 @@ import { at, clamp, cumul, simplify, slice, type Flat } from '../core/geo';
 import { LANE, laneAt, lanesOf, type DepotPlan, type Layout, type Network, type Plan, type Reshape, type Station, type TEdge } from '../core/network';
 import type { Region } from '../core/region';
 import type { Sim, Train } from '../core/sim';
+import type { Carte } from '../core/analyse';
+import { shut } from '../core/chantier';
+import type { Tarif } from '../core/tarif';
 import type { Camera } from './camera';
+import { Couches } from './couches';
 import { drawCars, drawFar, pose, type Car } from './train3d';
 
 export type Sel = { t: 'station' | 'edge' | 'train' | 'line'; id: number } | null;
@@ -12,7 +16,7 @@ export interface View {
   layers: { ghost: boolean; density: boolean; lines: boolean; labels: boolean };
   sel: Sel; hover: Sel; plan: Plan | null; pts: { x: number; y: number; real?: any }[]; cursor: { x: number; y: number; on: boolean; real: boolean } | null; stationGhost: { x: number; y: number; ok: boolean } | null;
   linePick: number[]; linePath: { e: number }[] | null; tool: string; magnet: boolean; ray: { x0: number; y0: number; x1: number; y1: number; turn: number } | null;
-  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number;
+  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null;
 }
 const FONT = '"Overpass Variable", sans-serif';
 const INK = '#17233b';
@@ -25,7 +29,8 @@ export class Painter {
   private lod = new Map<number, { rev: TEdge; l: Flat[]; b: [number, number, number, number] }>(); private dens: HTMLCanvasElement | null = null; private glow: HTMLCanvasElement | null = null; private ghost: { p: Flat[]; b: number[]; m: string }[]; private wcache = new Map<string, number>(); private geo = new WeakMap<Layout, Geo>();
   private n = 0; private yards = new Map<number, number>(); // obscurité, position latérale de chaque rame au dépôt
   hits: { x: number; y: number; r: number; id: number }[] = [];
-  constructor(readonly g: CanvasRenderingContext2D, readonly r: Region) { this.ghost = r.real.edges.map((e) => ({ p: [e.pts, simplify(e.pts, 60)], b: box(e.pts), m: e.mode })); }
+  readonly extra: Couches;
+  constructor(readonly g: CanvasRenderingContext2D, readonly r: Region) { this.extra = new Couches({ g, trace: (p, c, o) => this.trace(p, c, o), block: (...a) => this.block(...a), tag: (...a) => this.tag(...a), rails: (...a) => this.rails(...a), lodOf: (e, k) => this.edgeLod(e, k), seen: (e, c) => { this.edgeLod(e, c.k); return this.seen(this.lod.get(e.id)!.b, c); } }); this.ghost = r.real.edges.map((e) => ({ p: [e.pts, simplify(e.pts, 60)], b: box(e.pts), m: e.mode })); }
   private edgeLod(e: TEdge, k: number) {
     let c = this.lod.get(e.id); if (!c || c.rev !== e) { c = { rev: e, l: [e.pts, simplify(e.pts, 6), simplify(e.pts, 45)], b: box(e.pts) }; this.lod.set(e.id, c); }
     return k > 0.12 ? c.l[0] : k > 0.03 ? c.l[1] : c.l[2];
@@ -50,7 +55,8 @@ export class Painter {
     if (v.layers.density) this.density(c);
     if (v.layers.ghost || v.magnet) { g.setLineDash(v.magnet ? [] : [5, 5]); g.lineWidth = v.magnet ? 3.4 : 1.6; const a = v.magnet ? 0.75 : 0.55; for (const e of this.ghost) if (this.seen(e.b, c)) { g.strokeStyle = v.magnet ? `rgba(224,139,26,${a})` : n > 0.5 ? 'rgba(190,200,225,.5)' : e.m === 'rail' ? `rgba(70,60,80,${a})` : e.m === 'metro' ? `rgba(130,60,120,${a})` : `rgba(30,110,130,${a})`; this.trace(c.k > 0.05 ? e.p[0] : e.p[1], c); g.stroke(); } g.setLineDash([]); }
     if (v.linePath) { g.lineWidth = near ? 12 * c.k + 8 : 13; g.strokeStyle = 'rgba(255,194,51,.85)'; for (const l of v.linePath) { const e = sim.net.edges.get(l.e); if (e) { this.trace(this.edgeLod(e, c.k), c); g.stroke(); } } }
-    this.tracks(sim, c, v); if (near) this.places(sim, c); if (near && n > 0.01) { g.fillStyle = `rgba(13,20,44,${0.42 * n})`; g.fillRect(0, 0, c.w, c.h); this.lamps(sim, c, n); }
+    if (v.carte) this.extra.under(sim, c, v.carte); if (v.zones) this.extra.zones(v.zones, c); if (!v.carte) this.extra.houses(sim, c);
+    this.tracks(sim, c, v); if (v.carte) this.extra.over(sim, c, v.carte); if (near) this.places(sim, c, v); if (near && n > 0.01) { g.fillStyle = `rgba(13,20,44,${0.42 * n})`; g.fillRect(0, 0, c.w, c.h); this.lamps(sim, c, n); }
     if (v.plan) this.plan(v, c); if (v.depot) this.depotGhost(v.depot, c); if (v.reshape) this.reshape(v, c);
     this.links(sim, c); this.stations(sim, c, v); this.trains(sim, c, v); this.marks(sim, c, v); if (v.anim) this.weather(sim, c, v.t);
     if (v.layers.labels) this.labels(sim, c, v);
@@ -98,13 +104,14 @@ export class Painter {
   }
   private tracks(sim: Sim, c: Camera, v: View) {
     const g = this.g, used = new Map<number, string[]>(), halo = this.n > 0.5 ? 'rgba(18,26,48,.8)' : 'rgba(255,255,255,.75)';
-    if (v.layers.lines) for (const l of sim.lines.values()) { const p = sim.paths.get(l.id); if (p) for (const e of new Set(p[0].legs.map((q) => q.e))) { const a = used.get(e); a ? a.push(l.color) : used.set(e, [l.color]); } }
+    if (v.layers.lines && !v.carte) for (const l of sim.lines.values()) { const p = sim.paths.get(l.id); if (p) for (const e of new Set(p[0].legs.map((q) => q.e))) { const a = used.get(e); a ? a.push(l.color) : used.set(e, [l.color]); } }
     const vis = [...sim.net.edges.values()].filter((e) => { this.edgeLod(e, c.k); return this.seen(this.lod.get(e.id)!.b, c); });
     const sorted = vis.sort((a, b) => +(b.struct[0]?.[2] === 'tunnel') - +(a.struct[0]?.[2] === 'tunnel')), near = c.k > 0.9;
     for (const e of sorted) {
       const p = this.edgeLod(e, c.k), tun = e.struct.length === 1 && e.struct[0][2] === 'tunnel' && e.struct[0][1] - e.struct[0][0] > e.len * 0.9, city = KINDS[e.kind].mode !== 'rail';
       const sel = v.sel?.t === 'edge' && v.sel.id === e.id, hov = v.hover?.t === 'edge' && v.hover.id === e.id;
       if (sel || hov) { this.trace(p, c); g.lineWidth = near ? 12 * c.k + 6 : 10; g.strokeStyle = sel ? 'rgba(255,194,51,.95)' : 'rgba(255,194,51,.55)'; g.stroke(); }
+      if (shut(e)) { this.extra.work(e, c, sim.time, v.t); continue; }
       if (near) for (const q of this.axes(sim.net, e)) this.rails(q.p, c, q.off, e.kind, tun);
       else {
         const w = (e.kind === 'hsl' ? 3.4 : city ? 2.2 : 2.8) * (e.spur ? 0.5 : e.tracks > 1 ? 1 + 0.38 * (e.tracks - 2) : 0.65) * Math.min(1.5, 0.75 + c.k * 3); if (e.spur && c.k < 0.03) continue;
@@ -116,6 +123,7 @@ export class Painter {
       if (c.k > 0.04) for (const s of e.struct) if (s[2] === 'pont' && s[1] - s[0] > 40) this.bridge(e, s[0], s[1], c, near);
       const cols = used.get(e.id);
       if (cols) { const w = near ? 3 : Math.min(4.5, 2.6 + c.k * 8), base = near ? (e.tracks * LANE * 0.5 + 0.2) * c.k + 4 : cols.length === 1 ? 0 : (-(cols.length - 1) / 2) * w; const dir = e.pts[e.pts.length - 2] - e.pts[0] + 0.3 * (e.pts[e.pts.length - 1] - e.pts[1]) >= 0 ? 1 : -1; cols.slice(0, 7).forEach((col, i) => { this.trace(p, c, dir * (base + i * w)); g.lineWidth = w; g.strokeStyle = col; g.stroke(); }); }
+      if (e.wip) this.extra.work(e, c, sim.time, v.t);
       if (e.slow) { this.trace(p, c); g.lineWidth = near ? 5 * c.k : 6; g.setLineDash([10, 9]); g.lineCap = 'butt'; g.strokeStyle = e.fault ? 'rgba(209,56,46,.85)' : 'rgba(224,139,26,.95)'; g.stroke(); g.setLineDash([]); g.lineCap = 'round'; }
     }
   }
@@ -159,9 +167,9 @@ export class Painter {
     if (s.mode === 'rail') { const r = Math.max(...Y.plats.map((q) => q[1]), ...Y.tracks) + 3, L = Math.min((Y.u1 - Y.u0) * 0.42, 12 + s.platforms * 5); G.hall = strip(mid - L, mid + L, r, r + 11); }
     this.geo.set(Y, G); return G;
   }
-  private places(sim: Sim, c: Camera) {
+  private places(sim: Sim, c: Camera, v: View) {
     const g = this.g; for (const s of sim.net.stations.values()) {
-      const m = (s.len + 260) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue; if (s.depot) { this.yard(sim, s, c); continue; }
+      const m = (s.len + 260) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue; if (s.depot) { this.yard(sim, s, c); if (s.wip) this.extra.crane(c, s.x, s.y, v.t); continue; }
       const G = this.build(sim, s), h = 1.1 * c.k, kind = s.mode === 'tram' ? 'tram' : 'rail';
       if (sim.net.layout(s).under) { // en sous-sol : on devine les quais, seules les bouches d'accès dépassent
         for (const t of G.tracks) this.rails(t, c, [0], kind, true); g.setLineDash([5, 4]); for (const p of G.plats) { this.poly(p, c); g.fillStyle = 'rgba(150,140,165,.34)'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(90,75,115,.6)'; g.stroke(); } g.setLineDash([]);
@@ -172,9 +180,9 @@ export class Painter {
       for (const p of G.plats) { this.poly(p, c); g.fillStyle = '#8d8a84'; g.fill(); this.poly(p, c, h); g.fillStyle = '#dcd8ce'; g.fill(); }
       for (const e of G.edges) { g.beginPath(); for (let i = 0; i < e.length; i += 2) g.lineTo(c.sx(e[i]), c.sy(e[i + 1]) - h); g.lineWidth = Math.max(1, 0.3 * c.k); g.strokeStyle = '#f4d35e'; g.stroke(); }
       const w = sim.stats.get(s.id)?.n ?? 0; if (w && c.k > 1.3) { const n = Math.min(G.seats.length, Math.ceil(Math.sqrt(w) * 2.2)); for (let i = 0; i < n; i++) { const q = G.seats[(i * 7) % G.seats.length], X = c.sx(q[0]), Y = c.sy(q[1]) - h, r = Math.max(0.9, 0.28 * c.k); g.fillStyle = ['#31465e', '#8a3b34', '#3d6b55', '#7c6a3e', '#5b4a78'][i % 5]; g.fillRect(X - r * 0.8, Y - r * 3.6, r * 1.6, r * 3); g.beginPath(); g.arc(X, Y - r * 4.2, r * 0.8, 0, 7); g.fillStyle = '#e2bd9b'; g.fill(); } }
-      for (const r of G.roofs) { this.poly(r, c, h + 3.4 * c.k * 0.72); g.fillStyle = 'rgba(70,92,112,.8)'; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgba(230,238,245,.5)'; g.stroke(); }
+      if (!shut(s)) for (const r of G.roofs) { this.poly(r, c, h + 3.4 * c.k * 0.72); g.fillStyle = 'rgba(70,92,112,.8)'; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgba(230,238,245,.5)'; g.stroke(); }
       for (const [bx, by, a] of G.stops) { const X = c.sx(bx), Y = c.sy(by), r = 1.5 * c.k; g.lineWidth = Math.max(2, 0.7 * c.k); g.strokeStyle = '#b93226'; g.beginPath(); g.moveTo(X + Math.sin(a) * r, Y + Math.cos(a) * r - h * 0.8); g.lineTo(X - Math.sin(a) * r, Y - Math.cos(a) * r - h * 0.8); g.stroke(); }
-      if (G.hall) this.block(G.hall, c, 7, '#cdbfa6', '#8c5a48', true);
+      if (G.hall && !shut(s)) this.block(G.hall, c, 7, '#cdbfa6', '#8c5a48', true); if (s.wip) this.extra.crane(c, s.x + Math.sin(sim.net.layout(s).a) * 22, s.y - Math.cos(sim.net.layout(s).a) * 22, v.t);
     }
   }
   /** Bâtiment en volume : façades visibles puis toit. */
@@ -249,7 +257,7 @@ export class Painter {
   private trains(sim: Sim, c: Camera, v: View) {
     const g = this.g, cars: { c: Car; col: string }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; this.berths(sim);
     for (const t of sim.trains) {
-      if ((t.st === 'depot' && c.k < 0.9) || t.st === 'um') continue; const l = sim.lines.get(t.line)!, T = TRAIN[l.type], s0 = t.st === 'depot' ? T.len + 4 : t.s, z = pose(T, c.k), h = this.spot(sim, t, s0, c, z.w); if (!h) continue; const m = sim.typeOf(t).len * c.k + 200; if (h.x < -m || h.y < -m || h.x > c.w + m || h.y > c.h + m) continue;
+      if ((t.st === 'depot' && c.k < 0.9) || t.st === 'um') continue; const l = sim.lines.get(t.line)!; if (t.st === 'depot' && shut(sim.net.stations.get(l.dep) ?? {})) continue; const T = TRAIN[l.type], s0 = t.st === 'depot' ? T.len + 4 : t.s, z = pose(T, c.k), h = this.spot(sim, t, s0, c, z.w); if (!h) continue; const m = sim.typeOf(t).len * c.k + 200; if (h.x < -m || h.y < -m || h.x > c.w + m || h.y > c.h + m) continue;
       const sel = (v.sel?.t === 'train' && v.sel.id === t.id) || (v.hover?.t === 'train' && v.hover.id === t.id); let u = 0;
       for (let r = 0; r <= t.um.length; r++, u += UM_GAP * c.k) for (const q of z.cars) {
         const a = this.spot(sim, t, s0 - u / c.k, c, z.w)!, b = this.spot(sim, t, s0 - (u + q.len) / c.k, c, z.w)!, dx = a.x - b.x, dy = a.y - b.y, first = u === 0; u += q.len + z.gap; if (dx * dx + dy * dy < 0.01) continue; const an = Math.atan2(dy, dx);
@@ -266,6 +274,7 @@ export class Painter {
 
   // ───────── Événements et météo ─────────
   private marks(sim: Sim, c: Camera, v: View) {
+    if (c.k > 0.012) for (const q of sim.works()) { const x = c.sx(q.x), y = c.sy(q.y); if (x > -20 && y > -20 && x < c.w + 20 && y < c.h + 20) this.extra.badge(x, y - (q.st ? 24 : 18), q.w, sim.time); }
     const g = this.g; for (const t of sim.trains) if (t.brk) { const q = this.target(sim, t, c); if (q) this.sign(q.x, q.y - 16, '#d1382e', '!'); }
     for (const e of sim.events) { if (e.x === undefined) continue; const x = c.sx(e.x), y = c.sy(e.y!), b = v.anim && e.on ? 1 + 0.12 * Math.sin(v.t * 4) : 1; if (x < -20 || y < -20 || x > c.w + 20 || y > c.h + 20) continue; g.globalAlpha = e.on ? 1 : 0.6; this.sign(x, y - 18, e.k === 'affluence' ? '#7a4fb0' : e.k === 'travaux' ? '#e08b1a' : '#d1382e', e.k === 'affluence' ? '★' : '!', b); g.globalAlpha = 1; }
   }

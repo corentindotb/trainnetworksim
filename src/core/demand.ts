@@ -1,13 +1,14 @@
 // Demande : modèle gravitaire entre zones, choix entre train et voiture, itinéraires avec correspondances.
 import { hyp } from './geo';
 import type { Region, Zone } from './region';
+import { price, type Tarif } from './tarif';
 
 export interface Service { line: number; dir: 0 | 1; stops: number[]; arr: number[]; dep: number[]; wait: number; extra: number; min?: number; every: number } // stops : indices de gares ; min ; min et every : départs cadencés connus
 export interface StationInfo { id: number; x: number; y: number; mode: 'rail' | 'metro' | 'tram' }
 export interface Assignment {
   n: number; ids: number[]; idx: Map<number, number>; cost: Float32Array; hop: Int32Array; // hop : gare suivante (≥0), marche (-2-i)
   pairs: { a: number; b: number; am: number; pm: number; day: number }[];
-  total: number; car: number; zoneShare: Float32Array;
+  total: number; car: number; rev: number; fare: Float32Array; zoneShare: Float32Array; // rev : recettes attendues par jour ; fare : prix du billet de gare à gare
 }
 const gauss = (h: number, m: number, s: number) => Math.exp(-((h - m) ** 2) / (2 * s * s)) / (s * 2.5066);
 export const profile = (h: number) => ({
@@ -17,23 +18,30 @@ export const profile = (h: number) => ({
 
 const BIN = 100, gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 export class Demand {
-  readonly z: Zone[]; private carBase: Float32Array; private f: Float32Array; private sumJ: Float64Array; private sumO: Float64Array; private cong: Float32Array; private park: Float32Array; private att: Float32Array;
-  readonly trips: number;
+  readonly z: Zone[]; private readonly base: Zone[]; private carBase: Float32Array; private f: Float32Array; private sumJ: Float64Array; private sumO: Float64Array; private cong: Float32Array; private park: Float32Array; private att: Float32Array;
+  trips = 0;
   constructor(r: Region) {
-    this.z = r.zones; const n = this.z.length, B = Math.ceil((2.9 * r.half) / BIN) + 1;
+    this.base = r.zones; this.z = r.zones.map((z) => ({ ...z })); const n = this.z.length, B = Math.ceil((2.9 * r.half) / BIN) + 1;
     this.carBase = new Float32Array(B); this.f = new Float32Array(B);
     for (let i = 0; i < B; i++) {
       const km = ((i + 0.5) * BIN) / 1000, v = 24 + 62 * (1 - Math.exp(-km / 22)); // vitesse moyenne porte à porte
       const t = 4 + (km * 1.28 * 60) / v; this.carBase[i] = t; this.f[i] = Math.exp(-t / 13) + 0.05 * Math.exp(-t / 40);
     }
-    this.cong = new Float32Array(n); this.park = new Float32Array(n); this.att = new Float32Array(n);
+    this.cong = new Float32Array(n); this.park = new Float32Array(n); this.att = new Float32Array(n); this.sumJ = new Float64Array(n); this.sumO = new Float64Array(n); this.grow();
+  }
+  /** Population et emplois de chaque zone, en proportion de leur valeur de départ. */
+  grow(f?: ArrayLike<number>) {
+    const n = this.z.length; if (f) this.z.forEach((z, i) => { z.pop = this.base[i].pop * f[i]; z.jobs = this.base[i].jobs * (1 + (f[i] - 1) * 0.9); }); this.sumJ.fill(0); this.sumO.fill(0); let tot = 0;
     this.z.forEach((z, i) => { const d = ((z.pop + 1.5 * z.jobs) / (z.size * z.size)) * 1e6; this.cong[i] = Math.min(9, d / 1500); this.park[i] = Math.min(8, d / 2200); this.att[i] = 0.6 * z.jobs + 0.4 * z.pop; });
-    this.sumJ = new Float64Array(n); this.sumO = new Float64Array(n); let tot = 0;
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const f = this.f[this.bin(i, j)]; this.sumJ[i] += this.z[j].jobs * f; this.sumO[i] += this.att[j] * f; }
     for (const z of this.z) tot += z.pop * (2 * 0.22 + 0.64); this.trips = tot;
   }
   private bin(i: number, j: number) { return Math.floor((i === j ? this.z[i].size * 0.4 : hyp(this.z[i].x - this.z[j].x, this.z[i].y - this.z[j].y)) / BIN); }
 
+  /** Trajets quotidiens entre deux zones, dans les deux sens et tous modes confondus. */
+  pairs(f: (i: number, j: number, n: number) => void) {
+    const Z = this.z; for (let i = 0; i < Z.length; i++) for (let j = i + 1; j < Z.length; j++) { const g = this.f[this.bin(i, j)], n = 0.44 * g * ((Z[i].pop * Z[j].jobs) / this.sumJ[i] + (Z[j].pop * Z[i].jobs) / this.sumJ[j]) + 0.64 * g * ((Z[i].pop * this.att[j]) / this.sumO[i] + (Z[j].pop * this.att[i]) / this.sumO[j]); if (n > 0.02) f(i, j, n); }
+  }
   /** Temps d'accès (min) d'une zone à une gare, ou -1 hors de portée. */
   static access(z: Zone, s: StationInfo) {
     // une grande zone n'a pas tous ses habitants en son centre
@@ -42,8 +50,8 @@ export class Demand {
     return d < 900 ? walk : d < 9000 ? Math.min(walk, 7 + d / 380) : -1;
   }
 
-  /** links : passages aménagés, en indices de gares. Sans passage, on marche plus lentement et moins loin. */
-  assign(st: StationInfo[], sv: Service[], fare: number, links: [number, number][] = []): Assignment {
+  /** links : passages aménagés, en indices de gares. Sans passage, on marche plus lentement et moins loin. won : reçoit les trajets pris à la voiture, zone à zone. */
+  assign(st: StationInfo[], sv: Service[], tar: Tarif, links: [number, number][] = [], won?: (i: number, j: number, n: number) => void): Assignment {
     const n = st.length, cost = new Float32Array(n * n).fill(Infinity), hop = new Int32Array(n * n).fill(-1);
     const at: [Service, number][][] = st.map(() => []); for (const s of sv) s.stops.forEach((q, i) => at[q].push([s, i]));
     const eased = new Set(links.flatMap(([a, b]) => [a * n + b, b * n + a])), walk: [number, number][][] = st.map((a, i) => st.flatMap((b, j) => { const d = hyp(a.x - b.x, a.y - b.y), k = eased.has(i * n + j); return i !== j && (k || d < 480) ? [[j, k ? Math.max(0.5, d / 80 - 2) : d / 65 + 3] as [number, number]] : []; })); // le passage efface aussi une partie de la gêne d'une correspondance
@@ -68,7 +76,7 @@ export class Demand {
       return { s: k.map((x) => x[0]), t: k.map((x) => x[1]) };
     });
     const act = this.z.map((_, i) => i).filter((i) => acc[i].s.length), C = new Float32Array(n * n), O = new Float32Array(n * n), share = new Float32Array(this.z.length), gen = new Float32Array(this.z.length);
-    let total = 0, car = 0; const px = new Float32Array(n), py = new Float32Array(n); st.forEach((s, i) => { px[i] = s.x; py[i] = s.y; });
+    let total = 0, car = 0, rev = 0; const fare = new Float32Array(n * n); st.forEach((a, i) => st.forEach((b, j) => { fare[i * n + j] = price(tar, a, b); }));
     for (let ii = 0; ii < act.length; ii++) for (let jj = ii + 1; jj < act.length; jj++) {
       const i = act[ii], j = act[jj], A = acc[i], B = acc[j]; let best = Infinity, ba = -1, bb = -1;
       for (let a = 0; a < A.s.length; a++) { const row = A.s[a] * n; for (let b = 0; b < B.s.length; b++) { const c = A.t[a] + B.t[b] + cost[row + B.s[b]]; if (c < best) { best = c; ba = A.s[a]; bb = B.s[b]; } } }
@@ -77,14 +85,14 @@ export class Demand {
       const all = 2 * (ci + cj) + 2 * o; if (all < 0.02) continue; gen[i] += all; gen[j] += all;
       if (best === Infinity || ba === bb) { car += all; continue; }
       const km = (k * BIN) / 1000, tc = this.carBase[k] + this.cong[i] + this.cong[j], gc = tc + (this.park[i] + this.park[j]) / 2 + km * 0.65;
-      const gt = best * 1.05 + (st[ba].mode === 'rail' ? 13 : 6) + (1.3 + 0.11 * hyp(px[ba] - px[bb], py[ba] - py[bb]) / 1000) * fare * 4.2, sc = 6 + 0.13 * gc;
-      const p = 0.82 / (1 + Math.exp((gt - gc) / sc)) + 0.18 / (1 + Math.exp((gt - 2 * gc - 12) / sc));
-      C[ba * n + bb] += ci * p; C[bb * n + ba] += cj * p; O[ba * n + bb] += (o * p); O[bb * n + ba] += (o * p);
-      const t = all * p; total += t; car += all - t; share[i] += t; share[j] += t;
+      const gt = best * 1.05 + (st[ba].mode === 'rail' ? 13 : 6), cp = fare[ba * n + bb] * 4.2, sc = 6 + 0.13 * gc; // 1 € compte comme 4,2 min
+      const part = (g: number) => 0.82 / (1 + Math.exp((g - gc) / sc)) + 0.18 / (1 + Math.exp((g - 2 * gc - 12) / sc)), pc = part(gt + cp * tar.abo), po = part(gt + cp);
+      C[ba * n + bb] += ci * pc; C[bb * n + ba] += cj * pc; O[ba * n + bb] += o * po; O[bb * n + ba] += o * po;
+      const t = 2 * (ci + cj) * pc + 2 * o * po; won?.(i, j, t); rev += 2 * ((ci + cj) * pc * tar.abo + o * po) * fare[ba * n + bb]; total += t; car += all - t; share[i] += t; share[j] += t;
     }
     const pairs: Assignment['pairs'] = [];
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const am = C[a * n + b], pm = C[b * n + a], day = O[a * n + b]; if (am + pm + day > 0.05) pairs.push({ a, b, am, pm, day }); }
     for (let i = 0; i < share.length; i++) if (gen[i]) share[i] /= gen[i];
-    return { n, ids: st.map((s) => s.id), idx: new Map(st.map((s, i) => [s.id, i])), cost, hop, pairs, total, car, zoneShare: share };
+    return { n, ids: st.map((s) => s.id), idx: new Map(st.map((s, i) => [s.id, i])), cost, hop, pairs, total, car, rev, fare, zoneShare: share };
   }
 }

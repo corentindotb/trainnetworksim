@@ -1,9 +1,11 @@
 import { DEPOT, KINDS, LINE_COLORS, slotsOf, STATION, TRAIN, type TrackKind } from '../core/catalog';
+import type { Carte } from '../core/analyse';
 import { angDiff, at, Projection } from '../core/geo';
 import type { Anchor, DepotPlan, Level, Plan, Reshape } from '../core/network';
 import type { Mode, Region } from '../core/region';
 import { buildPath } from '../core/routing';
 import { Sim } from '../core/sim';
+import type { Tarif } from '../core/tarif';
 import { Basemap } from './basemap';
 import { Camera } from './camera';
 import { Painter, type Sel, type View } from './draw';
@@ -11,7 +13,7 @@ import { store, type SaveMeta } from './io';
 import { settings } from './settings';
 
 export type Tool = 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'reshape';
-export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | null;
+export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | null;
 /** Secondes simulées par seconde réelle : 1 correspond au temps réel. */
 export const SPEEDS = [0, 1, 10, 60, 400, 2000];
 
@@ -21,7 +23,7 @@ export class Game {
   station = { platforms: 2, len: 220, mode: 'rail' as Mode }; stationInfo: { cost: number; name: string } | null = null;
   anchors: Anchor[] = []; cursor: Anchor | null = null; plan: Plan | null = null;
   line = { picks: [] as number[], omni: true, type: 'regio', edit: 0 }; lineErr = ''; lineStops: number[] = []; linePath: { e: number }[] | null = null;
-  layers = { ghost: true, density: false, lines: true, labels: true }; panel: Panel = 'help'; menu: 'pause' | 'reglages' | 'partie' | null = null; graph = 0; gare = 0; tab: 'service' | 'arrets' | 'voies' | 'comptes' = 'service'; under = false; deep: boolean | null = null; liv: number | null = null; dock = true; pickFor = 0; // catalogue : 0 pour consulter, -1 pour l'outil Ligne, sinon la ligne à équiper
+  layers = { ghost: true, density: false, lines: true, labels: true }; panel: Panel = 'help'; menu: 'pause' | 'reglages' | 'partie' | null = null; graph = 0; gare = 0; carte: Carte | null = null; zones: Tarif | null = null; tip: { x: number; y: number; l: string[] } | null = null; tab: 'service' | 'arrets' | 'voies' | 'comptes' = 'service'; under = false; deep: boolean | null = null; liv: number | null = null; dock = true; pickFor = 0; // catalogue : 0 pour consulter, -1 pour l'outil Ligne, sinon la ligne à équiper
   depot = { mode: 'rail' as Mode, slots: 6, bays: 1 }; depotPlan: DepotPlan | null = null; shift = false; ctrl = false; private turn = 0;
   edit: { id: number; own: Map<number, [number, number]>; moves: Map<number, [number, number]>; r: Reshape | null; on: number } | null = null; private played = 0; private clock = 0;
   toasts: { id: number; text: string; bad: boolean }[] = []; saveId: string; saveName: string; savedAt = 0; unsaved = false; fps = 0;
@@ -43,6 +45,8 @@ export class Game {
     size(); this.cam.setup(this.region.half);
     const c = this.region.places.find((p) => this.region.name.startsWith(p[0]) && p[3] < 2), z = c ?? [...this.region.zones].sort((a, b) => b.pop / b.size - a.pop / a.size).map((q) => ['', q.x, q.y] as const)[0]; if (z) this.cam.follow(z[1], z[2]); this.ro = new ResizeObserver(size); this.ro.observe(box); this.input(); this.last = performance.now(); this.raf = requestAnimationFrame(this.loop);
   }
+  /** Bornes de la carte d'analyse affichée. */
+  get scale() { return this.paint?.extra.scale ?? null; }
   /** Vrai quand le fond de carte est dessiné. */
   get shown() { return !!this.base?.ready; }
   unmount() { cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off.forEach((f) => f()); this.base.destroy(); this.box.replaceChildren(); }
@@ -67,7 +71,7 @@ export class Game {
     const T = this.tool, l = this.sel?.t === 'line' ? this.sim.paths.get(this.sel.id)?.[0].legs : null;
     const c = this.cursor, seen = this.mouse.in, l0 = this.anchors[this.anchors.length - 1], E = this.edit && this.sim.net.edges.get(this.edit.id);
     return { layers: this.layers, sel: this.sel, hover: this.hover, plan: T === 'track' ? this.plan : null, pts: T === 'track' ? this.anchors : [], cursor: T === 'track' && c && seen ? { x: c.x, y: c.y, on: !!c.snap, real: !!c.real } : null, stationGhost: T === 'station' && c && seen ? { x: c.x, y: c.y, ok: !!this.stationInfo } : null, linePick: T === 'line' ? this.lineStops : [], linePath: T === 'line' ? this.linePath : l ?? null, tool: T,
-      magnet: T === 'track' && this.ctrl, ray: T === 'track' && this.shift && !this.ctrl && l0 && c && seen ? { x0: l0.x, y0: l0.y, x1: c.x, y1: c.y, turn: this.turn } : null, depot: T === 'depot' && seen ? this.depotPlan : null, night: settings.night, anim: settings.anim, filet: settings.filet, t: this.clock,
+      magnet: T === 'track' && this.ctrl, ray: T === 'track' && this.shift && !this.ctrl && l0 && c && seen ? { x0: l0.x, y0: l0.y, x1: c.x, y1: c.y, turn: this.turn } : null, depot: T === 'depot' && seen ? this.depotPlan : null, night: settings.night, anim: settings.anim, filet: settings.filet, t: this.clock, carte: this.carte, zones: this.zones,
       reshape: T === 'reshape' && this.edit && E ? { r: this.edit.r, id: E.id, pts: this.grips(), on: this.edit.on } : null };
   }
 
@@ -121,7 +125,7 @@ export class Game {
     const a = this.sim.net.snap(c.wx(px), c.wy(py), 9 / c.k); return a.snap?.t === 'edge' ? { t: 'edge', id: a.snap.id } : null;
   }
   point() {
-    const { x, y } = this.mouse, c = this.cam, wx = c.wx(x), wy = c.wy(y), net = this.sim.net;
+    const { x, y } = this.mouse, c = this.cam, wx = c.wx(x), wy = c.wy(y), net = this.sim.net, tip = this.carte && this.tool === 'select' ? this.paint.extra.probe(this.sim, c, this.carte, x, y) : null; if (tip || this.tip) { this.tip = tip && { x, y, l: tip }; this.emit(); }
     if (this.tool === 'track') { this.cursor = this.aim(wx, wy); this.replan(); }
     else if (this.tool === 'depot') { const D = this.depot; this.cursor = { x: wx, y: wy, snap: null }; this.depotPlan = net.planDepot(wx, wy, D.mode, D.slots, D.bays); if (this.depotPlan.cost) this.depotPlan.cost = this.sim.net_(this.depotPlan.cost); }
     else if (this.tool === 'reshape') { this.cursor = null; const G = this.grips(), i = G.findIndex(([gx, gy]) => Math.hypot(c.sx(gx) - x, c.sy(gy) - y) < 15); if (this.edit) this.edit.on = i; this.cv.style.cursor = i >= 0 ? 'grab' : 'default'; return; }
@@ -159,7 +163,7 @@ export class Game {
       this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; if (!down?.moved) this.moveDirty = true;
     });
     on(cv, 'pointerup', (e: PointerEvent) => { const r = cv.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; const d = down; down = null; if (!d) return; mods(e); this.moveDirty = true; if (d.grip) { this.emit(); return; } if (d.moved) return; if (d.b === 0) this.click(); else if (d.b === 2) { if (this.tool === 'track') this.anchors.length > 1 ? this.build() : this.setTool('select'); else if (this.tool === 'line') this.finishLine(); else if (this.tool === 'reshape') this.endEdit(true); else this.setTool('select'); } });
-    on(cv, 'pointerleave', () => { this.mouse.in = false; this.hover = null; if (this.tool === 'track') this.replan(); });
+    on(cv, 'pointerleave', () => { this.mouse.in = false; this.hover = null; this.tip = null; if (this.tool === 'track') this.replan(); });
     on(cv, 'contextmenu', (e: Event) => e.preventDefault());
     on(cv, 'wheel', (e: WheelEvent) => { e.preventDefault(); const r = cv.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; this.cam.zoom(Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 50 ? 0.01 : 0.0022)), e.clientX - r.left, e.clientY - r.top); this.moveDirty = true; }, { passive: false });
     on(window, 'keydown', (e: KeyboardEvent) => {
