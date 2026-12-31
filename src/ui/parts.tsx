@@ -2,8 +2,8 @@
 // à chaque rafraîchissement perdrait sa saisie et son curseur.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { TrainType } from '../core/catalog';
-import { portrait } from './trains2d';
+import type { Livery, TrainType } from '../core/catalog';
+import { hero, strip } from './train3d';
 
 export const nf = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d, minimumFractionDigits: d });
 export const eur = (n: number) => { const a = Math.abs(n); return a >= 1e9 ? `${nf(n / 1e9, 2)} Md€` : a >= 1e5 ? `${nf(n / 1e6, 1)} M€` : a >= 500 ? `${nf(n / 1e3)} k€` : '0 €'; };
@@ -38,7 +38,18 @@ export function Slide({ v, set, min, max, step = 1, label, show }: { v: number; 
   // valeur en texte : la réécrire à l'identique pendant le geste empêcherait le navigateur d'émettre « change »
   return <label class="freq"><span>{label}</span><input type="range" min={min} max={max} step={step} value={String(n)} aria-label={label} aria-valuetext={show(n)} style={{ '--p': `${((n - min) / (max - min)) * 100}%` }} onInput={(e) => { moved.current = true; setD(+e.currentTarget.value); }} onChange={end} onPointerUp={end} onBlur={end} /><b>{show(n)}</b></label>;
 }
-export function Portrait({ t, color, w, h, night = 0 }: { t: TrainType; color: string; w: number; h: number; night?: number }) {
-  const ref = useRef<HTMLCanvasElement>(null); useEffect(() => { if (ref.current) portrait(ref.current, t, color, w, h, night); }, [t, color, w, h, night]);
+// Peindre un modèle prend quelques centièmes de seconde : les portraits se préparent un par image.
+const wait: (() => void)[] = []; let busy = false;
+const next = () => { const f = wait.shift(); if (!f) { busy = false; return; } f(); requestAnimationFrame(next); };
+const later = (f: () => void) => { wait.push(f); if (!busy) { busy = true; requestAnimationFrame(next); } return () => { const i = wait.indexOf(f); if (i >= 0) wait.splice(i, 1); }; };
+/** Rame entière, vue de côté. */
+export function Portrait({ t, liv = null, w, h }: { t: TrainType; liv?: Livery | null; w: number; h: number }) {
+  const ref = useRef<HTMLCanvasElement>(null), k = liv && liv.body + liv.door + liv.band + liv.roof; useEffect(() => later(() => ref.current && strip(ref.current, t, liv, w, h)), [t, k, w, h]);
   return <canvas ref={ref} class="portrait" style={{ width: `${w}px`, height: `${h}px` }} role="img" aria-label={`${t.name}, vu de côté`} />;
+}
+/** Vue de trois quarts, que l'on fait tourner à la souris. */
+export function Hero({ t, liv = null, w, h }: { t: TrainType; liv?: Livery | null; w: number; h: number }) {
+  const ref = useRef<HTMLCanvasElement>(null), [az, setAz] = useState(0.62), grab = useRef<[number, number] | null>(null), k = liv && liv.body + liv.door + liv.band + liv.roof;
+  useEffect(() => { const f = requestAnimationFrame(() => ref.current && hero(ref.current, t, liv, w, h, az)); return () => cancelAnimationFrame(f); }, [t, k, w, h, az]);
+  return <canvas ref={ref} class="heros" style={{ width: `${w}px`, height: `${h}px` }} role="img" aria-label={`${t.name}, vu de trois quarts. Fais glisser pour tourner autour.`} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab.current = [e.clientX, az]; }} onPointerMove={(e) => grab.current && setAz(Math.max(-1.45, Math.min(1.45, grab.current[1] - (e.clientX - grab.current[0]) * 0.006)))} onPointerUp={() => (grab.current = null)} />;
 }

@@ -5,14 +5,14 @@ import { LANE, laneAt, lanesOf, type DepotPlan, type Layout, type Network, type 
 import type { Region } from '../core/region';
 import type { Sim, Train } from '../core/sim';
 import type { Camera } from './camera';
-import { drawCar, pose, type Car } from './trains2d';
+import { drawCars, drawFar, pose, type Car } from './train3d';
 
 export type Sel = { t: 'station' | 'edge' | 'train' | 'line'; id: number } | null;
 export interface View {
   layers: { ghost: boolean; density: boolean; lines: boolean; labels: boolean };
   sel: Sel; hover: Sel; plan: Plan | null; pts: { x: number; y: number; real?: any }[]; cursor: { x: number; y: number; on: boolean; real: boolean } | null; stationGhost: { x: number; y: number; ok: boolean } | null;
   linePick: number[]; linePath: { e: number }[] | null; tool: string; magnet: boolean; ray: { x0: number; y0: number; x1: number; y1: number; turn: number } | null;
-  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; t: number;
+  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number;
 }
 const FONT = '"Overpass Variable", sans-serif';
 const INK = '#17233b';
@@ -232,7 +232,7 @@ export class Painter {
     const o = wide ? Math.sign(d) * Math.max(Math.abs(d) * c.k, w * 0.55) : d * c.k, X = c.sx(q.x) + Math.cos(q.a) * over * c.k, Y = c.sy(q.y) - Math.sin(q.a) * over * c.k; return { x: X + Math.sin(q.a) * o, y: Y + Math.cos(q.a) * o, tun: q.tun };
   }
   private trains(sim: Sim, c: Camera, v: View) {
-    const g = this.g, cars: { c: Car; T: any; col: string; sel: boolean }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; this.berths(sim);
+    const g = this.g, cars: { c: Car; col: string }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; this.berths(sim);
     for (const t of sim.trains) {
       if (t.st === 'depot' && c.k < 0.9) continue; const l = sim.lines.get(t.line)!, T = TRAIN[l.type], s0 = t.st === 'depot' ? T.len + 4 : t.s, z = pose(T, c.k), h = this.spot(sim, t, s0, c, z.w); if (!h) continue; const m = T.len * c.k + 200; if (h.x < -m || h.y < -m || h.x > c.w + m || h.y > c.h + m) continue;
       const sel = (v.sel?.t === 'train' && v.sel.id === t.id) || (v.hover?.t === 'train' && v.hover.id === t.id); let u = 0;
@@ -240,11 +240,11 @@ export class Painter {
         const a = this.spot(sim, t, s0 - u / c.k, c, z.w)!, b = this.spot(sim, t, s0 - (u + q.len) / c.k, c, z.w)!, dx = a.x - b.x, dy = a.y - b.y, first = u === 0; u += q.len + z.gap; if (dx * dx + dy * dy < 0.01) continue; const an = Math.atan2(dy, dx);
         if (first && n > 0.3 && t.st !== 'depot' && !a.tun && z.w > 3) beams.push({ x: a.x, y: a.y - z.w * 0.25, a: an, w: z.w });
         if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > c.w + 30 || Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > c.h + 60) continue;
-        cars.push({ c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, a: an, len: Math.hypot(dx, dy), w: z.w, first, last: q === z.cars[z.cars.length - 1], tun: a.tun && b.tun, i: q.i, gap: z.gap }, T, col: l.color, sel });
+        cars.push({ c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, a: an, len: Math.hypot(dx, dy), w: z.w, tun: a.tun && b.tun, i: q.i, T, liv: sim.livery(l), sel, col: v.filet ? l.color : undefined }, col: l.color });
       }
     }
     if (beams.length) { g.globalCompositeOperation = 'lighter'; for (const b of beams) { const L = Math.max(26, Math.min(420, b.w * 7)), z = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, L); z.addColorStop(0, `rgba(255,240,195,${0.5 * n})`); z.addColorStop(1, 'rgba(255,240,195,0)'); g.fillStyle = z; g.beginPath(); g.moveTo(b.x, b.y); g.arc(b.x, b.y, L, b.a - 0.24, b.a + 0.24); g.closePath(); g.fill(); } g.globalCompositeOperation = 'source-over'; }
-    cars.sort((a, b) => a.c.y - b.c.y); for (const k of cars) drawCar(g, k.c, k.T, k.col, k.sel, n); this.sheds(sim, c);
+    if (c.k < 0.3 || !drawCars(g, cars.map((k) => k.c), c.w, c.h, g.canvas.width / c.w, n)) for (const k of cars.sort((a, b) => a.c.y - b.c.y)) drawFar(g, k.c, k.col); this.sheds(sim, c);
   }
   /** Milieu et demi-longueur d'une rame à l'écran, pour la souris. */
   target(sim: Sim, t: Train, c: Camera) { const z = pose(TRAIN[sim.lines.get(t.line)!.type], c.k), q = this.spot(sim, t, t.s - z.total / 2 / c.k, c, z.w); return q && { x: q.x, y: q.y - z.w * 0.5, r: Math.max(12, z.total * 0.45) }; }

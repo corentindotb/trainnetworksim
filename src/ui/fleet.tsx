@@ -1,0 +1,34 @@
+// Catalogue du matériel et atelier de livrée.
+import { useMemo, useState } from 'preact/hooks';
+import { slotsOf, TRAIN, TRAINS, type Livery, type TrainType } from '../core/catalog';
+import type { Mode } from '../core/region';
+import type { Game } from './game';
+import { part } from './modeles';
+import { eur, Head, Hero, nf, pl, Portrait, Seg, Stat } from './parts';
+
+const drive = (t: TrainType) => (t.bi ? 'bimode' : t.elec ? 'électrique' : 'diesel');
+type Sort = 'taille' | 'prix' | 'vitesse';
+export function Fleet({ g }: { g: Game }) {
+  const s = g.sim, l = g.pickFor > 0 ? s.lines.get(g.pickFor) : undefined, lm = l && s.net.stations.get(l.stops[0])?.mode, cur = l?.type ?? (g.pickFor < 0 ? g.line.type : ''), [m, setM] = useState<Mode | 'tout'>(lm ?? (g.pickFor < 0 ? TRAIN[g.line.type].modes[0] : 'tout')), [sort, setSort] = useState<Sort>('taille'), [on, setOn] = useState(cur || 'regio'), close = () => g.show(null), why = useMemo(() => new Map(l ? TRAINS.map((t) => [t.id, s.unfit(l, t)]) : []), [l, s.net.rev]);
+  const pick = (t: TrainType) => { if (l) { const n = l.fleet, e = s.replace(l, t.id); if (e) return g.toast(e, true); if (n) g.toast(`${pl(n, 'rame remplacée', 'rames remplacées')}`); g.panel = null; g.select({ t: 'line', id: l.id }); } else { g.line.type = t.id; g.panel = null; if (g.tool !== 'line') g.setTool('line'); g.refreshLine(); g.emit(); } };
+  const L = TRAINS.filter((t) => m === 'tout' || t.modes.includes(m)).sort((a, b) => (sort === 'prix' ? a.price - b.price : sort === 'vitesse' ? b.v - a.v || a.cap - b.cap : a.cap - b.cap)), T = L.find((t) => t.id === on) ?? L[0], liv = s.livery(l), bad = l && !l.error ? why.get(T.id) : null;
+  return <div class="voile" onClick={(e) => e.target === e.currentTarget && close()}><section class="fiche catalogue"><Head kicker={l ? `Pour ${l.name}` : `${TRAINS.length} modèles réels, caractéristiques arrondies`} close={close}><h2>Matériel roulant</h2></Head>
+    <div class="deux"><nav><div class="opts">{!lm && <Seg label="Famille" v={m} o={[['tout', 'Tout'], ['tram', 'Trams'], ['metro', 'Métros'], ['rail', 'Trains']]} set={setM} />}<Seg label="Trier par" v={sort} o={[['taille', 'Capacité'], ['prix', 'Prix'], ['vitesse', 'Vitesse']]} set={setSort} /></div>
+      <ul>{L.map((t) => <li key={t.id}><button class={t.id === T.id ? 'on' : ''} aria-pressed={t.id === T.id} onClick={() => setOn(t.id)} onDblClick={() => (l || g.pickFor < 0) && t.id !== cur && !(l && why.get(t.id)) && pick(t)}><Portrait t={t} liv={liv} w={372} h={44} /><b>{t.name}{t.id === cur && <em>actuel</em>}</b><span>{t.cap} voyageurs, {t.v} km/h</span><i>{eur(t.price * 1e6)}</i></button></li>)}</ul></nav>
+      <article key={T.id}><Hero t={T} liv={liv} w={590} h={330} /><Portrait t={T} liv={liv} w={590} h={62} /><h3>{T.name}</h3><small>{T.maker}</small><p>{T.desc}.</p>
+        <div class="stats"><Stat l="Vitesse" v={`${T.v} km/h`} /><Stat l="Longueur" v={`${nf(T.len, T.len % 1 ? 1 : 0)} m, ${pl(T.cars, 'caisse')}`} /><Stat l="Voyageurs" v={`${nf(T.cap)}, dont ${nf(T.seats)} assis`} /><Stat l="Traction" v={drive(T)} /><Stat l="Démarrage" v={`${nf(T.a, 2)} m/s²`} /><Stat l="Coût par km" v={`${nf(T.km, 1)} €`} /><Stat l="Entretien fixe" v={`${nf(T.fixed)} k€ / mois`} /><Stat l="Au dépôt" v={pl(slotsOf(T), 'place')} /></div>
+        <footer><b>{eur(T.price * 1e6)}</b>{T.id === cur ? <em>Modèle actuel de la ligne</em> : bad ? <em class="non">{bad}</em> : (l || g.pickFor < 0) && <button class="ok" onClick={() => pick(T)}>{l?.fleet ? `Remplacer ${pl(l.fleet, 'rame')} (${s.swapCost(l, T) < 0 ? 'rend ' : ''}${eur(Math.abs(s.swapCost(l, T)))})` : 'Choisir ce modèle'}</button>}</footer></article></div></section></div>;
+}
+
+const PRESETS: [string, Livery][] = [['Ivoire et rouge', { body: '#f1ede1', door: '#b8261f', band: '#b8261f', roof: '#8c8f90' }], ['Bleu nuit', { body: '#1f3157', door: '#e8b321', band: '#e8b321', roof: '#5b6678' }], ['Vert sapin', { body: '#1f5a45', door: '#e9e4d2', band: '#e9e4d2', roof: '#6f7b75' }], ['Blanc et turquoise', { body: '#f4f6f6', door: '#0f8f9c', band: '#0f8f9c', roof: '#b3babd' }], ['Graphite et citron', { body: '#3b4147', door: '#d9e021', band: '#d9e021', roof: '#24282c' }], ['Orange 1970', { body: '#dd6b20', door: '#c9ccce', band: '#f2f0e8', roof: '#8b8f91' }], ['Bordeaux', { body: '#6e1f33', door: '#d8c8a8', band: '#d8c8a8', roof: '#57504f' }], ['Argent et violet', { body: '#c5c9cc', door: '#6a3fa0', band: '#6a3fa0', roof: '#8a9094' }], ['Jaune postal', { body: '#f0bc1c', door: '#2a3238', band: '#2a3238', roof: '#9a9fa2' }], ['Rose et prune', { body: '#f3dfe6', door: '#8a2350', band: '#8a2350', roof: '#a59da1' }]];
+const PARTS: [keyof Livery, string][] = [['body', 'Caisse'], ['door', 'Portes'], ['band', 'Bandeau et face'], ['roof', 'Toit']];
+/** Atelier de livrée : id > 0 pour une ligne, 0 pour toute la compagnie. */
+export function Atelier({ g, id }: { g: Game; id: number }) {
+  const s = g.sim, l = s.lines.get(id), used = [...new Set([...s.lines.values()].map((q) => q.type))], [type, setType] = useState(l?.type ?? used[0] ?? 'regio'), T = TRAIN[type], P = part(T.id, T.look.cars[0]).pal, real: Livery = { body: P.body, door: P.door, band: P.band, roof: P.roof }, now = (l ? l.liv : s.liv) ?? null, [d, setD] = useState<Livery | null>(now), close = () => { g.liv = null; g.emit(); };
+  const shown = d ?? (l ? s.liv : null), v = shown ?? real, save = () => { if (l) l.liv = d; else s.liv = d; close(); g.toast(d ? 'Livrée appliquée' : 'Livrée d’origine rétablie'); };
+  return <div class="voile" onClick={(e) => e.target === e.currentTarget && close()}><section class="fiche atelier"><Head kicker={l ? l.name : 'Toutes les lignes qui n’ont pas leur propre livrée'} close={close}><h2>{l ? 'Livrée de la ligne' : 'Livrée de la compagnie'}</h2></Head>
+    <Hero t={T} liv={shown} w={640} h={330} /><Portrait t={T} liv={shown} w={640} h={62} />{!l && <select aria-label="Modèle affiché" value={type} onChange={(e) => setType(e.currentTarget.value)}>{(used.length ? used : TRAINS.map((t) => t.id)).map((t) => <option key={t} value={t}>{TRAIN[t].name}</option>)}</select>}
+    <div class="teintes">{PARTS.map(([k, t]) => <label key={k}><input type="color" value={v[k]} onInput={(e) => setD({ ...v, [k]: e.currentTarget.value })} /><span>{t}</span></label>)}</div>
+    <div class="modeles">{PRESETS.map(([n, q]) => <button key={n} title={n} aria-label={n} class={d && PARTS.every(([k]) => d[k] === q[k]) ? 'on' : ''} onClick={() => setD(q)}><i style={{ background: `linear-gradient(${q.roof} 0 18%,${q.body} 18% 62%,${q.band} 62% 78%,${q.body} 78%)` }} />{n}</button>)}</div>
+    <footer><button disabled={!d} onClick={() => setD(null)}>{l && s.liv ? 'Livrée de la compagnie' : 'Couleurs d’origine'}</button><button class="ok" onClick={save}>Appliquer</button></footer></section></div>;
+}

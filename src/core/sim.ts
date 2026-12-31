@@ -1,5 +1,5 @@
 // Simulation : trains, dépôts, réservations, horaires, voyageurs, finances.
-import { DEPOT, DIFFS, KINDS, slotsOf, STATION, TRAIN, type Difficulty, type TrainType } from './catalog';
+import { DEPOT, DIFFS, KINDS, slotsOf, STATION, TRAIN, type Difficulty, type Livery, type TrainType } from './catalog';
 import { Demand, profile, type Assignment, type Service } from './demand';
 import { draw, WEATHER, type GameEvent } from './events';
 import { at as atEdge, hyp } from './geo';
@@ -13,7 +13,7 @@ export interface Line {
   peak: number; off: number; eve: number; start: number; end: number; // min, min, min, h, h
   min: [number, number]; // minute de départ à chaque terminus (option « horaires précis »)
   depot: number; dep: number; // dépôt choisi (0 : automatique), dépôt utilisé
-  active: boolean; next: [number, number]; error: string | null;
+  active: boolean; next: [number, number]; error: string | null; liv?: Livery | null; // liv : livrée propre à la ligne
   delay: number; trips: number; late: number; cancelled: number; pax: number; paxY: number; load: number; rev: number; revY: number; cost: number; costY: number; tripsY: number; lateY: number;
 }
 interface Hold { t: 'b' | 'n' | 'p' | 'l'; key: number; end: number; idx: number; dir?: number }
@@ -52,7 +52,7 @@ const last = <T,>(a: T[]) => a[a.length - 1];
 export class Sim {
   readonly terrain: Terrain; net: Network; demand: Demand; diff: Difficulty; opt: Options;
   lines = new Map<number, Line>(); trains: Train[] = []; paths = new Map<number, LinePaths>();
-  time = 5.5 * 3600; money: number; debt = 0; fare = 1; day = 0; paxDay = 0; paxPrev = 0; over = false; red = 0;
+  time = 5.5 * 3600; money: number; debt = 0; fare = 1; day = 0; paxDay = 0; paxPrev = 0; over = false; red = 0; liv: Livery | null = null;
   led = emptyLedger(); hist: DayStat[] = []; alerts: Alert[] = []; stats = new Map<number, StStat>(); events: GameEvent[] = [];
   asg: Assignment | null = null; dirty = true; undo: { net: any; cost: number; rev: number; label: string }[] = [];
   private occ = new Map<number, number>(); private nocc = new Map<number, Move[]>(); private pocc = new Map<number, { t: number; out: number; k: number }[]>(); private lock = new Map<number, { dir: number; n: number }>();
@@ -219,6 +219,8 @@ export class Sim {
     const L = this.lock.get(e); if (L && L.n > 0) L.n++; else this.lock.set(e, { dir: fwd ? 1 : 0, n: 1 }); t.holds.push({ t: 'l', key: e, end, idx: -1 });
   }
 
+  /** Livrée d'une ligne : la sienne, sinon celle de la compagnie, sinon les couleurs d'origine. */
+  livery(l?: Line): Livery | null { return l?.liv ?? this.liv; }
   /** Matériel d'une rame. */
   typeOf(t: Train): TrainType { return TRAIN[this.lines.get(t.line)!.type]; }
 
@@ -598,11 +600,11 @@ export class Sim {
 
   // ───────── Sauvegarde ─────────
   toJSON() {
-    return { v: 2, region: this.region.id, regionName: this.region.name, diff: this.diff.id, opt: this.opt, net: this.net.toJSON(), lines: [...this.lines.values()], trains: this.trains.map(({ holds, ri, ma, ...t }) => t), time: this.time, money: this.money, debt: this.debt, fare: this.fare, day: this.day, paxDay: this.paxDay, paxPrev: this.paxPrev, red: this.red, over: this.over, led: this.led, hist: this.hist, stats: [...this.stats], events: this.events, nextEv: this.nextEv, id: this.id };
+    return { v: 2, region: this.region.id, regionName: this.region.name, diff: this.diff.id, opt: this.opt, net: this.net.toJSON(), lines: [...this.lines.values()], trains: this.trains.map(({ holds, ri, ma, ...t }) => t), time: this.time, money: this.money, debt: this.debt, fare: this.fare, day: this.day, paxDay: this.paxDay, paxPrev: this.paxPrev, red: this.red, over: this.over, liv: this.liv, led: this.led, hist: this.hist, stats: [...this.stats], events: this.events, nextEv: this.nextEv, id: this.id };
   }
   private load(j: any) {
     this.net = Network.from(this.terrain, j.net); for (const l of j.lines) this.lines.set(l.id, { min: [0, 0], depot: 0, dep: 0, ...l });
-    for (const k of ['time', 'money', 'debt', 'fare', 'day', 'paxDay', 'paxPrev', 'red', 'over', 'led', 'hist', 'id'] as const) (this as any)[k] = j[k];
+    for (const k of ['time', 'money', 'debt', 'fare', 'day', 'paxDay', 'paxPrev', 'red', 'over', 'led', 'hist', 'id'] as const) (this as any)[k] = j[k]; this.liv = j.liv ?? null;
     this.opt = { ...NO_OPT, ...j.opt }; this.events = j.events ?? []; this.nextEv = j.nextEv ?? this.time + 20 * 3600;
     this.stats = new Map(j.stats); this.trains = j.trains.map((t: any) => ({ a: 0, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, ...t, holds: [], ri: 0, ma: 0 })); for (const t of this.trains) this.byId.set(t.id, t);
     // parcours d'abord, trains ensuite : on les considère inchangés

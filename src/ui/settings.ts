@@ -1,6 +1,6 @@
 // Réglages de l'application, communs à toutes les parties.
-export interface Settings { scale: number; anim: boolean; night: boolean; auto: 'jour' | '5' | '15' | 'non'; full: boolean; update: boolean }
-const KEY = 'grand-reseau.reglages', BASE: Settings = { scale: 1, anim: !matchMedia('(prefers-reduced-motion: reduce)').matches, night: true, auto: 'jour', full: false, update: true };
+export interface Settings { scale: number; anim: boolean; night: boolean; filet: boolean; auto: 'jour' | '5' | '15' | 'non'; full: boolean; update: boolean }
+const KEY = 'grand-reseau.reglages', BASE: Settings = { scale: 1, anim: !matchMedia('(prefers-reduced-motion: reduce)').matches, night: true, filet: false, auto: 'jour', full: false, update: true };
 export const settings: Settings = { ...BASE, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 function apply() {
   document.documentElement.dataset.anim = settings.anim ? 'oui' : 'non';

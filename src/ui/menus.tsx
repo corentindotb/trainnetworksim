@@ -6,7 +6,7 @@ import type { Game } from './game';
 import { Check, Head, Seg } from './parts';
 import { UpdateLine } from './update';
 import { onFull, setSetting, settings } from './settings';
-import { drawCar } from './trains2d';
+import { passing } from './train3d';
 
 export const OPTIONS: [keyof Options, string, string][] = [
   ['horaires', 'Horaires précis', 'Choisis la minute de départ à chaque terminus et soigne les correspondances.'],
@@ -16,7 +16,7 @@ export const OPTIONS: [keyof Options, string, string][] = [
 export function SettingsForm() {
   const [, redo] = useState(0), up = <K extends keyof typeof settings>(k: K, v: (typeof settings)[K]) => { setSetting(k, v); redo((n) => n + 1); };
   useEffect(() => onFull(() => redo((n) => n + 1)), []);
-  return <div class="reglages"><Check t="Plein écran" d="Aussi avec la touche F11." v={settings.full} set={(v) => up('full', v)} /><Check t="Animations" d="Menus, chargements, pluie et neige." v={settings.anim} set={(v) => up('anim', v)} /><Check t="Jour et nuit" d="La carte s’assombrit le soir et les fenêtres s’allument." v={settings.night} set={(v) => up('night', v)} />
+  return <div class="reglages"><Check t="Plein écran" d="Aussi avec la touche F11." v={settings.full} set={(v) => up('full', v)} /><Check t="Animations" d="Menus, chargements, pluie et neige." v={settings.anim} set={(v) => up('anim', v)} /><Check t="Jour et nuit" d="La carte s’assombrit le soir et les fenêtres s’allument." v={settings.night} set={(v) => up('night', v)} /><Check t="Filet de ligne" d="Rappelle la couleur de la ligne sur le toit des trains." v={settings.filet} set={(v) => up('filet', v)} />
     {window.bureau && <div class="ligne"><span>Taille de l’interface</span><Seg label="Taille de l’interface" v={settings.scale} o={[[0.9, 'Petite'], [1, 'Normale'], [1.15, 'Grande'], [1.3, 'Très grande']]} set={(v) => up('scale', v)} /></div>}
     <div class="ligne"><span>Sauvegarde automatique</span><Seg label="Sauvegarde automatique" v={settings.auto} o={[['jour', 'Chaque jour de jeu'], ['5', '5 min'], ['15', '15 min'], ['non', 'Jamais']]} set={(v) => up('auto', v)} /></div>
     {window.bureau && <Check t="Chercher les mises à jour au démarrage" d={`Version installée : ${window.bureau.version}.`} v={settings.update} set={(v) => up('update', v)} />}{window.bureau && <UpdateLine />}</div>;
@@ -29,7 +29,7 @@ export function GameMenu({ g, quit }: { g: Game; quit: (lose?: boolean) => void 
   return <div class="voile" onClick={(e) => e.target === e.currentTarget && g.closeMenu()}><section class="fiche pause" key={p} aria-label="Menu de pause"><Head kicker={g.saveName} close={() => g.closeMenu()}><h2>Partie en pause</h2></Head>
     <nav><button ref={first} class="ok" onClick={() => g.closeMenu()}><b>Reprendre</b></button>
       <button onClick={async () => { await g.save(); g.emit(); }}><b>Enregistrer</b><span>{g.savedAt ? `Dernière sauvegarde ${ago(g.savedAt)}` : 'Pas encore enregistrée depuis l’ouverture'}</span></button>
-      <button onClick={() => go('partie')}><b>Options de la partie</b><span>Horaires précis, usure, événements</span></button><button onClick={() => go('reglages')}><b>Réglages</b><span>Plein écran, taille de l’interface, animations</span></button><button onClick={() => { g.closeMenu(); g.setSpeed(0); g.panel = 'help'; g.emit(); }}><b>Aide</b><span>Premiers pas et raccourcis</span></button>
+      <button onClick={() => go('partie')}><b>Options de la partie</b><span>Horaires précis, usure, événements</span></button><button onClick={() => { g.closeMenu(); g.liv = 0; g.emit(); }}><b>Livrée de la compagnie</b><span>Les couleurs de tous tes trains</span></button><button onClick={() => go('reglages')}><b>Réglages</b><span>Plein écran, taille de l’interface, animations</span></button><button onClick={() => { g.closeMenu(); g.setSpeed(0); g.panel = 'help'; g.emit(); }}><b>Aide</b><span>Premiers pas et raccourcis</span></button>
       <button class="quitter" onClick={() => quit()}><b>Enregistrer et revenir à l’accueil</b><span>Tu retrouveras cette partie dans « Mes parties »</span></button>
       {g.unsaved && <button class="rouge" onClick={() => quit(true)}><b>Quitter sans enregistrer</b><span>La sauvegarde a échoué : ce que tu as fait depuis la dernière sera perdu</span></button>}</nav></section></div>;
 }
@@ -43,7 +43,7 @@ export function Loading({ text, f, out }: { text: string; f: number; out?: boole
     const step = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000), w = cv.clientWidth, h = cv.clientHeight; last = now; x += (goal.current - x) * (1 - Math.exp(-dt * 3.2)); if (cv.width !== w * d) { cv.width = w * d; cv.height = h * d; } g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
       const y = h - 26, k = Math.min(13, (h - 60) / 4.4), front = 90 + x * (w - 60); g.fillStyle = '#31405f'; g.fillRect(0, y + 7, w, 9); g.fillStyle = '#4a5b80'; for (let i = 0; i < w; i += 15) g.fillRect(i, y + 5, 6, 4); g.fillStyle = '#93a2bd'; g.fillRect(0, y + 2, w, 3); g.fillStyle = '#ffc233'; g.fillRect(0, y + 2, Math.min(w, front - 20), 3);
-      let u = front; T.look.cars.forEach((c, i) => { const l = c.l * k; if (u > -40) drawCar(g, { x: u - l / 2, y: y - 3, a: 0, len: l, w: T.w * k, first: i === 0, last: i === T.cars - 1, tun: false, i, gap: T.look.gap * k }, T, '#ffc233', false, 0.8); u -= l + T.look.gap * k; });
+      passing(g, T, front, y + 1, k, w, h, d);
       const b = g.createLinearGradient(front, 0, front + 190, 0); b.addColorStop(0, 'rgba(255,240,195,.35)'); b.addColorStop(1, 'rgba(255,240,195,0)'); g.fillStyle = b; g.beginPath(); g.moveTo(front, y - k * 1.1); g.lineTo(front + 190, y - k * 2.2); g.lineTo(front + 190, y + 2); g.lineTo(front, y - k * 0.5); g.closePath(); g.fill(); raf = requestAnimationFrame(step);
     }; raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
   }, []);

@@ -21,7 +21,7 @@ export class Game {
   station = { platforms: 2, len: 220, mode: 'rail' as Mode }; stationInfo: { cost: number; name: string } | null = null;
   anchors: Anchor[] = []; cursor: Anchor | null = null; plan: Plan | null = null;
   line = { picks: [] as number[], omni: true, type: 'regio', edit: 0 }; lineErr = ''; lineStops: number[] = []; linePath: { e: number }[] | null = null;
-  layers = { ghost: true, density: false, lines: true, labels: true }; panel: Panel = 'help'; menu: 'pause' | 'reglages' | 'partie' | null = null; graph = 0; dock = true; pickFor = 0; // catalogue : 0 pour consulter, -1 pour l'outil Ligne, sinon la ligne à équiper
+  layers = { ghost: true, density: false, lines: true, labels: true }; panel: Panel = 'help'; menu: 'pause' | 'reglages' | 'partie' | null = null; graph = 0; liv: number | null = null; dock = true; pickFor = 0; // catalogue : 0 pour consulter, -1 pour l'outil Ligne, sinon la ligne à équiper
   depot = { mode: 'rail' as Mode, slots: 6, bays: 1 }; depotPlan: DepotPlan | null = null; shift = false; ctrl = false; private turn = 0;
   edit: { id: number; own: Map<number, [number, number]>; moves: Map<number, [number, number]>; r: Reshape | null; on: number } | null = null; private played = 0; private clock = 0;
   toasts: { id: number; text: string; bad: boolean }[] = []; saveId: string; saveName: string; savedAt = 0; unsaved = false; fps = 0;
@@ -67,7 +67,7 @@ export class Game {
     const T = this.tool, l = this.sel?.t === 'line' ? this.sim.paths.get(this.sel.id)?.[0].legs : null;
     const c = this.cursor, seen = this.mouse.in, l0 = this.anchors[this.anchors.length - 1], E = this.edit && this.sim.net.edges.get(this.edit.id);
     return { layers: this.layers, sel: this.sel, hover: this.hover, plan: T === 'track' ? this.plan : null, pts: T === 'track' ? this.anchors : [], cursor: T === 'track' && c && seen ? { x: c.x, y: c.y, on: !!c.snap, real: !!c.real } : null, stationGhost: T === 'station' && c && seen ? { x: c.x, y: c.y, ok: !!this.stationInfo } : null, linePick: T === 'line' ? this.lineStops : [], linePath: T === 'line' ? this.linePath : l ?? null, tool: T,
-      magnet: T === 'track' && this.ctrl, ray: T === 'track' && this.shift && !this.ctrl && l0 && c && seen ? { x0: l0.x, y0: l0.y, x1: c.x, y1: c.y, turn: this.turn } : null, depot: T === 'depot' && seen ? this.depotPlan : null, night: settings.night, anim: settings.anim, t: this.clock,
+      magnet: T === 'track' && this.ctrl, ray: T === 'track' && this.shift && !this.ctrl && l0 && c && seen ? { x0: l0.x, y0: l0.y, x1: c.x, y1: c.y, turn: this.turn } : null, depot: T === 'depot' && seen ? this.depotPlan : null, night: settings.night, anim: settings.anim, filet: settings.filet, t: this.clock,
       reshape: T === 'reshape' && this.edit && E ? { r: this.edit.r, id: E.id, pts: this.grips(), on: this.edit.on } : null };
   }
 
