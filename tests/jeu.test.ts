@@ -106,6 +106,12 @@ describe('options de partie', () => {
 });
 
 describe('exploitation', () => {
+  it('une longue ligne se remplit vite depuis un dépôt éloigné de son terminus', () => {
+    const s = new Sim(real('strasbourg'), 'confort', true, JSON.parse(gunzipSync(readFileSync('tests/donnees/partie-0.1.0.bin')).toString())); s.step(1); const S = [...s.net.stations.values()].filter((q) => q.mode === 'tram' && !q.depot); let best: number[] = [];
+    for (const b of S) { if (b === S[0]) continue; const l = s.addLine([S[0].id, b.id], 'tram43e', '#f00'), m = l.error ? [] : s.paths.get(l.id)![0].els.filter((e) => e.t === 'p').map((e) => e.key as number); if (m.length > best.length) best = m; s.removeLine(l.id); }
+    const l = s.addLine(best, 'tram43e', '#f00'); s.updateLine(l, { peak: 6, off: 10, eve: 20 }); const need = s.needed(l), u = s.depotUse(l.dep!); if (u.free < need) expect(s.upgradeDepot(l.dep!, u.slots + need - u.free, 0)).toBeNull(); expect(s.setFleet(l, need)).toBeNull();
+    expect(Math.max(s.lead(l, 0), s.lead(l, 1))).toBeGreaterThan(1200); run(s, 1); const n = l.trips; run(s, 1); expect(l.trips - n).toBeGreaterThanOrEqual(10); expect(l.cancelled).toBe(0);
+  });
   it('sur voie unique, deux trains de sens contraire ne partagent jamais la section', () => {
     const { s, l } = shuttle(1, 4, true); const seen = new Set<number>(); let conflict = 0;
     run(s, 15, () => { const m = new Map<number, Set<number>>(); for (const t of s.trains) { if (t.st !== 'run') continue; seen.add(t.id); const p = s.path(t)!, st = p.els.find((e) => t.s - TRAIN.regio.len > e.s0 && t.s < e.s1 && e.t === 'b'); if (st) { const k = m.get(st.arr) ?? new Set(); k.add(p.legs.find((g) => g.e === st.arr && st.s0 >= g.s0 - 1)!.fwd ? 1 : 0); m.set(st.arr, k); } } for (const k of m.values()) if (k.size > 1) conflict++; });

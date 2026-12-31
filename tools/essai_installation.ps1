@@ -18,7 +18,7 @@ function Attendre($quoi, $s, [scriptblock]$test) { $fin = (Get-Date).AddSeconds(
 # ancienne version et une partie faite avec elle
 Start-Process $Ancien '/S' -Wait; $dir = Dossier; "Départ : $(Installee '0.1.0')"
 $parties = Join-Path $env:APPDATA 'Grand Réseau\parties'; New-Item -ItemType Directory -Force $parties | Out-Null
-$gz = [System.IO.Compression.GZipStream]::new([System.IO.File]::OpenRead("$PWD\tests\donnees\partie-0.1.0.bin"), 'Decompress'); $out = [System.IO.File]::Create("$parties\p-essai.json"); $gz.CopyTo($out); $out.Close(); $gz.Close()
+$gz = [System.IO.Compression.GZipStream]::new([System.IO.File]::OpenRead("$PWD\tests\donnees\partie-0.1.0.bin"), [System.IO.Compression.CompressionMode]::Decompress); $out = [System.IO.File]::Create("$parties\p-essai.json"); $gz.CopyTo($out); $out.Close(); $gz.Close()
 '{"id":"p-essai","name":"Ancienne partie","region":"strasbourg","regionName":"Strasbourg","diff":"confort","day":3,"money":1000000000,"when":1,"km":100,"lines":1}' | Set-Content "$parties\p-essai.meta.json" -Encoding utf8NoBOM
 $empreinte = (Get-FileHash "$parties\p-essai.json").Hash
 

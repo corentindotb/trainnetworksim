@@ -307,7 +307,7 @@ export class Sim {
         const d = nx[0] <= nx[1] ? 0 : 1, due = nx[d]; if (due > far) break;
         if (!this.inService(l, due)) { nx[d] = this.after(l, d, this.nextStart(l, due, d), true); continue; }
         const h = this.headway(l, due), i = av[d].length ? av[d][0] - due : Infinity; let ok = i <= 45; if (ok) av[d].shift();
-        else if (P[2 + d] && due - lead[d] <= now && this.roomAt(P[d].stops[0].st)) { const t = mine.filter((q) => q.st === 'depot' && q.t <= now && q.rep <= now).sort((a, b) => a.wear - b.wear)[0]; if (t) { this.sortie(t, d); ok = true; } }
+        else if (P[2 + d] && due - lead[d] <= now && this.roomAt(P[d].stops[0].st, now + lead[d])) { const t = mine.filter((q) => q.st === 'depot' && q.t <= now && q.rep <= now).sort((a, b) => a.wear - b.wear)[0]; if (t) { this.sortie(t, d); ok = true; } }
         if (!ok && i < h * 0.9) { ok = true; av[d].shift(); } // faute de mieux, le train en retard assurera le départ
         if (ok) { const a = av[1 - d], x = due + len[d] + T.turn; let j = a.length; while (j && a[j - 1] > x) j--; a.splice(j, 0, x); }
         nx[d] = this.after(l, d, due);
@@ -315,9 +315,12 @@ export class Sim {
     }
     for (const t of mine) if (t.st === 'term' && t.t <= now) { const d = t.dir as 0 | 1, rank = own[d].indexOf(Math.max(now, t.t)); if (!this.useful(l, d, Math.max(0, rank), 2400)) this.rentree(t); }
   }
-  /** Un quai restera-t-il au terminus pour une rame de plus ? On compte celles déjà en route, vides ou non. */
-  private roomAt(st: number) {
-    let n = 0; for (const t of this.trains) { if (t.st === 'depot') continue; const p = this.path(t); if (!p) continue; if (t.st === 'term') { if (p.stops[0].st === st) n++; } else if (t.dir < 4 && last(p.stops).st === st && (t.dir > 1 || t.stop >= p.stops.length - 1)) n++; }
+  /** Un quai restera-t-il au terminus pour une rame de plus, qui y serait à l'heure `at` ? On compte celles déjà en route, vides ou non, sauf celles du dépôt qui seront arrivées et reparties bien avant. */
+  private roomAt(st: number, at: number) {
+    let n = 0; for (const t of this.trains) {
+      if (t.st === 'depot' || t.dir > 3) continue; const p = this.path(t); if (!p) continue;
+      if (t.st === 'term') { if (p.stops[0].st === st) n++; } else if (last(p.stops).st === st && (t.dir > 1 ? Math.max(this.time, t.sched + last(p.arr) + Math.max(0, t.delay)) > at - 480 : t.stop >= p.stops.length - 1)) n++;
+    }
     return n < Math.max(1, this.net.stations.get(st)!.platforms - (n ? 1 : 0));
   }
   /** Le n-ième train disponible au terminus d partira-t-il bientôt ? */
