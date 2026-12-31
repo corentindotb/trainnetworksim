@@ -14,6 +14,7 @@ export const pl = (n: number, s: string, p = s + 's') => `${nf(n)} ${Math.abs(n)
 export const Icon = ({ d, s = 22 }: { d: string; s?: number }) => <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={d} /></svg>;
 export const I = {
   select: 'M5 3l14 8-6 2-3 6z', track: 'M8 3L5 21M16 3l3 18M7.3 7h9.4M6.6 12h10.8M5.8 17h12.4', station: 'M4 21V10l8-5 8 5v11M4 21h16M9 21v-6h6v6M12 9v.01', depot: 'M3 21V9l9-5 9 5v12M7 21v-9h10v9M7 15h10M7 18h10', line: 'M5 19a2 2 0 100-4 2 2 0 000 4zM19 9a2 2 0 100-4 2 2 0 000 4zM7 17h6a4 4 0 004-4V9', demolish: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5',
+  plan: 'M4 18l5-5h6l5-7M9 13V5M4 18v.01M9 5v.01M20 6v.01M15 13l3 6v.01',
   undo: 'M9 7L4 12l5 5M4 12h10a5 5 0 010 10h-2', train: 'M7 4h10a2 2 0 012 2v9a3 3 0 01-3 3H8a3 3 0 01-3-3V6a2 2 0 012-2zM5 11h14M8.5 14.5v.01M15.5 14.5v.01M8 18l-2 3M16 18l2 3', graph: 'M4 4v16h16M6 17l4-9 4 6 5-9', help: 'M9.5 9a2.5 2.5 0 114 2c-1 .8-1.5 1.2-1.5 2.5M12 17v.01M12 21a9 9 0 100-18 9 9 0 000 18z', menu: 'M4 7h16M4 12h16M4 17h16', plus: 'M12 5v14M5 12h14', table: 'M4 5h16v14H4zM4 10h16M10 10v9',
 };
 export const Seg = <T extends string | number | boolean>({ v, o, set, label }: { v: T; o: [T, string][]; set: (v: T) => void; label: string }) => <div class="seg" role="group" aria-label={label}>{o.map(([k, l]) => <button key={String(k)} type="button" class={k === v ? 'on' : ''} aria-pressed={k === v} onClick={() => set(k)}>{l}</button>)}</div>;

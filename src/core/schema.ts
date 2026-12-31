@@ -1,0 +1,89 @@
+// Plan schématique : le réseau redressé sur des directions à 45°, comme un plan de métro.
+// Les gares où le tracé change (terminus, bifurcations, coudes) sont placées sur une grille par améliorations successives ;
+// les autres se répartissent entre elles.
+import type { Network } from './network';
+
+export interface Trace { id: number; color: string; name: string; seq: number[]; stops: Set<number> } // seq : gares traversées dans l'ordre ; stops : celles où la ligne s'arrête
+export interface Point { x: number; y: number }
+export interface Arret { id: number; name: string; x: number; y: number; dir: number; from: Point; to: Point; hub: boolean; end: number[]; lines: number[] } // dir : orientation de la voie (0 à 3, par 45°) ; from et to : extrémités du repère ; end : lignes dont c'est le terminus
+export interface Schema { arrets: Arret[]; lignes: { id: number; pts: Point[] }[]; w: number; h: number }
+/** Pas de la grille, largeur d'un trait et écart entre deux traits (px). */
+export const PAS = 42, TRAIT = 7, ENTRE = 8.6;
+
+interface Noeud { id: number; name: string; gx: number; gy: number; n: number }
+interface Chaine { a: number; b: number; mid: number[]; lines: Set<number>; opt: 0 | 1 }
+const hyp = Math.hypot, sgn = Math.sign;
+
+/** Gares traversées par une ligne, entre ses terminus, à partir de son parcours réel. */
+export function traverse(els: { t: string; key: number }[], end: number): number[] { const o: number[] = []; for (let i = 0; i <= end; i++) if (els[i].t === 'p' && o[o.length - 1] !== els[i].key) o.push(els[i].key); return o; }
+
+export function schema(net: Pick<Network, 'stations' | 'links'>, input: Trace[]): Schema {
+  // gares reliées à pied, ou de modes différents et voisines : un seul point sur le plan
+  const up = new Map<number, number>(), root = (i: number): number => { let r = i; while (up.has(r)) r = up.get(r)!; return r; }, join = (a: number, b: number) => { const x = root(a), y = root(b); if (x !== y) up.set(net.stations.get(x)!.mode === 'rail' ? y : x, net.stations.get(x)!.mode === 'rail' ? x : y); };
+  const used = new Set(input.flatMap((l) => [...l.stops])), US = [...used].map((i) => net.stations.get(i)!).filter(Boolean); for (const l of net.links) if (used.has(l.a) && used.has(l.b)) join(l.a, l.b); for (let i = 0; i < US.length; i++) for (let j = i + 1; j < US.length; j++) if (US[i].mode !== US[j].mode && hyp(US[i].x - US[j].x, US[i].y - US[j].y) < 200) join(US[i].id, US[j].id);
+  const L = input.map((l) => { const seq: number[] = []; for (const s of l.seq) if (used.has(s) && net.stations.has(s)) { const r = root(s); if (seq[seq.length - 1] !== r) seq.push(r); } return { ...l, seq, stops: new Set([...l.stops].map(root)) }; }).filter((l) => l.seq.length > 1);
+  const N = new Map<number, Noeud>(); for (const i of used) { const s = net.stations.get(i); if (!s) continue; const r = root(i), R = net.stations.get(r)!, n = N.get(r) ?? { id: r, name: R.name, gx: 0, gy: 0, n: 0 }; n.gx += s.x; n.gy += s.y; n.n++; N.set(r, n); } for (const n of N.values()) { n.gx /= n.n; n.gy /= n.n; }
+  const seen = new Set(L.flatMap((l) => l.seq)); for (const i of [...N.keys()]) if (!seen.has(i)) N.delete(i); if (!N.size) return { arrets: [], lignes: [], w: 0, h: 0 };
+
+  // ───────── Graphe et chaînes ─────────
+  const key2 = (a: number, b: number) => (a < b ? `${a}/${b}` : `${b}/${a}`), E = new Map<string, Set<number>>(), adj = new Map<number, Set<number>>([...N.keys()].map((i) => [i, new Set<number>()])), ends = new Map<number, number[]>();
+  for (const l of L) { for (let i = 1; i < l.seq.length; i++) { const a = l.seq[i - 1], b = l.seq[i], k = key2(a, b); (E.get(k) ?? E.set(k, new Set()).get(k)!).add(l.id); adj.get(a)!.add(b); adj.get(b)!.add(a); } for (const e of new Set([l.seq[0], l.seq[l.seq.length - 1]])) ends.set(e, [...(ends.get(e) ?? []), l.id]); }
+  const same = (a: Set<number>, b: Set<number>) => a.size === b.size && [...a].every((x) => b.has(x)), keys = new Set<number>(); for (const [i, A] of adj) { const [p, q] = [...A]; if (A.size !== 2 || ends.has(i) || !same(E.get(key2(i, p))!, E.get(key2(i, q))!)) keys.add(i); }
+  const comp = new Set<number>(); for (const i of N.keys()) { if (comp.has(i)) continue; const C: number[] = [], S = [i]; comp.add(i); while (S.length) { const u = S.pop()!; C.push(u); for (const v of adj.get(u)!) if (!comp.has(v)) { comp.add(v); S.push(v); } } if (!C.some((u) => keys.has(u))) for (const f of [(u: Noeud) => u.gx, (u: Noeud) => -u.gx, (u: Noeud) => u.gy]) keys.add(C.map((u) => N.get(u)!).sort((a, b) => f(a) - f(b))[0].id); }
+  const walk = (): Chaine[] => { const o: Chaine[] = [], done = new Set<string>(); for (const a of keys) for (const f of adj.get(a)!) { if (done.has(key2(a, f))) continue; const mid: number[] = []; let p = a, u = f; done.add(key2(p, u)); while (!keys.has(u)) { mid.push(u); const n = [...adj.get(u)!].find((v) => v !== p)!; p = u; u = n; done.add(key2(p, u)); } o.push({ a, b: u, mid, lines: E.get(key2(a, f))!, opt: 0 }); } return o; };
+  // on ajoute un point de passage aux chaînes en boucle, doublées, ou qui s'écartent trop de la ligne droite
+  let C = walk(); for (let k = 0; k < 60; k++) {
+    let add = -1; const pair = new Set<string>(); for (const c of C.slice().sort((x, y) => x.mid.length - y.mid.length)) {
+      const A = N.get(c.a)!, B = N.get(c.b)!, k2 = key2(c.a, c.b), d = hyp(B.gx - A.gx, B.gy - A.gy), off = (i: number) => { const m = N.get(i)!; return d < 1 ? hyp(m.gx - A.gx, m.gy - A.gy) : Math.abs((B.gx - A.gx) * (m.gy - A.gy) - (B.gy - A.gy) * (m.gx - A.gx)) / d; }, far = c.mid.slice().sort((x, y) => off(y) - off(x))[0]; const len = [c.a, ...c.mid, c.b].reduce((s, v, i, T) => s + (i ? hyp(N.get(v)!.gx - N.get(T[i - 1])!.gx, N.get(v)!.gy - N.get(T[i - 1])!.gy) : 0), 0);
+      if (c.mid.length && (c.a === c.b || pair.has(k2) || (c.mid.length > 3 && off(far) > len * 0.2))) { add = far; break; } pair.add(k2);
+    } if (add < 0) break; keys.add(add); C = walk();
+  }
+
+  // ───────── Départ : positions réelles, centre dilaté ─────────
+  const all = [...N.values()], med = (f: (n: Noeud) => number) => all.map(f).sort((a, b) => a - b)[all.length >> 1], cx = med((n) => n.gx), cy = med((n) => n.gy), R = all.map((n) => ({ n, r: hyp(n.gx - cx, n.gy - cy) })).sort((a, b) => a.r - b.r), top = R[R.length - 1].r || 1, big = Math.sqrt(all.length) * 1.75 + 2, home = new Map<number, Point>(); R.forEach(({ n, r }, i) => { const q = big * (0.72 * Math.sqrt(i / R.length) + 0.28 * (r / top)) * (r ? 1 : 0); home.set(n.id, { x: r ? ((n.gx - cx) / r) * q : 0, y: r ? (-(n.gy - cy) / r) * q : 0 }); });
+  const K = [...keys], pos = new Map<number, Point>(), taken = new Map<string, number>(), cell = (p: Point) => `${p.x},${p.y}`, inc = new Map<number, Chaine[]>(K.map((k) => [k, C.filter((c) => c.a === k || c.b === k)]));
+  for (const k of K.slice().sort((a, b) => adj.get(b)!.size - adj.get(a)!.size)) { const h = home.get(k)!; let best: Point | null = null, bd = Infinity; for (let r = 0; r < 12 && !best; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { const p = { x: Math.round(h.x) + i, y: Math.round(h.y) + j }, d = hyp(p.x - h.x, p.y - h.y); if (!taken.has(cell(p)) && d < bd) { bd = d; best = p; } } pos.set(k, best!); taken.set(cell(best!), k); }
+
+  // ───────── Améliorations successives ─────────
+  /** Tracé d'une chaîne : droit si possible, sinon un seul coude à 45°. */
+  const bend = (A: Point, B: Point, opt: 0 | 1): Point[] => { const dx = B.x - A.x, dy = B.y - A.y, m = Math.min(Math.abs(dx), Math.abs(dy)); if (!m || Math.abs(dx) === Math.abs(dy)) return [A, B]; return opt ? [A, { x: B.x - sgn(dx) * m, y: B.y - sgn(dy) * m }, B] : [A, { x: A.x + sgn(dx) * m, y: A.y + sgn(dy) * m }, B]; };
+  const shape = (c: Chaine, opt = c.opt) => bend(pos.get(c.a)!, pos.get(c.b)!, opt), port = (p: Point, q: Point) => (Math.round(Math.atan2(q.y - p.y, q.x - p.x) / (Math.PI / 4)) + 8) % 8, near = (p: Point, a: Point, b: Point) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0; return hyp(p.x - a.x - t * dx, p.y - a.y - t * dy); };
+  const cross = (a: Point, b: Point, c: Point, d: Point) => { const o = (p: Point, q: Point, r: Point) => sgn((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  /** Suites de chaînes empruntées par chaque ligne : elles doivent traverser les gares sans zigzag. */
+  const through = new Map<string, number>(); const chainOf = new Map<string, Chaine>(); for (const c of C) [c.a, ...c.mid, c.b].forEach((v, i, T) => i && chainOf.set(key2(v, T[i - 1]), c)); for (const l of L) for (let i = 1; i < l.seq.length - 1; i++) { const p = chainOf.get(key2(l.seq[i - 1], l.seq[i]))!, q = chainOf.get(key2(l.seq[i], l.seq[i + 1]))!; if (p !== q) { const k = [C.indexOf(p), C.indexOf(q)].sort((a, b) => a - b).join('/') + `@${l.seq[i]}`; through.set(k, (through.get(k) ?? 0) + 1); } }
+  const at = new Map<number, [Chaine, Chaine, number][]>(); for (const [k, n] of through) { const [pq, v] = k.split('@'), [p, q] = pq.split('/').map(Number); (at.get(+v) ?? at.set(+v, []).get(+v)!).push([C[p], C[q], n]); }
+  const out = (c: Chaine, v: number) => { const S = shape(c); return c.a === v ? port(S[0], S[1]) : port(S[S.length - 1], S[S.length - 2]); };
+  const need = (c: Chaine) => (c.mid.length + 1) * (1 + 0.16 * Math.min(4, c.lines.size - 1)) + (c.mid.length > 2 ? 0.25 : 0.75); // plus de place là où plusieurs lignes se suivent : les noms y sont en gras
+  const solo = (c: Chaine, opt: 0 | 1) => { // longueur, coude, direction réelle, voisinage
+    const S = shape(c, opt), A = S[0], B = S[S.length - 1], want = need(c), len = S.reduce((s, p, i) => s + (i ? hyp(p.x - S[i - 1].x, p.y - S[i - 1].y) : 0), 0), a = home.get(c.a)!, b = home.get(c.b)!, t = Math.abs(((Math.atan2(B.y - A.y, B.x - A.x) - Math.atan2(b.y - a.y, b.x - a.x) + 9.42478) % 6.28319) - 3.14159); let v = (len < want ? 12 : 0.9) * ((len - want) / Math.sqrt(want)) ** 2 + (S.length > 2 ? 1.6 : 0) + 2.6 * t * t;
+    for (const k of K) { if (k === c.a || k === c.b) continue; const p = pos.get(k)!; for (let i = 1; i < S.length; i++) { const d = near(p, S[i - 1], S[i]); if (d < 1) v += d < 0.4 ? 40 : 9 * (1 - d); } }
+    for (const o of C) { if (o === c) continue; const T = shape(o), join = o.a === c.a || o.a === c.b || o.b === c.a || o.b === c.b; for (let i = 1; i < S.length; i++) for (let j = 1; j < T.length; j++) { if (cross(S[i - 1], S[i], T[j - 1], T[j])) v += 26; else if (!join) { const d = Math.min(near(S[i - 1], T[j - 1], T[j]), near(S[i], T[j - 1], T[j]), near(T[j - 1], S[i - 1], S[i]), near(T[j], S[i - 1], S[i])); if (d < 0.95) v += 7 * (1 - d); } } }
+    return v;
+  };
+  const knot = (v: number) => { // à une gare : deux chaînes ne partent pas dans la même direction, et les lignes filent droit
+    const I = inc.get(v)!, P = I.flatMap((c) => (c.a === c.b ? [] : [out(c, v)])); let s = 0; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const d = Math.abs(P[i] - P[j]) % 8, e = Math.min(d, 8 - d); s += e === 0 ? 60 : e === 1 ? 3 : 0; } for (const [p, q, n] of at.get(v) ?? []) { const d = Math.abs(out(p, v) - out(q, v)) % 8, e = Math.min(d, 8 - d); s += (e === 4 ? 0 : e === 3 ? 2 : e === 2 ? 7 : 18) * Math.min(2, n); } return s;
+  };
+  const local = (v: number) => { const h = home.get(v)!, p = pos.get(v)!, I = inc.get(v)!; let s = 0.03 * ((p.x - h.x) ** 2 + (p.y - h.y) ** 2) + knot(v); const seenN = new Set([v]); for (const c of I) { s += solo(c, c.opt); const o = c.a === v ? c.b : c.a; if (!seenN.has(o)) { seenN.add(o); s += knot(o); } } for (const c of C) if (c.a !== v && c.b !== v) { const S = shape(c); for (let i = 1; i < S.length; i++) { const d = near(p, S[i - 1], S[i]); if (d < 1) s += d < 0.4 ? 40 : 9 * (1 - d); } } for (const k of K) if (k !== v) { const q = pos.get(k)!, d = hyp(p.x - q.x, p.y - q.y); if (d < 1.5) s += 6 * (1.5 - d); } return s; };
+  const flip = (v: number) => { for (const c of inc.get(v)!) { const w = () => solo(c, c.opt) + knot(c.a) + (c.b === c.a ? 0 : knot(c.b)), a = w(); c.opt = c.opt ? 0 : 1; if (w() >= a - 1e-6) c.opt = c.opt ? 0 : 1; } };
+  const budget = Math.max(6, Math.min(26, Math.round(2600 / K.length))); for (let it = 0, r = 4; it < budget; it++) {
+    if (it === Math.floor(budget * 0.25)) r = 2; if (it === Math.floor(budget * 0.6)) r = 1; let moved = 0;
+    for (const v of K) { flip(v); const p0 = pos.get(v)!, o0 = inc.get(v)!.map((c) => c.opt); let best = local(v), bp = p0, bo = o0; for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) { if ((!i && !j) || (r > 2 && (i + j + it) & 1)) continue; const p = { x: p0.x + i, y: p0.y + j }, t = taken.get(cell(p)); if (t !== undefined) continue; pos.set(v, p); inc.get(v)!.forEach((c, k) => (c.opt = o0[k])); flip(v); const s = local(v); if (s < best - 1e-6) { best = s; bp = p; bo = inc.get(v)!.map((c) => c.opt); } } pos.set(v, bp); inc.get(v)!.forEach((c, k) => (c.opt = bo[k])); if (bp !== p0) { taken.delete(cell(p0)); taken.set(cell(bp), v); moved++; } }
+    if (!moved && r === 1) break; if (!moved) r = Math.max(1, r - 1);
+  }
+
+  // ───────── Dessin : gares réparties, traits parallèles ─────────
+  const P = new Map<number, Point>(), dirs = new Map<number, number>(); for (const k of K) P.set(k, pos.get(k)!);
+  for (const c of C) { const S = shape(c), D = [0]; for (let i = 1; i < S.length; i++) D.push(D[i - 1] + hyp(S[i].x - S[i - 1].x, S[i].y - S[i - 1].y)); const T = D[D.length - 1]; c.mid.forEach((v, i) => { const s = (T * (i + 1)) / (c.mid.length + 1), j = s <= D[1] ? 1 : 2, f = (s - D[j - 1]) / (D[j] - D[j - 1]); P.set(v, { x: S[j - 1].x + (S[j].x - S[j - 1].x) * f, y: S[j - 1].y + (S[j].y - S[j - 1].y) * f }); dirs.set(v, port(S[j - 1], S[j]) % 4); }); }
+  for (const k of K) { const I = inc.get(k)!, V = [0, 0, 0, 0]; for (const c of I) V[out(c, k) % 4] += c.lines.size; dirs.set(k, V.indexOf(Math.max(...V))); }
+  // ordre des lignes dans une chaîne : celles qui tournent à gauche passent à gauche
+  const rank = new Map<Chaine, number[]>(), side = (from: number, to: number) => { const d = (to - from + 12) % 8; return d === 4 || d === 0 ? 0 : d > 4 ? d - 8 + 4 : d; };
+  for (const c of C) { const score = (id: number) => { const l = L.find((q) => q.id === id)!, S = [c.a, ...c.mid, c.b]; let s = 0; const i = l.seq.findIndex((v, k) => k && ((v === S[1] && l.seq[k - 1] === S[0]) || (v === S[0] && l.seq[k - 1] === S[1]))), fw = l.seq[i] === S[1], step = fw ? 1 : -1; let j = fw ? i : i - 1; j += step * (S.length - 2); const nx = l.seq[j + step], q = fw ? i - 2 : i + 1, pv = l.seq[q]; if (nx !== undefined) { const n = chainOf.get(key2(c.b, nx)); if (n) s += side((out(c, c.b) + 4) % 8, out(n, c.b)); } if (pv !== undefined) { const n = chainOf.get(key2(c.a, pv)); if (n) s -= side((out(c, c.a) + 4) % 8, out(n, c.a)); } return s; }; rank.set(c, [...c.lines].map((id) => [id, score(id)]).sort((a, b) => a[1] - b[1] || a[0] - b[0]).map((q) => q[0])); }
+  const px = (p: Point) => ({ x: p.x * PAS, y: p.y * PAS }), touch = new Map<number, Map<number, Point>>(), mark = (v: number, id: number, p: Point) => { const m = touch.get(v) ?? touch.set(v, new Map()).get(v)!; if (!m.has(id)) m.set(id, p); };
+  /** Tracé d'une chaîne décalé de `o` pixels sur sa gauche, coude compris. */
+  const shift = (S: Point[], o: number) => S.map((p, i) => { const n = (a: Point, b: Point) => { const l = hyp(b.x - a.x, b.y - a.y) || 1; return { x: (b.y - a.y) / l, y: -(b.x - a.x) / l }; }, u = i ? n(S[i - 1], p) : n(p, S[1]), v = i < S.length - 1 ? n(p, S[i + 1]) : u, k = 1 + u.x * v.x + u.y * v.y, q = px(p); return { x: q.x + ((u.x + v.x) / k) * o, y: q.y + ((u.y + v.y) / k) * o }; });
+  const lignes = L.map((l) => { const pts: Point[] = []; for (let i = 1; i < l.seq.length; ) { const c = chainOf.get(key2(l.seq[i - 1], l.seq[i]))!, fw = c.a === l.seq[i - 1] && (c.mid[0] ?? c.b) === l.seq[i], S = shape(c), r = rank.get(c)!, o = (r.indexOf(l.id) - (r.length - 1) / 2) * ENTRE, Q = shift(S, o), D = S.length > 2 ? hyp(S[1].x - S[0].x, S[1].y - S[0].y) : Infinity, T = S.reduce((s, p, k) => s + (k ? hyp(p.x - S[k - 1].x, p.y - S[k - 1].y) : 0), 0);
+      c.mid.forEach((v, k) => { const s = (T * (k + 1)) / (c.mid.length + 1), a = s <= D ? S[0] : S[1], b = s <= D ? S[1] : S[2], n = hyp(b.x - a.x, b.y - a.y), p = px(P.get(v)!); mark(v, l.id, { x: p.x + ((b.y - a.y) / n) * o, y: p.y - ((b.x - a.x) / n) * o }); }); mark(c.a, l.id, Q[0]); mark(c.b, l.id, Q[Q.length - 1]); if (!fw) Q.reverse(); for (const q of Q) { const z = pts[pts.length - 1]; if (!z || hyp(z.x - q.x, z.y - q.y) > 0.5) pts.push(q); } i += c.mid.length + 1; } return { id: l.id, pts }; });
+  const arrets: Arret[] = []; for (const n of N.values()) { const on = L.filter((l) => l.stops.has(n.id)).map((l) => l.id); if (!on.length) continue; const M = touch.get(n.id)!, Q = on.map((i) => M.get(i)).filter((p): p is Point => !!p); let a = Q[0] ?? px(P.get(n.id)!), b = a; for (const p of Q) for (const q of Q) if (hyp(p.x - q.x, p.y - q.y) > hyp(a.x - b.x, a.y - b.y)) { a = p; b = q; } arrets.push({ id: n.id, name: n.name, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, dir: dirs.get(n.id) ?? 0, from: a, to: b, hub: on.length > 1, end: (ends.get(n.id) ?? []).filter((i) => on.includes(i)), lines: on }); }
+  const X = [...arrets.flatMap((a) => [a.from, a.to]), ...lignes.flatMap((l) => l.pts)], x0 = Math.min(...X.map((p) => p.x)), y0 = Math.min(...X.map((p) => p.y)), mv = (p: Point) => { p.x -= x0; p.y -= y0; }, moved = new Set<Point>(); for (const p of [...lignes.flatMap((l) => l.pts), ...arrets.flatMap((a) => [a.from, a.to, a as Point])]) if (!moved.has(p)) { moved.add(p); mv(p); }
+  return { arrets, lignes, w: Math.max(...X.map((p) => p.x)), h: Math.max(...X.map((p) => p.y)) };
+}

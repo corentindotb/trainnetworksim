@@ -1,4 +1,6 @@
 // Simulation : trains, dépôts, réservations, horaires, voyageurs, finances.
+import { clore, type Contrat } from './contrats';
+import { juger, type Defi, type Partie } from './defis';
 import { canCouple, coupled, DEPOT, DIFFS, GOODS, KINDS, slotsOf, STATION, TRAIN, UM_GAP, type Difficulty, type Good, type Livery, type TrainType } from './catalog';
 import { evolve, flowsOf, haul, reach, sitesOf, type Flow, type Site } from './fret';
 import { depotDays, handover, shut, stationDays, trackDays, upgradeDays, type Work } from './chantier';
@@ -47,14 +49,14 @@ export type LinePaths = [Path, Path, Path | null, Path | null, Path | null, Path
 interface Queue { to: number; fin: number; n: number; t: number; pr: number }
 export interface StStat { waiting: Queue[]; n: number; day: number; prev: number; lost: number }
 export interface Alert { t: number; text: string; x?: number; y?: number; key: string }
-export interface Options { horaires: boolean; usure: boolean; evenements: boolean; chantiers: boolean; villes: boolean }
-export const NO_OPT: Options = { horaires: false, usure: false, evenements: false, chantiers: false, villes: true };
+export interface Options { horaires: boolean; usure: boolean; evenements: boolean; chantiers: boolean; villes: boolean; contrats: boolean }
+export const NO_OPT: Options = { horaires: false, usure: false, evenements: false, chantiers: false, villes: true, contrats: true };
 export interface Departure { t: number; line: Line; dest: string; delay: number; state: 'quai' | 'approche' | 'prevu'; voie: string | null; train: number; sv: string }
 /** Ligne passant par une gare, dans un sens donné ; une seule entrée au terminus. pref : position latérale de sa voie directe. */
 export interface Usager { l: Line; d: 0 | 1; term: boolean; stop: boolean; pref: number; dest: string }
-export type Cat = 'billets' | 'fret' | 'subventions' | 'trains' | 'infra' | 'gares' | 'interets' | 'travaux' | 'materiel';
+export type Cat = 'billets' | 'fret' | 'subventions' | 'contrats' | 'trains' | 'infra' | 'gares' | 'interets' | 'travaux' | 'materiel';
 export type Ledger = Record<Cat, number>;
-const emptyLedger = (): Ledger => ({ billets: 0, fret: 0, subventions: 0, trains: 0, infra: 0, gares: 0, interets: 0, travaux: 0, materiel: 0 });
+const emptyLedger = (): Ledger => ({ billets: 0, fret: 0, subventions: 0, contrats: 0, trains: 0, infra: 0, gares: 0, interets: 0, travaux: 0, materiel: 0 });
 export type Upgrade = 'voie' | 'elec' | 'sig';
 export interface DayStat { day: number; pax: number; money: number; led: Ledger; punct: number }
 
@@ -71,19 +73,21 @@ export class Sim {
   lines = new Map<number, Line>(); trains: Train[] = []; paths = new Map<number, LinePaths>();
   time = 5.5 * 3600; money: number; debt = 0; tarif: Tarif; flow = new Map<number, [number, number]>(); grow: number[]; day = 0; paxDay = 0; paxPrev = 0; over = false; red = 0; liv: Livery | null = null;
   led = emptyLedger(); hist: DayStat[] = []; alerts: Alert[] = []; stats = new Map<number, StStat>(); events: GameEvent[] = [];
-  readonly sites: Site[]; cargo: Flow[]; fretDay = 0; fretPrev = 0; // sites industriels, flux de marchandises, tonnes livrées
+  readonly sites: Site[]; cargo: Flow[]; fretDay = 0; fretPrev = 0; defi: Partie | null = null; contrats: Contrat[] = []; // sites industriels, flux de marchandises, tonnes livrées
   asg: Assignment | null = null; dirty = true; undo: { net: any; cost: number; rev: number; label: string }[] = [];
   private occ = new Map<number, number>(); private nocc = new Map<number, Move[]>(); private pocc = new Map<number, { t: number; out: number; k: number }[]>(); private lock = new Map<number, { dir: number; n: number }>();
   private claims = new Map<number, { t: number; dir: number; since: number; seen: number }>();
   private id = 1; private spawnAt = 0; private asgAt = 0; private manageAt = 0; private nextEv = 0; private byId = new Map<number, Train>();
-  onGameOver?: () => void;
+  onGameOver?: () => void; onDefi?: () => void; // onDefi : le défi vient de se terminer
+  /** Répond à une offre : signer engage à tenir le délai, refuser la fait disparaître. */
+  repondre(id: number, oui: boolean) { const c = this.contrats.find((q) => q.id === id && q.etat === 'offre'); if (!c) return; if (oui) { c.etat = 'signe'; c.fin = this.day + c.mois; } else this.contrats = this.contrats.filter((q) => q !== c); }
 
-  constructor(readonly region: Region, diff: string, real: boolean, saved?: any, opt: Options = NO_OPT) {
+  constructor(readonly region: Region, diff: string, real: boolean, saved?: any, opt: Options = NO_OPT, defi?: Defi) {
     this.terrain = new Terrain(region); this.demand = new Demand(region); this.diff = DIFFS.find((d) => d.id === diff)!; this.money = this.diff.money; this.opt = { ...opt };
     this.grow = region.zones.map(() => 1); const c = region.places.find((p) => region.name.startsWith(p[0]) && p[3] < 2); this.tarif = TARIF(c?.[1], c?.[2]);
     this.sites = sitesOf(region); this.cargo = flowsOf(this.sites);
     this.net = new Network(this.terrain); this.nextEv = this.time + 20 * 3600;
-    if (saved) this.load(saved); else { if (real) this.net.importReal(region); this.net.touch(); }
+    if (saved) this.load(saved); else { if (real) this.net.importReal(region); this.net.touch(); if (defi) { this.defi = { id: defi.id, got: [null, null, null], fin: null, vu: false }; this.money = defi.money; } }
   }
   get hour() { return (this.time / 3600) % 24; }
   newId() { return this.id++; }
@@ -735,6 +739,8 @@ export class Sim {
     this.led = emptyLedger(); this.paxPrev = this.paxDay; this.paxDay = 0; this.day++; this.usedCache = null; this.fretPrev = this.fretDay; this.fretDay = 0; for (const f of this.cargo) { f.prev = f.got; f.got = 0; if (this.terminals(f.a).length && this.terminals(f.b).length) evolve(f); } for (const [e, f] of this.flow) { f[1] = f[0]; f[0] = 0; if (!this.net.edges.has(e)) this.flow.delete(e); } this.live();
     for (const s of this.stats.values()) { s.prev = s.day; s.day = 0; s.lost = 0; }
     if (!this.diff.infinite) { if (this.money < 0) { this.red++; this.alert(this.diff.fail ? `Trésorerie négative : faillite dans ${Math.max(0, 7 - this.red)} mois` : 'Trésorerie négative', 'red'); } else this.red = 0; if (this.diff.fail && this.red >= 7 && !this.over) { this.over = true; this.onGameOver?.(); } }
+    if (this.opt.contrats) for (const m of clore(this, (v) => this.book('contrats', v), () => this.id++)) this.alert(m.t, `ct${this.day}${m.t}`, undefined, m.x, m.y);
+    if (this.defi) { const w = this.defi.fin; for (const t of juger(this, this.defi)) this.alert(t, t); if (w === null && this.defi.fin !== null) this.onDefi?.(); }
   }
   /** Les quartiers bien desservis se développent ; la demande suit tous les cinq jours. */
   private live() { const A = this.asg; if (!this.opt.villes || !A) return; const B = this.region.zones; for (let i = 0; i < B.length; i++) this.grow[i] += this.grow[i] * growth(B[i], A.zoneShare[i], this.grow[i]); if (this.day % 5 === 0) { this.demand.grow(this.grow); this.dirty = true; } }
@@ -759,13 +765,13 @@ export class Sim {
 
   // ───────── Sauvegarde ─────────
   toJSON() {
-    return { v: 2, region: this.region.id, regionName: this.region.name, diff: this.diff.id, opt: this.opt, net: this.net.toJSON(), lines: [...this.lines.values()], trains: this.trains.map(({ holds, ri, ma, ...t }) => t), time: this.time, money: this.money, debt: this.debt, tarif: this.tarif, flow: [...this.flow], cargo: this.cargo.filter((f) => f.stock || f.k !== 1 || f.got || f.prev).map((f) => [f.a, f.b, f.g, +f.k.toFixed(4), Math.round(f.stock), f.got, f.prev]), fretDay: this.fretDay, fretPrev: this.fretPrev, grow: this.opt.villes ? this.grow.map((v) => +v.toFixed(4)) : null, day: this.day, paxDay: this.paxDay, paxPrev: this.paxPrev, red: this.red, over: this.over, liv: this.liv, led: this.led, hist: this.hist, stats: [...this.stats], events: this.events, nextEv: this.nextEv, id: this.id };
+    return { v: 2, region: this.region.id, regionName: this.region.name, diff: this.diff.id, opt: this.opt, net: this.net.toJSON(), lines: [...this.lines.values()], trains: this.trains.map(({ holds, ri, ma, ...t }) => t), time: this.time, money: this.money, debt: this.debt, tarif: this.tarif, flow: [...this.flow], cargo: this.cargo.filter((f) => f.stock || f.k !== 1 || f.got || f.prev).map((f) => [f.a, f.b, f.g, +f.k.toFixed(4), Math.round(f.stock), f.got, f.prev]), fretDay: this.fretDay, fretPrev: this.fretPrev, grow: this.opt.villes ? this.grow.map((v) => +v.toFixed(4)) : null, defi: this.defi, contrats: this.contrats, day: this.day, paxDay: this.paxDay, paxPrev: this.paxPrev, red: this.red, over: this.over, liv: this.liv, led: this.led, hist: this.hist, stats: [...this.stats], events: this.events, nextEv: this.nextEv, id: this.id };
   }
   private load(j: any) {
     this.net = Network.from(this.terrain, j.net); for (const l of j.lines) this.lines.set(l.id, { min: [0, 0], depot: 0, dep: 0, sv: [OMNIBUS()], k: [0, 0], um: [1, 1], voie: 'auto', quais: {}, eff: l.stops, soon: 0, shut: false, tar: 1, ...l });
     this.flow = new Map(j.flow ?? []); if (j.tarif) this.tarif = j.tarif; else { const f = j.fare ?? 1; this.tarif.base *= f; this.tarif.km *= f; } if (j.grow?.length === this.grow.length) { this.grow = j.grow; this.demand.grow(this.grow); }
     for (const k of ['time', 'money', 'debt', 'day', 'paxDay', 'paxPrev', 'red', 'over', 'led', 'hist', 'id'] as const) (this as any)[k] = j[k]; this.liv = j.liv ?? null;
-    this.fretDay = j.fretDay ?? 0; this.fretPrev = j.fretPrev ?? 0; for (const [a, b, g, k, stock, got, prev] of j.cargo ?? []) { const f = this.cargo.find((q) => q.a === a && q.b === b && q.g === g); if (f) Object.assign(f, { k, stock, got, prev }); }
+    this.defi = j.defi ?? null; this.contrats = j.contrats ?? []; this.fretDay = j.fretDay ?? 0; this.fretPrev = j.fretPrev ?? 0; for (const [a, b, g, k, stock, got, prev] of j.cargo ?? []) { const f = this.cargo.find((q) => q.a === a && q.b === b && q.g === g); if (f) Object.assign(f, { k, stock, got, prev }); }
     this.led = { ...emptyLedger(), ...this.led }; for (const h of this.hist) h.led = { ...emptyLedger(), ...h.led };
     this.opt = { ...NO_OPT, ...j.opt }; this.events = j.events ?? []; this.nextEv = j.nextEv ?? this.time + 20 * 3600;
     this.stats = new Map(j.stats); for (const s of this.stats.values()) for (const q of s.waiting) q.pr ??= 2; this.trains = j.trains.map((t: any) => ({ a: 0, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, um: [], sv: 0, let: 0, ...t, load: t.load.map((g: Load) => ({ ...g, pr: g.pr ?? 0 })), holds: [], ri: 0, ma: 0 })); for (const t of this.trains) this.byId.set(t.id, t);

@@ -11,8 +11,10 @@ import { Atelier, Fleet } from './fleet';
 import { around } from '../core/analyse';
 import { depotDays, handover, shut, stationDays, trackDays, upgradeDays } from '../core/chantier';
 import { Cartes } from './cartes';
+import { Bilan, Bouton, Objectifs } from './defis';
 import { Loads, SitePanel, TerminalPanel } from './fret';
 import { GarePlan } from './gare';
+import { Plan } from './plan';
 import { Tarifs } from './tarifs';
 import { Delai, Site, Works } from './travaux';
 import { LinePanel, punct } from './ligne';
@@ -24,7 +26,7 @@ function Top({ g }: { g: Game }) {
     <div class="lieu"><b>{g.saveName}</b><small>{s.diff.label}</small></div>
     <div class="heure"><time>{hm(s.time)}</time><small>jour {s.day + 1}</small>
       <div class="vit" role="group" aria-label="Vitesse du temps">{SPEEDS.map((q, i) => <button key={i} class={g.speed === i ? 'on' : ''} aria-pressed={g.speed === i} title={i ? `${i === 1 ? 'Temps réel' : `${q} fois le temps réel`} (touche ${i})` : 'Pause (espace)'} aria-label={i ? `Vitesse ${q}` : 'Pause'} onClick={() => g.setSpeed(i)}>{i ? `×${q}` : '❚❚'}</button>)}</div></div>
-    <div class="chiffres">
+    <div class="chiffres"><Bouton g={g} />
       <button onClick={() => g.show('money')}><small>Trésorerie</small><b class={s.money < 0 ? 'bad' : ''}>{s.diff.infinite ? 'illimitée' : eur(s.money)}</b></button>
       <button onClick={() => g.show('money')}><small>Résultat mensuel</small><b class={res !== null && res < 0 ? 'bad' : ''}>{res === null ? 'dès demain' : eur(res)}</b></button>
       <button onClick={() => g.show('lines')}><small>Voyageurs</small><b>{nf(s.paxDay)}{y && <i> / {nf(y.pax)} hier</i>}</b></button>
@@ -41,7 +43,7 @@ const Tools = ({ g }: { g: Game }) => <nav class="outils" aria-label="Outils">{T
 const state = (g: Game, l: Line): [string, 'mal' | 'attente' | 'bien'] => { const s = g.sim, n = s.needed(l); return l.error ? [l.error, 'mal'] : !l.dep ? ['dépôt à construire', 'mal'] : !l.active ? ['suspendue', 'attente'] : !l.fleet ? ['aucune rame', 'mal'] : l.fleet < n ? [`${pl(n - l.fleet, 'rame')} manquante${n - l.fleet > 1 ? 's' : ''}`, 'attente'] : l.delay > 300 ? [`retard moyen ${mn(l.delay)}`, 'attente'] : [`${pl(l.fleet, 'rame')}, ${mn(l.delay)}`, 'bien']; };
 function Dock({ g }: { g: Game }) {
   const L = [...g.sim.lines.values()];
-  return <section class={`dock${g.dock ? '' : ' plie'}`} aria-label="Mes lignes"><header><button class="titre" aria-expanded={g.dock} onClick={() => { g.dock = !g.dock; g.emit(); }}><Icon d={I.line} s={19} />Mes lignes<b>{L.length}</b><i>{g.dock ? '▾' : '▸'}</i></button>{L.length > 0 && <button class="ic" title="Tableau comparatif" aria-label="Tableau comparatif des lignes" onClick={() => g.show('lines')}><Icon d={I.table} s={18} /></button>}</header>
+  return <section class={`dock${g.dock ? '' : ' plie'}`} aria-label="Mes lignes"><header><button class="titre" aria-expanded={g.dock} onClick={() => { g.dock = !g.dock; g.emit(); }}><Icon d={I.line} s={19} />Mes lignes<b>{L.length}</b><i>{g.dock ? '▾' : '▸'}</i></button>{L.length > 0 && <button class="ic" title="Tableau comparatif" aria-label="Tableau comparatif des lignes" onClick={() => g.show('lines')}><Icon d={I.table} s={18} /></button>}{L.length > 0 && <button class="ic" title="Plan du réseau, à enregistrer en image" aria-label="Plan du réseau" onClick={() => g.show('plan')}><Icon d={I.plan} s={18} /></button>}</header>
     {g.dock && <>{L.length ? <ul>{L.map((l) => { const [t, c] = state(g, l), on = g.sel?.t === 'line' && g.sel.id === l.id; return <li key={l.id}><button class={on ? 'on' : ''} onClick={() => (on ? g.select(null) : g.select({ t: 'line', id: l.id }, true))}><i style={{ background: l.color }} /><b>{l.name}</b><small class={c}>{t}</small></button></li>; })}</ul> : <p>Relie deux gares pour ouvrir ta première ligne.</p>}<Works g={g} />
       <button class="ok" onClick={() => g.setTool('line')}><Icon d={I.plus} s={16} />Nouvelle ligne</button></>}</section>;
 }
@@ -130,16 +132,16 @@ function TrainPanel({ g, id }: { g: Game; id: number }) {
 
 const Lines = ({ g }: { g: Game }) => { const s = g.sim, A = s.asg; return <section class="fiche large"><Head kicker={A ? `${nf((100 * A.total) / (A.total + A.car), 1)} % des trajets de la zone desservie se font en train` : s.fretDay || s.fretPrev ? 'Marchandises seulement' : 'Aucun service en circulation'} close={() => g.show(null)}><h2>Lignes</h2></Head>
   {s.lines.size ? <table class="tab"><thead><tr><th>Ligne</th><th>Trafic / jour</th><th>Résultat / mois</th><th>Ponctualité</th><th>Rames</th></tr></thead><tbody>{[...s.lines.values()].map((l) => <tr key={l.id}><td><button onClick={() => g.select({ t: 'line', id: l.id }, true)}><i style={{ background: l.color }} />{l.name}</button>{l.error && <em>{l.error}</em>}</td><td>{l.tripsY ? `${nf(l.paxY)}${TRAIN[l.type].fret ? ' t' : ''}` : 'demain'}</td><td class={l.revY < l.costY ? 'bad' : ''}>{l.tripsY ? eur(l.revY - l.costY) : 'demain'}</td><td>{punct(l)}</td><td>{l.fleet} / {s.needed(l)}</td></tr>)}</tbody></table> : <p class="note">Pas encore de ligne. Choisis l’outil Ligne, puis clique sur deux gares.</p>}
-  <footer><button class="ok" onClick={() => { g.panel = null; g.setTool('line'); }}>Nouvelle ligne</button></footer></section>; };
+  <footer><button class="ok" onClick={() => { g.panel = null; g.setTool('line'); }}>Nouvelle ligne</button><button onClick={() => g.show('plan')}>Plan du réseau</button></footer></section>; };
 
-const CATS: [Cat, string][] = [['billets', 'Billets'], ['fret', 'Fret'], ['subventions', 'Subventions d’exploitation'], ['trains', 'Circulation et personnel'], ['infra', 'Entretien des voies'], ['gares', 'Entretien des gares et dépôts'], ['interets', 'Intérêts'], ['materiel', 'Achat de matériel'], ['travaux', 'Travaux']];
+const CATS: [Cat, string][] = [['billets', 'Billets'], ['fret', 'Fret'], ['subventions', 'Subventions d’exploitation'], ['contrats', 'Primes et pénalités de contrats'], ['trains', 'Circulation et personnel'], ['infra', 'Entretien des voies'], ['gares', 'Entretien des gares et dépôts'], ['interets', 'Intérêts'], ['materiel', 'Achat de matériel'], ['travaux', 'Travaux']];
 /** Barres d'une seule série ; le détail au survol reprend la valeur exacte. */
 function Bars({ v, f, title, signed }: { v: { day: number; y: number }[]; f: (n: number) => string; title: string; signed?: boolean }) {
   const [h, setH] = useState(-1); const W = 420, H = 110, n = Math.max(12, v.length), bw = W / n, mx = Math.max(1, ...v.map((q) => q.y)), mi = signed ? Math.min(0, ...v.map((q) => q.y)) : 0, y = (q: number) => 6 + ((mx - q) / (mx - mi)) * (H - 12), z = y(0), cur = v[h] ?? v[v.length - 1];
   return <figure class="graphe"><figcaption>{title}<b>{cur ? `jour ${cur.day + 1} : ${f(cur.y)}` : ''}</b></figcaption><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${title}, ${v.length} jours`} onPointerLeave={() => setH(-1)}><line x1="0" x2={W} y1={z} y2={z} stroke="#b9bdb4" stroke-width="1" />{v.map((q, i) => { const a = y(Math.max(0, q.y)), b = y(Math.min(0, q.y)), ht = Math.max(1, b - a), r = Math.min(4, ht, bw / 2 - 1), x = i * bw + 1, w = Math.max(1, bw - 2), d = q.y >= 0 ? `M${x} ${b}V${a + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${b}z` : `M${x} ${a}V${b - r}q0 ${r} ${r} ${r}h${w - 2 * r}q${r} 0 ${r} ${-r}V${a}z`; return <g key={q.day} onPointerEnter={() => setH(i)}><rect x={i * bw} width={bw} y="0" height={H} fill="transparent" /><path d={d} fill={q.y < 0 ? '#c8402f' : '#2a6fb0'} opacity={h < 0 || h === i ? 1 : 0.5} /></g>; })}</svg></figure>;
 }
 function Money({ g }: { g: Game }) {
-  const s = g.sim, H = s.hist.slice(-40), y = s.hist[s.hist.length - 1], op = (l: Record<Cat, number>) => CATS.slice(0, 6).reduce((a, [k]) => a + l[k], 0);
+  const s = g.sim, H = s.hist.slice(-40), y = s.hist[s.hist.length - 1], op = (l: Record<Cat, number>) => CATS.slice(0, 7).filter(([k]) => k !== 'contrats').reduce((a, [k]) => a + l[k], 0);
   return <section class="fiche large"><Head kicker="Un jour de jeu compte pour un mois de comptes" close={() => g.show(null)}><h2>Finances</h2></Head>
     <div class="stats"><Stat l="Trésorerie" v={s.diff.infinite ? 'illimitée' : eur(s.money)} bad={s.money < 0} /><Stat l="Dette" v={eur(s.debt)} /><Stat l="Travaux subventionnés" v={`${nf(s.diff.grant * 100)} %`} /></div>
     <button class="amel" onClick={() => g.show('tarifs')}><b>Tarifs</b><span>{s.tarif.mode === 'zone' ? `${s.tarif.r.length + 1} zones, dès ${nf(s.tarif.base, 2)} €` : s.tarif.mode === 'plat' ? `Billet à ${nf(s.tarif.base, 2)} € partout` : `${nf(s.tarif.base, 2)} € plus ${nf(s.tarif.km, 2)} € par km`}, abonnés à {nf(s.tarif.abo * 100)} %</span><i>régler</i></button>
@@ -164,14 +166,14 @@ class Guard extends Component<{ g: Game; children: ComponentChildren }, { e: Err
 export function Play({ g, quit }: { g: Game; quit: (lose?: boolean) => void }) {
   const [, tick] = useReducer((x: number) => x + 1, 0); const [el, setEl] = useState<HTMLElement | null>(null);
   useEffect(() => g.on(() => tick(0)), [g]); useEffect(() => { if (!el) return; g.mount(el); return () => g.unmount(); }, [el, g]);
-  const s = g.sim, sel = g.sel, key = g.panel && g.panel !== 'fleet' ? g.panel : sel ? `${sel.t}${sel.id}` : '';
+  const s = g.sim, sel = g.sel, key = g.panel && g.panel !== 'fleet' && g.panel !== 'plan' ? g.panel : sel ? `${sel.t}${sel.id}` : '';
   return <main class="jeu"><div class="carte" ref={setEl} /><Top g={g} /><Tools g={g} /><Dock g={g} /><Bar g={g} />
-    <aside key={key}><Guard g={g}>{g.panel === 'lines' ? <Lines g={g} /> : g.panel === 'money' ? <Money g={g} /> : g.panel === 'tarifs' ? <Tarifs g={g} /> : g.panel === 'help' ? <Help g={g} /> : sel?.t === 'line' ? <LinePanel g={g} id={sel.id} /> : sel?.t === 'station' ? <StationPanel g={g} id={sel.id} /> : sel?.t === 'edge' ? <EdgePanel g={g} id={sel.id} /> : sel?.t === 'train' ? <TrainPanel g={g} id={sel.id} /> : sel?.t === 'site' ? <SitePanel g={g} id={sel.id} /> : null}</Guard></aside>
+    <aside key={key}><Guard g={g}>{g.panel === 'lines' ? <Lines g={g} /> : g.panel === 'money' ? <Money g={g} /> : g.panel === 'tarifs' ? <Tarifs g={g} /> : g.panel === 'help' ? <Help g={g} /> : g.panel === 'objectifs' ? <Objectifs g={g} /> : sel?.t === 'line' ? <LinePanel g={g} id={sel.id} /> : sel?.t === 'station' ? <StationPanel g={g} id={sel.id} /> : sel?.t === 'edge' ? <EdgePanel g={g} id={sel.id} /> : sel?.t === 'train' ? <TrainPanel g={g} id={sel.id} /> : sel?.t === 'site' ? <SitePanel g={g} id={sel.id} /> : null}</Guard></aside>
     <div class="coin"><fieldset><legend>Afficher</legend>{LAYERS.map(([k, t]) => <label key={k}><input type="checkbox" checked={g.layers[k]} onChange={() => { g.layers[k] = !g.layers[k]; g.emit(); }} />{t}</label>)}</fieldset><Scale g={g} /><small>© contributeurs OpenStreetMap, Overture Maps, Meta HRSL</small></div>
     <Cartes g={g} />{g.tip && <div class="bulle suivi" style={{ left: `${g.tip.x}px`, top: `${g.tip.y + 58}px` }}><b>{g.tip.l[0]}</b>{g.tip.l[1] && <span>{g.tip.l[1]}</span>}</div>}
     <div class="infos" aria-live="polite">{s.events.length > 0 && <Events g={g} />}{s.alerts.filter((a) => s.time - a.t < 5400 && !s.events.some((e) => e.title === a.text)).slice(0, 3).map((a) => <button key={a.key + a.t} onClick={() => a.x !== undefined && g.cam.goto(a.x, a.y!, Math.max(g.cam.k, 0.25))}><time>{hm(a.t)}</time>{a.text}</button>)}{g.toasts.map((t) => <p key={t.id} class={t.bad ? 'mal' : ''}>{t.text}</p>)}</div>
-    {g.panel === 'fleet' && <Fleet g={g} />}{g.liv !== null && <Atelier key={g.liv} g={g} id={g.liv} />}{g.gare > 0 && s.net.stations.has(g.gare) && <GarePlan g={g} id={g.gare} />}{g.graph > 0 && s.lines.has(g.graph) && <Graph key={g.graph} g={g} id={g.graph} />}{g.menu && <GameMenu g={g} quit={quit} />}
-    {s.over && <div class="voile"><section class="fiche"><h2>Faillite</h2><p>La compagnie est restée sept mois à découvert. Elle a transporté {nf(s.hist.reduce((a, q) => a + q.pax, 0))} voyageurs en {s.day} jours.</p><footer><button class="ok" onClick={() => quit()}>Retour à l’accueil</button><button onClick={() => { s.over = false; s.red = 0; (s as any).diff = { ...s.diff, fail: false }; g.emit(); }}>Continuer sans faillite</button></footer></section></div>}
+    {g.panel === 'fleet' && <Fleet g={g} />}{g.panel === 'plan' && <Plan g={g} />}{g.liv !== null && <Atelier key={g.liv} g={g} id={g.liv} />}{g.gare > 0 && s.net.stations.has(g.gare) && <GarePlan g={g} id={g.gare} />}{g.graph > 0 && s.lines.has(g.graph) && <Graph key={g.graph} g={g} id={g.graph} />}{g.menu && <GameMenu g={g} quit={quit} />}
+    {s.defi && s.defi.fin !== null && !s.defi.vu && !s.over && <Bilan g={g} quit={() => quit()} />}{s.over && <div class="voile"><section class="fiche"><h2>Faillite</h2><p>La compagnie est restée sept mois à découvert. Elle a transporté {nf(s.hist.reduce((a, q) => a + q.pax, 0))} voyageurs en {s.day} jours.</p><footer><button class="ok" onClick={() => quit()}>Retour à l’accueil</button><button onClick={() => { s.over = false; s.red = 0; (s as any).diff = { ...s.diff, fail: false }; g.emit(); }}>Continuer sans faillite</button></footer></section></div>}
   </main>;
 }
 const Scale = ({ g }: { g: Game }) => { const m = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find((q) => q * g.cam.k > 60) ?? 20000; return <div class="echelle" style={{ width: `${m * g.cam.k}px` }}>{m >= 1000 ? `${m / 1000} km` : `${m} m`}</div>; };

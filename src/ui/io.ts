@@ -1,6 +1,6 @@
 // Parties et régions : fichiers en application de bureau, IndexedDB dans un simple navigateur.
 import type { Region } from '../core/region';
-export interface SaveMeta { id: string; name: string; region: string; regionName: string; diff: string; day: number; money: number; when: number; km: number; lines: number; pax?: number }
+export interface SaveMeta { id: string; name: string; region: string; regionName: string; diff: string; day: number; money: number; when: number; km: number; lines: number; pax?: number; defi?: string }
 export interface RegionMeta { id: string; name: string; area: string; lon: number; lat: number; pop: number; stations: number; km: number }
 interface Store { list(): Promise<SaveMeta[]>; read(id: string): Promise<string>; write(id: string, meta: string | null, data: string): Promise<void>; remove(id: string): Promise<void>; quit?(): void }
 export interface Update { version: string; size: number; portable: boolean; page: string }

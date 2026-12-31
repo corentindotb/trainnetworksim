@@ -4,7 +4,9 @@ import { angDiff, at, Projection } from '../core/geo';
 import type { Anchor, DepotPlan, Level, Plan, Reshape } from '../core/network';
 import type { Mode, Region } from '../core/region';
 import { buildPath } from '../core/routing';
+import { DEFI } from '../core/defis';
 import { GANTRY, Sim } from '../core/sim';
+import { noter } from './defis';
 import type { Tarif } from '../core/tarif';
 import { Basemap } from './basemap';
 import { Camera } from './camera';
@@ -13,7 +15,7 @@ import { store, type SaveMeta } from './io';
 import { settings } from './settings';
 
 export type Tool = 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'reshape';
-export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | null;
+export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | 'objectifs' | 'plan' | null;
 /** Secondes simulées par seconde réelle : 1 correspond au temps réel. */
 export const SPEEDS = [0, 1, 10, 60, 400, 2000];
 
@@ -33,7 +35,7 @@ export class Game {
   constructor(readonly region: Region, readonly sim: Sim, save?: SaveMeta) {
     this.saveId = save?.id ?? `p-${Date.now()}`; this.saveName = save?.name ?? region.name; this.lastDay = sim.day; if (save) this.panel = null;
     this.layers.ghost = ![...sim.net.edges.values()].some((e) => e.imported);
-    sim.onGameOver = () => { this.setSpeed(0); this.emit(); };
+    sim.onGameOver = () => { this.setSpeed(0); this.emit(); }; sim.onDefi = () => { this.setSpeed(0); this.emit(); }; if (sim.defi && !save) this.panel = 'objectifs';
   }
   on(f: () => void) { this.subs.add(f); return () => { this.subs.delete(f); }; }
   emit() { for (const f of this.subs) f(); }
@@ -59,7 +61,7 @@ export class Game {
       // au-delà de 14 ms de calcul par image, on préfère ralentir le temps que saccader
       while (todo > 1e-4 && performance.now() - t0 < 14) { const s = Math.min(1, todo); this.sim.step(s); todo -= s; }
       this.played += dt; const every = settings.auto === 'jour' ? 0 : settings.auto === 'non' ? Infinity : +settings.auto * 60;
-      if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } this.lastDay = this.sim.day;
+      if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } if (this.sim.day !== this.lastDay) noter(this.sim.defi, this.sim.day); this.lastDay = this.sim.day;
     }
     if (settings.anim) this.clock += dt;
     const v = 700 * dt; if (this.keys.size) this.cam.pan((this.keys.has('ArrowLeft') ? v : 0) - (this.keys.has('ArrowRight') ? v : 0), (this.keys.has('ArrowUp') ? v : 0) - (this.keys.has('ArrowDown') ? v : 0));
@@ -175,7 +177,7 @@ export class Game {
     on(cv, 'wheel', (e: WheelEvent) => { e.preventDefault(); const r = cv.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; this.cam.zoom(Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 50 ? 0.01 : 0.0022)), e.clientX - r.left, e.clientY - r.top); this.moveDirty = true; }, { passive: false });
     on(window, 'keydown', (e: KeyboardEvent) => {
       mods(e); if ((e.target as HTMLElement).closest?.('input,select,textarea')) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; } const k = e.key;
-      if (this.menu || this.graph || this.gare || this.panel === 'fleet') { if (k === 'Escape') { if (this.panel === 'fleet') this.panel = null; else if (this.gare) this.gare = 0; else if (this.graph) this.graph = 0; else if (this.menu === 'pause') this.closeMenu(); else this.menu = 'pause'; this.emit(); } return; }
+      if (this.menu || this.graph || this.gare || this.panel === 'fleet' || this.panel === 'plan') { if (k === 'Escape') { if (this.panel === 'fleet' || this.panel === 'plan') this.panel = null; else if (this.gare) this.gare = 0; else if (this.graph) this.graph = 0; else if (this.menu === 'pause') this.closeMenu(); else this.menu = 'pause'; this.emit(); } return; }
       if (k.startsWith('Arrow')) { this.keys.add(k); e.preventDefault(); return; }
       if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); this.undo(); return; } if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 's') { e.preventDefault(); void this.save(); return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.lastSpeed); } else if (/^[1-5]$/.test(k)) this.setSpeed(+k);
@@ -191,7 +193,7 @@ export class Game {
   closeMenu() { this.menu = null; if (this.resume) this.speed = this.resume; this.resume = 0; this.emit(); }
   async save(auto = false): Promise<boolean> {
     const s = this.sim, km = [...s.net.edges.values()].reduce((q, e) => q + e.len, 0) / 1000;
-    const m: SaveMeta = { id: this.saveId, name: this.saveName, region: this.region.id, regionName: this.region.name, diff: s.diff.id, day: s.day, money: s.money, when: Date.now(), km: Math.round(km), lines: s.lines.size, pax: s.paxPrev };
+    const m: SaveMeta = { id: this.saveId, name: this.saveName, region: this.region.id, regionName: this.region.name, diff: s.diff.id, day: s.day, money: s.money, when: Date.now(), km: Math.round(km), lines: s.lines.size, pax: s.paxPrev, defi: s.defi ? DEFI[s.defi.id]?.name : undefined };
     try { await store.write(m.id, JSON.stringify(m), JSON.stringify(s.toJSON())); if (this.region.id.startsWith('osm-') && !this.savedAt) await store.write(this.region.id, null, JSON.stringify(this.region)); this.savedAt = Date.now(); this.unsaved = false; if (!auto) this.toast('Partie enregistrée'); return true; } catch (e) { this.toast(`Enregistrement impossible : ${(e as Error).message}`, true); return false; }
   }
 }

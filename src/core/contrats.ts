@@ -1,0 +1,41 @@
+// Contrats : une ville ou un industriel demande un service, avec une prime à la clé et une pénalité si l'on échoue.
+import { garesDe, trajet } from './defis';
+import type { Sim } from './sim';
+
+export type Demande = 'desserte' | 'liaison' | 'affluence' | 'fret';
+export interface Contrat { id: number; k: Demande; who: string; x: number; y: number; site?: number; hub?: string; n: number; mois: number; prime: number; peine: number; etat: 'offre' | 'signe' | 'tenu' | 'rate'; fin: number } // fin : jour où l'offre expire, où le contrat arrive à échéance, ou où il s'est conclu
+const OFFRES = 3, round = (n: number, k: number) => Math.round(n / k) * k, M = (n: number) => round(Math.min(90, Math.max(2, n)), 0.5) * 1e6;
+const place = (s: Sim, c: { who: string; x: number; y: number }) => s.region.places.find((p) => p[0] === c.who && p[1] === c.x && p[2] === c.y);
+const gares = (s: Sim, c: { who: string; x: number; y: number }) => { const p = place(s, c); return p ? new Set(garesDe(s, p).map((i) => s.asg!.ids[i])) : new Set<number>(); };
+/** Où en est la demande : trains ou voyageurs par jour, minutes, tonnes. */
+export function suivi(s: Sim, c: Contrat): number | null {
+  if (c.k === 'fret') return s.cargo.reduce((a, f) => a + (f.a === c.site || f.b === c.site ? f.prev : 0), 0); if (c.k === 'liaison') return trajet(s, c.hub!, c.who); const G = gares(s, c); if (!G.size) return 0;
+  return c.k === 'desserte' ? [...s.lines.values()].reduce((a, l) => a + (l.active && !l.error && l.eff.some((q) => G.has(q)) ? l.tripsY : 0), 0) : [...G].reduce((a, g) => a + (s.stats.get(g)?.prev ?? 0), 0);
+}
+export const rempli = (s: Sim, c: Contrat) => { const v = suivi(s, c); return v !== null && (c.k === 'liaison' ? v <= c.n + 0.5 : v >= c.n); };
+const nf = (n: number) => Math.round(n).toLocaleString('fr-FR');
+export const demande = (c: Contrat) => c.k === 'desserte' ? `Au moins ${nf(c.n)} trains par jour` : c.k === 'liaison' ? `${c.hub} en ${c.n} min, attente comprise` : c.k === 'affluence' ? `${nf(c.n)} voyageurs par jour au départ` : `${nf(c.n)} tonnes par jour sur le rail`;
+export const etat = (c: Contrat, v: number | null) => v === null ? 'pas encore relié' : c.k === 'desserte' ? `${nf(v)} trains hier` : c.k === 'liaison' ? `${nf(v)} min aujourd’hui` : c.k === 'affluence' ? `${nf(v)} voyageurs hier` : `${nf(v)} tonnes hier`;
+
+/** Une nouvelle demande, adaptée au réseau existant : villes oubliées à desservir, villes desservies à servir mieux. */
+export function proposer(s: Sim, id: number, rnd = Math.random): Contrat | null {
+  const P = s.region.places, hub = P.filter((p) => p[3] === 0).sort((a, b) => b[4] - a[4])[0]; if (!hub || !s.net.nodes.size) return null; const busy = new Set(s.contrats.filter((c) => c.etat === 'offre' || c.etat === 'signe' || s.day - c.fin < 40).map((c) => c.who)), pick = <T,>(L: T[]) => L[Math.floor(rnd() * L.length)];
+  const c = (k: Demande, p: (typeof P)[number], n: number, mois: number, prime: number, more: Partial<Contrat> = {}): Contrat => ({ id, k, who: p[0], x: p[1], y: p[2], n, mois, prime: M(prime), peine: M(prime * 0.25), etat: 'offre', fin: s.day + 8, ...more });
+  if (s.sites.length && rnd() < 0.22) { const q = pick(s.sites), t = s.cargo.reduce((a, f) => a + (f.a === q.id || f.b === q.id ? f.t * f.k : 0), 0); if (t > 900 && !busy.has(q.name)) { const n = round(Math.min(4000, t * 0.3), 100), on = s.terminals(q.id).length > 0; return c('fret', [q.name, q.x, q.y, 0, 0], n, on ? 10 : 16, 6 + n / 180 + (on ? 0 : 8), { site: q.id }); } }
+  // une ville assez grande, pas trop loin du réseau ferré
+  const far = (p: (typeof P)[number]) => { let b = Infinity; for (const e of s.net.edges.values()) for (let i = 0; i < e.pts.length; i += 6) b = Math.min(b, Math.hypot(e.pts[i] - p[1], e.pts[i + 1] - p[2])); return b / 1000; };
+  const V = P.filter((p) => p !== hub && p[3] > 0 && p[3] < 3 && p[4] > 3500 && !busy.has(p[0]) && Math.abs(p[1]) < s.region.half * 0.94 && Math.abs(p[2]) < s.region.half * 0.94); if (!V.length) return null; const W = V.map((p) => Math.sqrt(p[4])), sum = W.reduce((a, w) => a + w, 0);
+  for (let i = 0; i < 6; i++) {
+    let u = rnd() * sum, j = 0; while (j < V.length - 1 && (u -= W[j]) > 0) j++; const p = V[j], G = gares(s, { who: p[0], x: p[1], y: p[2] }), t = trajet(s, hub[0], p[0]), km = Math.hypot(p[1] - hub[1], p[2] - hub[2]) / 1000;
+    if (!G.size || t === null) { const d = far(p); if (d > 9) continue; const n = p[4] > 20000 ? 40 : p[4] > 9000 ? 24 : 14, cost = 5 + d * 5 + p[4] / 4000; return rnd() < 0.55 || km < 8 ? c('desserte', p, n, 10 + Math.round(d), cost) : c('liaison', p, round(14 + km * 1.05, 5), 12 + Math.round(d), cost * 1.3, { hub: hub[0] }); }
+    const n = [...G].reduce((a, g) => a + (s.stats.get(g)?.prev ?? 0), 0); if (rnd() < 0.5 && t > 18 + km * 0.8) return c('liaison', p, round(Math.max(12 + km * 0.7, t * 0.8), 1), 10, 4 + p[4] / 4000 + km / 4, { hub: hub[0] }); if (n > 150) return c('affluence', p, round(n * 1.35 + 100, 50), 10, 3 + n / 900);
+  } return null;
+}
+/** Chaque nuit : contrats tenus, manqués, offres périmées et nouvelle proposition. Rend les messages à afficher. */
+export function clore(s: Sim, pay: (v: number) => void, newId: () => number): { t: string; x: number; y: number }[] {
+  const o: { t: string; x: number; y: number }[] = [], say = (c: Contrat, t: string) => o.push({ t, x: c.x, y: c.y });
+  for (const c of s.contrats) { if (c.etat !== 'signe') continue; if (rempli(s, c)) { c.etat = 'tenu'; c.fin = s.day; pay(c.prime); say(c, `Contrat tenu avec ${c.who} : prime de ${nf(c.prime / 1e6)} M€`); } else if (s.day >= c.fin) { c.etat = 'rate'; pay(-c.peine); say(c, `Contrat manqué avec ${c.who} : pénalité de ${nf(c.peine / 1e6)} M€`); } }
+  s.contrats = s.contrats.filter((c) => c.etat !== 'offre' || s.day < c.fin); const done = s.contrats.filter((c) => c.etat === 'tenu' || c.etat === 'rate'); if (done.length > 30) s.contrats = s.contrats.filter((c) => c !== done[0]);
+  if (s.lines.size && s.contrats.filter((c) => c.etat === 'offre').length < OFFRES && s.contrats.filter((c) => c.etat === 'signe').length < 5 && Math.random() < 0.55) { const c = proposer(s, newId()); if (c) { s.contrats.push(c); say(c, `Contrat proposé par ${c.who} : ${demande(c)}`); } }
+  return o;
+}
