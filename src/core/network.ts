@@ -194,7 +194,7 @@ export class Network {
     runs.forEach((run, ri) => {
       if (guides[ri]) {
         const pts = guides[ri]!.slice(), n = pts.length, F = run[0], T = run[run.length - 1]; pts[0] = F.x; pts[1] = F.y; pts[n - 2] = T.x; pts[n - 1] = T.y;
-        const cum = cumul(pts), len = cum[cum.length - 1], speeds = this.softSpeeds(pts, cum, opts.kind), c0 = plan.cost; this.close(plan, pts, cum, len, speeds, F, T); if (this.terrain.rachat) { plan.cost = c0 + (plan.cost - c0) * RACHAT; plan.rachat = true; } for (const q of speeds) time += (q[1] - q[0]) / q[2]; return;
+        const cum = cumul(pts), len = cum[cum.length - 1], speeds = this.softSpeeds(pts, cum, opts.kind), c0 = plan.cost, l0 = plan.land; this.close(plan, pts, cum, len, speeds, F, T); if (this.terrain.rachat) { plan.cost = c0 + (plan.cost - c0) * RACHAT; plan.land = l0 + (plan.land - l0) * RACHAT; plan.rachat = true; } for (const q of speeds) time += (q[1] - q[0]) / q[2]; return;
       }
       const V: [number, number][] = run.map((a) => [a.x, a.y]);
       const lead = (end: 0 | 1) => {
