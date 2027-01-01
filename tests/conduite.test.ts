@@ -2,13 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { bilan, conseil, panneaux, pilote, prochaine, ruban, tenir, VEILLE, type Conduite, type Niveau } from '../src/core/conduite';
 import type { GenreIncident } from '../src/core/incidents';
 import { Sim } from '../src/core/sim';
-import { base, free, line } from './outils';
+import { base, free, line, mener } from './outils';
 
-/** Conducteur appliqué : suit la vitesse conseillée, ouvre et ferme les portes, répond aux incidents et à la veille. */
-function mener(s: Sim, C: Conduite) {
-  const t = s.trains.find((q) => q.id === C.id)!, p = s.path(t)!; if (C.phase === 'quai' || C.phase === 'pret') { s.portes(); return; } if (t.st !== 'run') { s.manier(-0.5); return; }
-  const c = conseil(C, s.typeOf(t), p, t, (x) => s.permis(t, x), s.adherence); if (C.inc?.k === 'animal') s.klaxonner(); if (C.inc?.k === 'signal' && t.v < 0.1) s.radio(); s.manier(pilote(C, c, t.v));
-}
 const jouer = (s: Sim, h: number, f?: (C: Conduite) => void) => { let hit = 0; for (let i = 0; i < h * 36000 && s.cond && s.cond.phase !== 'fin'; i++) { f ? f(s.cond) : mener(s, s.cond); s.step(0.1); if (i % 50 === 0) hit += free(s); } return hit; };
 const depart = (tracks: number, trains: number, every = 10) => { const { s, ids } = base(tracks), l = line(s, ids, 'regio', trains, every); for (let i = 0; i < 7200 && !s.trains.some((t) => t.st === 'term'); i++) s.step(1); return { s, l, t: s.trains.find((q) => q.st === 'term')! }; };
 

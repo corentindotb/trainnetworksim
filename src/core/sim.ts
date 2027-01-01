@@ -3,7 +3,7 @@ import { tr } from './langue';
 import { avancer, manque, PREMIER, refus, type Carriere, type Etape } from './carriere';
 import { clore, type Contrat } from './contrats';
 import { APRES, AVANT, bilan, piloter, prendre, type Conduite, type Niveau } from './conduite';
-import { appeler, coince, limite, suivre } from './incidents';
+import { appeler, coince, limite, retenu, suivre } from './incidents';
 import { juger, type Defi, type Partie } from './defis';
 import { budget, canCouple, coupled, DEBUT, DEPOT, DIFFS, GOODS, KINDS, slotsOf, STATION, TRAIN, UM_GAP, type Difficulty, type Good, type Livery, type TrainType } from './catalog';
 import { evolve, flowsOf, haul, reach, sitesOf, type Flow, type Site } from './fret';
@@ -532,7 +532,7 @@ export class Sim {
         cnt[d]++; nx[d] = this.after(l, d, due);
       }
     }
-    for (const t of mine) if (t.st === 'term' && t.t <= now) { const d = t.dir as 0 | 1, rank = own[d].findIndex((q) => q.id === t.id); if (!this.useful(l, d, Math.max(0, rank), 2400) && !(this.region.grand && this.garee(t, l, d, Math.max(0, rank)))) this.rentree(t); }
+    for (const t of mine) if (t.st === 'term' && t.t <= now && !this.mine(t)) { const d = t.dir as 0 | 1, rank = own[d].findIndex((q) => q.id === t.id); if (!this.useful(l, d, Math.max(0, rank), 2400) && !(this.region.grand && this.garee(t, l, d, Math.max(0, rank)))) this.rentree(t); }
   }
   /** Sur une grande ligne, le dépôt est loin : une rame attend la suite à quai tant qu'elle ne gêne pas et que sa révision n'approche pas. */
   private garee(t: Train, l: Line, d: 0 | 1, rank: number) { const st = l.stops[d ? l.stops.length - 1 : 0]; let n = 0; for (const q of this.trains) if (q.st === 'term' && q.id !== t.id && this.path(q)?.stops[0].st === st) n++; return t.wear < 0.75 && n < this.net.stations.get(st)!.platforms * 0.55 && l.active && this.plan(l, d, this.time, this.time + 50400).length > rank; }
@@ -559,7 +559,7 @@ export class Sim {
     for (const d of [0, 1] as const) {
       const due = l.next[d]; if (this.time < due) continue;
       if (!this.inService(l, due)) { l.next[d] = this.after(l, d, this.nextStart(l, due, d), true); continue; }
-      const here = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time), w = this.want(l, due), q = here.find((t) => 1 + t.um.length === w) ?? here[0];
+      const here = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time), w = this.want(l, due), q = here.find((t) => t.id === this.cond?.id) ?? here.find((t) => 1 + t.um.length === w) ?? here[0]; // le joueur au pupitre part le premier
       if (q) { q.sv = this.svAt(l, d); l.k[d]++; q.let = 0; q.sched = due; q.delay = 0; this.board(q, 0); q.st = 'dwell'; q.t = this.time; q.stop = 1; l.next[d] = this.after(l, d, due); l.trips++; }
       else if (this.time > due + this.headway(l, due) * 0.9) { l.next[d] = this.after(l, d, due); l.k[d]++; if (this.time < (this.launch.get(l.id) ?? 0)) continue; l.cancelled++; if (l.cancelled % 5 === 1) this.alert(l.dep ? tr`Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : tr`${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
     }
@@ -585,7 +585,7 @@ export class Sim {
   /** Ouvre les portes, ou les ferme quand le départ est autorisé. */
   portes(): string | null {
     const C = this.cond, t = C && this.byId.get(C.id); if (!C || !t) return null; C.veille = 0;
-    if (C.phase === 'quai') { const p = this.path(t)!, i = t.stop, ecart = t.s - stopFront(p, i, this.typeOf(t).len); C.arrets.push({ st: p.stops[i].st, ecart, retard: this.time - t.sched - p.arr[i] }); C.phase = 'echange'; C.depuis = this.time; C.cmd = Math.min(C.cmd, -0.5); this.arrive(t, this.lines.get(t.line)!, p, this.typeOf(t), t.s); if (i === p.stops.length - 1) { C.phase = 'fin'; this.carnet.conduites++; this.carnet.kmConduits += C.km; if (bilan(C).etoiles === 3) this.carnet.parfaites++; } return null; }
+    if (C.phase === 'quai') { const p = this.path(t)!, i = t.stop, ecart = t.s - stopFront(p, i, this.typeOf(t).len); C.arrets.push({ st: p.stops[i].st, ecart, retard: this.time - t.sched - p.arr[i] - C.perdu }); C.phase = 'echange'; C.depuis = this.time; C.cmd = Math.min(C.cmd, -0.5); this.arrive(t, this.lines.get(t.line)!, p, this.typeOf(t), t.s); if (i === p.stops.length - 1) { C.phase = 'fin'; this.carnet.conduites++; this.carnet.kmConduits += C.km; if (bilan(C).etoiles === 3) this.carnet.parfaites++; } return null; }
     if (C.phase === 'pret') {
       if (C.inc?.k === 'porte') { if (++C.inc.coups < 2) return null; C.inc.etat = 1; suivre(C, t.s, t.v, 0, this.time); } else if (coince(C, this.typeOf(t), this.time)) return null; // une porte bloquée : on rouvre, puis on referme
       this.leave(t); if (t.st as Train['st'] === 'run') { C.phase = 'route'; C.depuis = this.time; } return null;
@@ -593,7 +593,7 @@ export class Sim {
     return C.phase === 'route' ? tr`Arrête-toi d’abord au repère` : C.phase === 'attente' ? tr`Ce n’est pas encore l’heure` : tr`Le départ n’est pas encore autorisé`;
   }
   private mine(t: Train) { const C = this.cond; return C && C.id === t.id && C.phase !== 'fin' ? C : null; }
-  private attends(t: Train) { const C = this.cond!, ok = this.libre(t); if (C.phase === 'attente') { C.phase = 'echange'; C.depuis = this.time; } if (ok && C.phase === 'echange') { C.phase = 'pret'; C.depuis = this.time; } else if (!ok && C.phase === 'pret') C.phase = 'echange'; }
+  private attends(t: Train) { const C = this.cond!, ok = this.libre(t); if (C.phase === 'attente') { C.phase = 'echange'; C.depuis = this.time; } if (ok && C.phase === 'echange') { C.phase = 'pret'; C.depuis = this.time; } else if (!ok && C.phase === 'pret') C.phase = 'echange'; if (!ok && this.time > t.sched + this.path(t)!.dep[t.stop - 1] + 1) C.perdu += this.dt; }
   /** Portes ouvertes d'office après un moment à quai, et abandon si le train n'existe plus. */
   private veille() {
     const C = this.cond!, t = this.byId.get(C.id); if (!t || t.st === 'depot' || t.st === 'um') { if (C.phase !== 'fin') this.cond = null; return; } if (C.phase === 'fin') return; if (t.dir > 1) { this.cond = null; return; }
@@ -628,11 +628,11 @@ export class Sim {
   private run(t: Train, dt: number) {
     const l = this.lines.get(t.line)!, p = this.path(t)!, T = this.typeOf(t), E = this.env, end = stopFront(p, t.stop, T.len), b = T.b * E.grip, brake = (t.v * t.v) / (2 * b * 0.86), C = this.mine(t);
     const ok = t.ma >= end || this.extend(t, p, T, Math.min(end, t.s + brake * 1.15 + (C ? t.v * 14 + 700 : t.v * 4 + 60)), t.wait > 1500 || (t.v < 0.2 && this.pass.delete(t.id)));
-    const stopEnd = p.els[p.stopEl[t.stop]].s1, lim = Math.min(end, t.ri >= p.els.length || t.ma >= stopEnd ? end : Math.max(t.s, t.ma - 3));
+    const stopEnd = p.els[p.stopEl[t.stop]].s1, mur = C ? retenu(C, p, t.s, t.v, brake, end, this.time) : null, lim = Math.min(end, t.ri >= p.els.length || t.ma >= stopEnd ? end : Math.max(t.s, t.ma - 3), mur !== null ? Math.max(t.s, mur - 3) : Infinity);
     E.power = t.limp ? 0.5 : 1; E.vmax = ((t.limp ? Math.min(80, T.v) : T.v) * this.sky) / 3.6;
     E.vmax = Math.min(E.vmax, this.aiguilles(t, T, b, t.s));
     if (t.brk) { if (this.time < t.brk) { E.vmax = 0; t.why = tr`panne`; } else { t.brk = 0; t.limp = true; t.why = ''; } }
-    const gare = lim >= end; if (C) { C.ferme = ok || gare ? null : t.ma; C.repere = end; suivre(C, t.s, t.v, T.len, this.time); appeler(C, T, p, t.s, t.v, end, this.time); } const ds = C ? piloter(C, T, p, t, gare ? Math.min(p.L, end + APRES) : lim, gare, dt, E) : drive(T, p, t, lim, dt, E);
+    const gare = lim >= end; if (C) { C.ferme = mur !== null && (ok || mur < t.ma) ? mur : ok || gare ? null : t.ma; C.repere = end; suivre(C, t.s, t.v, T.len, this.time); appeler(C, T, p, t.s, t.v, end, this.time); } const ds = C ? piloter(C, T, p, t, gare ? Math.min(p.L, end + APRES) : lim, gare, dt, E) : drive(T, p, t, lim, dt, E); if (C) this.excuse(C, t, p, T, dt);
     if (!ok && t.v < 0.2) this.stuck(t); else if (t.v > 1) t.wait = 0;
     if (ds) {
       const c = (ds / 1000) * T.km; l.cost += c * MONTH; this.book('trains', -c * MONTH); t.km += ds / 1000; const R = ligne(this.carnet, l.type, this.day); R.km += (ds / 1000) * (1 + t.um.length); if (t.v * 3.6 > R.v) R.v = t.v * 3.6;
@@ -641,6 +641,8 @@ export class Sim {
     this.release(t, t.s - T.len);
     if (!C && (end - t.s < 0.15 || (end - t.s < 0.8 && dt > 0.5))) this.arrive(t, l, p, T, end);
   }
+  /** Temps perdu sans que le conducteur y soit pour rien : signaux fermés, incidents, mauvais temps. */
+  private excuse(C: Conduite, t: Train, p: Path, T: TrainType, dt: number) { const v = Math.min(vmaxAt(p, t.s), T.v / 3.6); if (C.ferme !== null || C.inc) C.perdu += dt * (1 - Math.min(1, t.v / Math.max(3, v))); if (t.v > 1) C.perdu += dt * (1 - this.sky + (1 - this.env.grip) * 0.2); }
   /** Vitesse permise par les aiguilles de gare prises en voie déviée, à l'abscisse x (m/s). */
   private aiguilles(t: Train, T: TrainType, b: number, x: number) { let v = 999; for (const q of t.vq) if (q.dv) { const Y = this.net.layout(this.net.stations.get(q.st)!), z0 = q.s - Y.u1 - Y.throat, vt = (T.modes[0] === 'rail' ? 40 : 25) / 3.6; if (x - T.len < q.end) v = Math.min(v, x >= z0 ? vt : Math.sqrt(vt * vt + 2 * b * 0.86 * (z0 - x))); } return v; }
   /** Vitesse permise à un train à l'abscisse x, météo et aiguilles comprises (m/s). */

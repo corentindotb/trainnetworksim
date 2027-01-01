@@ -6,10 +6,10 @@ import { vmaxAt, type Body, type Env, type Path } from './routing';
 
 /** facile : le jeu aide pour la vitesse et les arrêts ; normal : le joueur respecte seul signaux et limites ; expert : freins lents, veille, aucune aide. */
 export type Niveau = 'facile' | 'normal' | 'expert';
-export const NIVEAUX: { id: Niveau; nom: string; desc: string; points: number }[] = [
-  { id: 'facile', nom: tr`Facile`, desc: tr`La vitesse conseillée est affichée, la voie se colore où freiner, et le train freine en douceur si tu oublies.`, points: 1 },
-  { id: 'normal', nom: tr`Normal`, desc: tr`À toi de respecter les signaux et les limites. Le contrôle de vitesse t’arrête si tu vas trop vite.`, points: 1.25 },
-  { id: 'expert', nom: tr`Expert`, desc: tr`Freins lents à agir, roues qui patinent, veille à tenir, et seulement la voie, les panneaux et l’horaire pour te guider.`, points: 1.6 },
+export const NIVEAUX: { id: Niveau; nom: string; desc: string }[] = [
+  { id: 'facile', nom: tr`Facile`, desc: tr`La vitesse conseillée est affichée, la voie se colore où freiner, et le train freine en douceur si tu oublies.` },
+  { id: 'normal', nom: tr`Normal`, desc: tr`À toi de respecter les signaux et les limites. Le contrôle de vitesse t’arrête si tu vas trop vite.` },
+  { id: 'expert', nom: tr`Expert`, desc: tr`Freins lents à agir, roues qui patinent, veille à tenir, et seulement la voie, les panneaux et l’horaire pour te guider.` },
 ];
 /** Cabines : une par famille de matériel. lag : secondes avant que l'effort demandé agisse en niveau expert. */
 export type Famille = 'tram' | 'metro' | 'regional' | 'tgv' | 'loco';
@@ -23,13 +23,13 @@ export type Phase = 'attente' | 'route' | 'quai' | 'echange' | 'pret' | 'fin';
 export interface Conduite {
   id: number; niveau: Niveau; cmd: number; eff: number; secours: boolean; phase: Phase; depuis: number; // rame de tête ; manette de −1 (frein) à 1 (traction) ; effort qui agit vraiment ; poignée d'urgence ; début de la phase
   urg: '' | 'vitesse' | 'signal' | 'quai' | 'joueur' | 'veille' | 'obstacle'; ferme: number | null; repere: number | null; // cause du freinage d'urgence ; signal fermé devant ; point d'arrêt à quai
-  base: number; arrets: { st: number; ecart: number; retard: number }[]; urgs: number; vite: number; rude: number; km: number; t0: number; vmax: number; // retard au moment de prendre les commandes, arrêts marqués, secondes de survitesse et de freinage brutal
+  base: number; perdu: number; arrets: { st: number; ecart: number; retard: number }[]; urgs: number; vite: number; rude: number; km: number; t0: number; vmax: number; // retard au moment de prendre les commandes, temps perdu sans faute du conducteur, arrêts marqués, secondes de survitesse et de freinage brutal
   auto: boolean; trop: boolean; patine: boolean; confort: number; veille: number; rythme: number; cran: number; // freinage automatique en cours ; alarme de vitesse ; roues qui patinent ; confort de 0 à 100 ; secondes sans geste ; vitesse du temps ; attente au neutre
-  inc: Incident | null; faits: { k: Incident['k']; bien: boolean }[]; prevus: Prevu[]; prochain: number; // incident en cours, incidents passés, incidents écrits d'avance, kilomètre du prochain au hasard
+  inc: Incident | null; faits: { k: Incident['k']; bien: boolean }[]; prevus: Prevu[]; prochain: number; barre: { s: number; t: number } | null; // incident en cours, incidents passés, incidents écrits d'avance, kilomètre du prochain au hasard, signal gardé fermé
 }
 /** On ouvre les portes si l'avant du train est à moins de cette distance du repère (m). */
 export const AVANT = 12, APRES = 15, VEILLE = 50, REPIT = 6;
-export const prendre = (id: number, phase: Phase, t: number, retard: number, niveau: Niveau = 'normal', hasard = false): Conduite => ({ id, niveau, cmd: phase === 'route' ? 0 : -0.5, eff: phase === 'route' ? 0 : -0.5, secours: false, phase, depuis: t, urg: '', ferme: null, repere: null, base: Math.max(0, retard), arrets: [], urgs: 0, vite: 0, rude: 0, km: 0, t0: t, vmax: 0, auto: false, trop: false, patine: false, confort: 100, veille: 0, rythme: 1, cran: 0, inc: null, faits: [], prevus: [], prochain: hasard ? 1.5 + Math.random() * 3.5 : Infinity });
+export const prendre = (id: number, phase: Phase, t: number, retard: number, niveau: Niveau = 'normal', hasard = false): Conduite => ({ id, niveau, cmd: phase === 'route' ? 0 : -0.5, eff: phase === 'route' ? 0 : -0.5, secours: false, phase, depuis: t, urg: '', ferme: null, repere: null, base: Math.max(0, retard), perdu: 0, arrets: [], urgs: 0, vite: 0, rude: 0, km: 0, t0: t, vmax: 0, auto: false, trop: false, patine: false, confort: 100, veille: 0, rythme: 1, cran: 0, inc: null, faits: [], barre: null, prevus: [], prochain: hasard ? 1.5 + Math.random() * 3.5 : Infinity });
 
 /** Déplace la manette tant que la touche est tenue : une seconde et demie d'un bout à l'autre, avec un cran au neutre. */
 export function tenir(C: Conduite, sens: 1 | -1, dt: number) {
@@ -82,7 +82,7 @@ const moy = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length
 export const ETOILES_CONDUITE = [60, 78, 90];
 /** Note d'un trajet, sur 100. */
 export function bilan(C: Conduite): BilanConduite {
-  const e = moy(C.arrets.map((q) => Math.abs(q.ecart))), perdu = C.faits.length * 75, r = C.arrets.map((q) => Math.max(0, q.retard - C.base - perdu)), pire = Math.max(0, ...r), f = (n: number) => nombre(n, 1), rate = C.faits.filter((q) => !q.bien).length;
+  const e = moy(C.arrets.map((q) => Math.abs(q.ecart))), r = C.arrets.map((q) => Math.max(0, q.retard - C.base)), pire = Math.max(0, ...r), f = (n: number) => nombre(n, 1), rate = C.faits.filter((q) => !q.bien).length;
   const notes: Note[] = [
     { nom: tr`Ponctualité`, sur: 35, pts: 35 * lim(moy(r.map((x) => lim(1 - (x - 30) / 210)))), mot: pire < 60 ? tr`à l’heure partout` : tr`jusqu’à ${Math.round(pire / 60)} min perdues` },
     { nom: tr`Arrêts à quai`, sur: 25, pts: 25 * lim(moy(C.arrets.map((q) => lim(1.1 - Math.abs(q.ecart) / 10)))), mot: tr`${f(e)} m du repère en moyenne` },

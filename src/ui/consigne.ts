@@ -29,7 +29,7 @@ export function consigne(s: Sim, t: Train, C: Conduite, c: Conseil): Consigne {
   if (q?.k === 'travaux') return t.s < q.s ? { t: tr`Travaux dans ${loin(q.s - t.s)} : ralentis à ${kmh(q.v)} km/h`, ton: 'att', g: aide && v > c.v + 0.5 ? 'freiner' : undefined } : { t: tr`Zone de travaux : ${kmh(q.v)} km/h au plus`, ton: 'att' };
   if (v < 0.1 && C.ferme !== null && C.ferme - t.s < 60) return { t: t.why ? tr`Signal fermé (${t.why}) : attends qu’il s’ouvre` : tr`Signal fermé : attends qu’il s’ouvre`, ton: 'att' };
   if (v < 0.1 && d < -APRES) return { t: tr`Arrêt manqué de ${loin(-d)}`, ton: 'mal' };
-  if (v < 0.1) return { t: d < 260 && t.s > T.len + 80 ? tr`Avance encore de ${nombre(Math.max(1, Math.round(d)))} m jusqu’au repère` : C.patine ? tr`Les roues patinent : pousse moins fort` : tr`Pousse la manette pour démarrer`, ton: 'fort', g: 'tirer' };
+  if (v < 0.1) return { t: d < 260 && t.s > stopFront(p, t.stop - 1, T.len) + 20 ? tr`Avance encore de ${nombre(Math.max(1, Math.round(d)))} m jusqu’au repère` : C.patine ? tr`Les roues patinent : pousse moins fort` : tr`Pousse la manette pour démarrer`, ton: 'fort', g: 'tirer' };
   if (expert) return { t: C.patine ? tr`Les roues patinent` : '', ton: C.patine ? 'att' : '' };
   if (C.patine) return { t: C.cmd > 0 ? tr`Les roues patinent : pousse moins fort` : tr`Les roues glissent : freine moins fort`, ton: 'att' };
   const B = c.but, vers = !B ? '' : B.cause === 'arret' ? tr`arrêt à ${nom} dans ${loin(B.d)}` : B.cause === 'signal' ? tr`signal fermé à ${loin(B.d)}` : tr`limite ${kmh(B.v)} km/h à ${loin(B.d)}`;
