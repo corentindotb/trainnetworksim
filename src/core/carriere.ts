@@ -46,7 +46,7 @@ export const gares = (s: Sim) => new Set([...s.lines.values()].filter((l) => l.a
 export function etapesDe(r: Region): Etape[] {
   const g = !!r.grand, A = ampleur(r.id), M = g ? 6 : 1, pax = (id: string, f: number, min: number, prime: number): Etape => { const but = Math.max(min, rond(A * f)); return { id, text: `${nf(but)} voyageurs par jour`, but, prime: prime * M * 1e6, val: (s) => hier(s)?.pax ?? 0, dit: (v) => nf(v) }; };
   const gain = (id: string, M0: number, prime: number): Etape => ({ id, text: `${nf(M0)} M€ de bénéfice par mois`, but: M0 * 1e6, prime: prime * M * 1e6, val: (s) => (s.lines.size ? (benefice(s) ?? 0) : 0), dit: (v) => `${nf(v / 1e6)} M€` }), min = Math.max(7000, rond(A * 0.12)), n = g ? 15 : Math.min(25, Math.floor(r.real.stations.filter((q) => q.mode === 'rail').length * 0.6));
-  return [pax('v1', 0.03, 6000, 20), pax('v2', 0.2, 9000, 40), pax('v3', 0.5, 12000, 80), pax('v4', 1, 15000, 120), { id: 'gares', text: `${n} gares desservies`, but: n, prime: 30 * M * 1e6, val: gares, dit: (v) => nf(v) },
+  return [pax('v1', 0.035, 6500, 20), pax('v2', 0.2, 9000, 40), pax('v3', 0.5, 12000, 80), pax('v4', 1, 15000, 120), { id: 'gares', text: `${n} gares desservies`, but: n, prime: 30 * M * 1e6, val: gares, dit: (v) => nf(v) },
     { id: 'heure', text: `90 % de trains à l’heure, avec ${nf(min)} voyageurs`, but: 90, prime: 20 * M * 1e6, val: (s) => { const h = hier(s); return h && h.pax >= min ? h.punct * 100 : 0; }, dit: (v) => (v ? `${nf(v)} %` : 'pas assez de voyageurs') },
     gain('g1', g ? 6 : Math.max(0.3, Math.round(A / 2e5 * 10) / 10), 20), gain('g2', g ? 25 : Math.max(0.6, Math.round(A / 2.5e4 * 10) / 10), 60)];
 }

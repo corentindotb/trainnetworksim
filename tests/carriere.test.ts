@@ -29,7 +29,7 @@ describe('Licences', () => {
 describe('Première ligne', () => {
   test.each(IDS)('%s', (id) => {
     const r = lire(id), s = partie(r, r.grand ? GRAND : []); expect(amorcer(s)).toBeNull(); const l = [...s.lines.values()][0], m0 = s.money; expect(l.error).toBeFalsy(); expect(l.fleet).toBeGreaterThan(0); expect(l.fleet).toBe(s.needed(l)); expect(s.money).toBe(s.diff.money);
-    jusqu(s, 2); expect(s.hist[1].pax).toBeGreaterThan(1500); expect(m0 - s.money).toBeLessThan(m0 * 0.02); const E = etapesDe(r); expect(new Set(E.map((e) => e.id)).size).toBe(8); expect(E.filter((e) => e.id.startsWith('v')).map((e) => e.but)).toEqual(E.filter((e) => e.id.startsWith('v')).map((e) => e.but).sort((a, b) => a - b));
+    jusqu(s, 2); expect(s.hist[1].pax).toBeGreaterThan(1500); expect(s.hist[1].pax).toBeLessThan(etapesDe(r)[0].but); expect(m0 - s.money).toBeLessThan(m0 * 0.02); const E = etapesDe(r); expect(new Set(E.map((e) => e.id)).size).toBe(8); expect(E.filter((e) => e.id.startsWith('v')).map((e) => e.but)).toEqual(E.filter((e) => e.id.startsWith('v')).map((e) => e.but).sort((a, b) => a - b));
   }, 20000);
 });
 
