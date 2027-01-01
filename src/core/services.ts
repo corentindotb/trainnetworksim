@@ -124,10 +124,14 @@ export const PERMIS = (): Permis => ({ lecons: [], notes: {}, km: 0 });
 export const VALEUR: Record<Niveau, number> = { facile: 0, normal: 1, expert: 2 };
 export const pointsDe = (n: Permis['notes'][string] | undefined) => (n && n.etoiles ? n.etoiles + VALEUR[n.niveau] : 0);
 export const points = (p: Permis) => Object.values(p.notes).reduce((a, n) => a + pointsDe(n), 0) + (LECONS.every((l) => p.lecons.includes(l.id)) ? 3 : 0);
+type Resultat = Permis['notes'][string];
+const depasse = (n: Resultat, a: Resultat | undefined) => !a || pointsDe(n) > pointsDe(a) || (pointsDe(n) === pointsDe(a) && n.total > a.total);
+/** Deux carnets en un : toutes les leçons, et le meilleur résultat de chaque service. */
+export const reunirPermis = (a: Permis, b: Permis): Permis => { const notes = { ...a.notes }; for (const [k, n] of Object.entries(b.notes)) if (depasse(n, notes[k])) notes[k] = n; return { lecons: [...new Set([...a.lecons, ...b.lecons])], notes, km: Math.max(a.km, b.km) }; };
 export const ouvert = (p: Permis, g: Grade) => points(p) >= g.pts;
 /** Grade atteint, et le suivant. */
 export const gradeDe = (p: Permis) => { const i = GRADES.reduce((a, g, k) => (ouvert(p, g) ? k : a), 0); return { g: GRADES[i], suite: GRADES[i + 1] ?? null }; };
 /** Inscrit un résultat ; renvoie le grade qui vient de s'ouvrir, s'il y en a un. */
 export function inscrireService(p: Permis, id: string, C: Conduite): { mieux: boolean; grade: Grade | null } {
-  const B = bilan(C), n = { total: B.total, etoiles: B.etoiles, niveau: C.niveau }, a = p.notes[id], avant = gradeDe(p).g, mieux = !a || pointsDe(n) > pointsDe(a) || (pointsDe(n) === pointsDe(a) && n.total > a.total); p.km += C.km; if (mieux) p.notes[id] = n; const g = gradeDe(p).g; return { mieux, grade: g !== avant ? g : null };
+  const B = bilan(C), n = { total: B.total, etoiles: B.etoiles, niveau: C.niveau }, a = p.notes[id], avant = gradeDe(p).g, mieux = depasse(n, a); p.km += C.km; if (mieux) p.notes[id] = n; const g = gradeDe(p).g; return { mieux, grade: g !== avant ? g : null };
 }

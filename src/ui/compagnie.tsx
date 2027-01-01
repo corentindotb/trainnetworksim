@@ -11,6 +11,8 @@ export const compagnie = (): Compagnie | null => { try { return JSON.parse(local
 const garder = (c: Compagnie | null) => { try { if (c) localStorage.setItem(KEY, JSON.stringify(c)); else localStorage.removeItem(KEY); } catch { /* stockage plein : la partie continue */ } return c; };
 export const creer = (nom: string, liv: Livery | null, region: string) => garder(fonder(nom, liv, region, Date.now()))!;
 export const dissoudre = () => garder(null);
+/** Met une autre compagnie à la place ; contrairement à la sauvegarde courante, un échec se signale. */
+export const remplacer = (c: Compagnie) => localStorage.setItem(KEY, JSON.stringify(c));
 /** Change la compagnie enregistrée ; f renvoie false pour renoncer. */
 export function modifier(f: (c: Compagnie) => void | boolean): Compagnie | null { const c = compagnie(); if (!c || f(c) === false) return c; return garder(c); }
 /** Reporte les progrès de la partie sur la compagnie ; renvoie ce qu'il faut annoncer. */

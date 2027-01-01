@@ -9,8 +9,9 @@ W.localStorage = { getItem: (k: string) => L.get(k) ?? null, setItem: (k: string
 W.matchMedia = () => ({ matches: false }); W.document = { documentElement: { dataset: {}, style: { setProperty() {} } } };
 W.window = { bureau: { zoom() {}, read: async (id: string) => { const v = F.get(id); if (v === undefined) throw new Error('absent'); return v; }, write: async (id: string, m: string | null, d: string) => { F.set(id, d); if (m) M.set(id, m); } } };
 W.fetch = async (u: string) => { const f = `public/${String(u).replace(/^\.?\//, '')}`; return existsSync(f) ? new Response(readFileSync(f)) : new Response('', { status: 404 }); };
-const { ACTIONS, acte, donner, ecrit, permise, touche } = await import('../src/ui/touches'), { remettre, settings } = await import('../src/ui/settings'), { dupliquer, emballer, importer, renommer } = await import('../src/ui/parties'), { JEUX } = await import('../src/ui/couleurs');
+const { ACTIONS, acte, donner, ecrit, permise, touche } = await import('../src/ui/touches'), { remettre, settings } = await import('../src/ui/settings'), { dupliquer, emballerPartie, importer, lire, renommer } = await import('../src/ui/parties'), { JEUX } = await import('../src/ui/couleurs');
 const meta = (o: Partial<SaveMeta> = {}): SaveMeta => ({ id: 'p-1', name: 'Mon réseau', region: 'strasbourg', regionName: 'Strasbourg', diff: 'confort', day: 3, money: 1e9, when: 1, km: 100, lines: 1, ...o }) as SaveMeta, partie = gunzipSync(readFileSync('tests/donnees/partie-0.1.0.bin')).toString();
+const recevoir = async (b: Blob) => importer(await lire(b));
 
 describe('touches', () => {
   beforeEach(() => remettre(['touches']));
@@ -24,11 +25,11 @@ describe('touches', () => {
 describe('parties', () => {
   beforeEach(() => { F.clear(); M.clear(); F.set('p-1', partie); });
   it('se renomme et se copie sans toucher à l’original', async () => { await renommer(meta(), 'Alsace'); expect(JSON.parse(M.get('p-1')!).name).toBe('Alsace'); const c = await dupliquer(meta()); expect(c.id).not.toBe('p-1'); expect(F.get(c.id)).toBe(partie); expect(F.get('p-1')).toBe(partie); });
-  it('un fichier exporté se réimporte à l’identique, à côté de l’original', async () => { const n = await importer(await emballer(meta())); expect(n.id).not.toBe('p-1'); expect(n.name).toBe('Mon réseau'); expect(F.get(n.id)).toBe(partie); expect(F.size).toBe(2); });
+  it('un fichier exporté se réimporte à l’identique, à côté de l’original', async () => { const n = await recevoir(await emballerPartie(meta())); expect(n.id).not.toBe('p-1'); expect(n.name).toBe('Mon réseau'); expect(F.get(n.id)).toBe(partie); expect(F.size).toBe(2); });
   it('refuse un fichier étranger, abîmé, d’une version future ou une carrière', async () => {
     const gz = async (o: unknown) => new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip'))).blob(), bon = { jeu: 'grand-reseau', format: 1, version: '1.0.0', meta: meta(), partie };
-    await expect(importer(new Blob(['bonjour']))).rejects.toThrow(/pas une partie/); await expect(importer(await gz({ ...bon, jeu: 'autre' }))).rejects.toThrow(/pas une partie/); await expect(importer(await gz({ ...bon, format: 99 }))).rejects.toThrow(/plus récente/);
-    await expect(importer(await gz({ ...bon, partie: '{"net":1}' }))).rejects.toThrow(/abîmé/); await expect(importer(await gz({ ...bon, meta: meta({ region: '../autre' }) }))).rejects.toThrow(/lieu inconnu/); await expect(importer(await gz({ ...bon, meta: { ...meta(), car: 'x' } }))).rejects.toThrow(/carrière/); expect(F.size).toBe(1);
+    await expect(recevoir(new Blob(['bonjour']))).rejects.toThrow(/pas un fichier/); await expect(recevoir(await gz({ ...bon, jeu: 'autre' }))).rejects.toThrow(/pas un fichier/); await expect(recevoir(await gz({ ...bon, format: 99 }))).rejects.toThrow(/plus récente/);
+    await expect(recevoir(await gz({ ...bon, partie: '{"net":1}' }))).rejects.toThrow(/abîmé/); await expect(recevoir(await gz({ ...bon, meta: meta({ region: '../autre' }) }))).rejects.toThrow(/lieu inconnu/); await expect(recevoir(await gz({ ...bon, meta: { ...meta(), car: 'x' } }))).rejects.toThrow(/carrière/); expect(F.size).toBe(1);
   });
 });
 

@@ -1,5 +1,6 @@
 // Conducteur de train : l'école et la carrière, au menu puis à bord.
 import { tr, trx } from '../core/langue';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { TRAIN } from '../core/catalog';
 import { bilan, NIVEAUX, type Niveau } from '../core/conduite';
@@ -34,9 +35,9 @@ export function clore(g: Game): void {
 
 // ───────── Au menu ─────────
 /** Colonne de gauche : où en est le conducteur, l'école, puis les grades. */
-export function Colonne({ id, set }: { id: string; set: (id: string) => void }) {
+export function Colonne({ id, set, outils }: { id: string; set: (id: string) => void; outils: ComponentChildren }) {
   const p = permis(), { g, suite } = gradeDe(p), n = points(p), faites = LECONS.filter((l) => p.lecons.includes(l.id)).length;
-  return <><div class="cie"><b>{g.nom}</b><div class="rang"><small>{pl(n, tr`point`, tr`points`)}{suite && tr`, encore ${suite.pts - n} pour devenir « ${suite.nom} »`}</small>{p.km >= 1 && <small>{tr`${nf(p.km)} km conduits`}</small>}</div></div>
+  return <><div class="cie"><b>{g.nom}</b><div class="rang"><small>{pl(n, tr`point`, tr`points`)}{suite && tr`, encore ${suite.pts - n} pour devenir « ${suite.nom} »`}</small>{p.km >= 1 && <small>{tr`${nf(p.km)} km conduits`}</small>}</div>{outils}</div>
     <ol class="plan-ligne grades"><li class={id === ECOLE ? 'on' : ''} style={{ '--i': 0 }}><button aria-pressed={id === ECOLE} onClick={() => set(ECOLE)}><b>{tr`École de conduite`}</b><span>{faites} / {LECONS.length}</span></button></li>
       {GRADES.map((q, i) => { const on = ouvert(p, q), e = q.services.reduce((a, x) => a + (p.notes[x.id]?.etoiles ?? 0), 0); return <li key={q.id} class={`${id === q.id ? 'on' : ''}${on ? '' : ' ferme'}`} style={{ '--i': i + 1 }}><button aria-pressed={id === q.id} onClick={() => set(q.id)}><b>{q.nom}</b><span>{on ? <em class="total">★ {e} / {q.services.length * 3}</em> : tr`à ${q.pts} points`}</span></button></li>; })}</ol></>;
 }

@@ -44,6 +44,8 @@ const hier = (s: Sim) => s.hist[s.hist.length - 1];
 const ampleur = (region: string) => Math.max(15000, ...DEFIS.filter((d) => d.region === region).flatMap((d) => d.buts).map((b) => (b.k === 'voyageurs' ? b.n : 0)));
 /** Gares où un train de voyageurs s'est arrêté hier. */
 export const gares = (s: Sim) => new Set([...s.lines.values()].filter((l) => l.active && !l.error && l.tripsY && !TRAIN[l.type].fret).flatMap((l) => l.eff)).size;
+/** Les étapes d'une région, dans l'ordre : les mêmes partout, seuls les buts changent. */
+export const ETAPES = ['v1', 'v2', 'v3', 'v4', 'gares', 'heure', 'g1', 'g2'];
 export function etapesDe(r: Region): Etape[] {
   const g = !!r.grand, A = ampleur(r.id), M = g ? 6 : 1, pax = (id: string, f: number, min: number, prime: number): Etape => { const but = Math.max(min, rond(A * f)); return { id, text: tr`${nf(but)} voyageurs par jour`, but, prime: prime * M * 1e6, val: (s) => hier(s)?.pax ?? 0, dit: (v) => nf(v) }; };
   const gain = (id: string, M0: number, prime: number): Etape => ({ id, text: tr`${nf(M0)} M€ de bénéfice par jour`, but: M0 * 1e6, prime: prime * M * 1e6, val: (s) => (s.lines.size ? (benefice(s) ?? 0) : 0), dit: (v) => (v < 0 ? '-' : '') + tr`${nf(Math.abs(v) / 1e6)} M€` }), min = Math.max(7000, rond(A * 0.12)), n = g ? 15 : Math.min(25, Math.floor(r.real.stations.filter((q) => q.mode === 'rail').length * 0.6));

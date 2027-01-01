@@ -35,6 +35,7 @@ npm start
 - **46 matériels**, du Citadis au TGV M, dont 10 pour le fret et 2 trains de nuit, dessinés en 2,5D d'après leurs vraies caisses, avec livrées à personnaliser. Leurs caractéristiques sont arrondies ; les prix et les coûts sont des valeurs de jeu.
 - **À bord** : suis un train en 3D depuis la cabine, l'extérieur ou le bord de la voie, regarde à l'intérieur, ou prends les commandes. Décor tiré de la vraie carte, cinq cabines aux commandes animées, clavier et souris, trois niveaux d'aide, météo, incidents et note à l'arrivée.
 - **Conducteur de train** : une école en cinq leçons, puis seize services sur de vraies lignes, du tramway au TGV, avec des étoiles et cinq grades.
+- **Carrières en fichier** : la compagnie avec toutes ses parties, ou les résultats du conducteur, s'exportent et s'importent depuis leur page du menu. Une compagnie importée remplace l'actuelle, après confirmation ; pour le conducteur, le meilleur résultat est gardé.
 - **Gares** : foule visible sur les quais, bâtiments, commerces, parkings et escaliers à aménager.
 - **Musée et succès** : un album de tous les trains que tu as fait rouler, avec leurs records, et 35 succès à récompenser par 79 trophées de bronze, de fer et d'or, toutes parties réunies.
 - **Marche réaliste** : accélération et freinage propres à chaque rame, ralentissement en courbe, en ville, aux aiguilles et à l'entrée des terminus.
