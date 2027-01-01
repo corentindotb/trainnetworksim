@@ -17,7 +17,7 @@ export const voixTrain = (id: string, v: number): Passe => { const T = TRAIN[id]
 
 export class Ecoute {
   private L = Object.fromEntries([...LIEU.map((n) => [n, new Boucle(n, 'ambiance', 0.9)]), ...PASSE.map((n) => [n, new Boucle(n, 'trains', 0.25)]), ...DEDANS.map((n) => [n, new Boucle(n, 'trains', 0.35)])]) as Record<Lieu | Passe | Dedans, Boucle>;
-  private moteur = new Traction(); private acc = 0; private n = -1; private vus = new Map<number, { st: Train['st']; frein: boolean; dit: number }>(); private dit = 0; private orage = 8; private phase = ''; private urg = ''; private alerte = -1; private attente = 0;
+  private moteur = new Traction(); private acc = 0; private n = -1; private vus = new Map<number, { st: Train['st']; frein: boolean; dit: number }>(); private dit = 0; private orage = 8; private phase = ''; private urg = ''; private inc = 0; private patine = false; private alerte = -1; private attente = 0;
   constructor(private g: Game) {}
   couper() { for (const b of Object.values(this.L)) b.couper(); this.moteur.couper(); }
   private vu(t: Train) { let q = this.vus.get(t.id); if (!q) this.vus.set(t.id, (q = { st: t.st, frein: false, dit: -1 })); return q; }
@@ -25,16 +25,16 @@ export class Ecoute {
   tic(dt: number) {
     this.acc += dt; this.dit -= dt; this.attente -= dt; if (this.acc < 0.12) return; const pas = this.acc; this.acc = 0;
     const g = this.g, s = g.sim, c = g.cam, k = Math.log10(c.k), voile = g.menu || g.graph || g.gare || g.panel === 'fleet' || g.panel === 'plan' || g.panel === 'musee' ? 0.35 : 1, lent = g.speed > 0 && g.speed < 3 && !s.over, file = g.speed > 3 ? 0.3 : g.speed === 3 ? 0.7 : 1;
-    const bas = smooth(-1.6, -0.1, k), sol = smooth(-0.75, 0.15, k), dehors = (g.bord ? 0.22 : 1) * voile;
+    const bas = smooth(-1.6, -0.1, k), sol = smooth(-0.75, 0.15, k), plein = !!g.bord && (g.vue === 'dehors' || g.vue === 'voie'), dehors = (g.bord && !plein ? 0.22 : 1) * voile;
     // en temps très accéléré, les jours défilent : on garde un fond égal au lieu de faire clignoter la nuit
     const cible = g.speed > 3 ? 0.3 : nightAt(s.hour); this.n = this.n < 0 ? cible : this.n + (cible - this.n) * lim(pas * 1.5);
     const n = this.n, R = Math.min(c.w, c.h) / 2 / c.k; let d = 0, eau = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const x = c.x + i * R * 0.6, y = c.y + j * R * 0.6; if (s.terrain.isWater(x, y)) eau++; else d += s.terrain.dens(x, y); }
-    const ville = urbain(d / Math.max(1, 9 - eau)) * (1 - (eau / 9) * 0.7), mer = smooth(0.2, 0.75, eau / 9), temps = s.events.find((e) => e.on && (e.k === 'pluie' || e.k === 'neige' || e.k === 'tempete'))?.k, pluie = temps === 'pluie' ? 0.8 : temps === 'tempete' ? 1 : 0, calme = (1 - ville) * (1 - mer * 0.7) * (temps ? 0.3 : 1);
+    const ville = urbain(d / Math.max(1, 9 - eau)) * (1 - (eau / 9) * 0.7), mer = smooth(0.2, 0.75, eau / 9), temps = s.temps ? s.temps.k : s.events.find((e) => e.on && (e.k === 'pluie' || e.k === 'neige' || e.k === 'tempete'))?.k, pluie = temps === 'pluie' ? 0.8 : temps === 'tempete' ? 1 : 0, calme = (1 - ville) * (1 - mer * 0.7) * (temps ? 0.3 : 1);
     const V: Record<Lieu, number> = { campagne: calme * (1 - n) * bas * 0.75, nuit: calme * n * bas * 0.7, ville: ville * (1 - n) * bas * 0.7 * (temps === 'neige' ? 0.5 : 1), 'ville-nuit': ville * n * bas * 0.6, mer: mer * bas * 0.8, pluie: pluie * (0.25 + 0.6 * bas), vent: Math.max((1 - bas) * 0.16, temps === 'tempete' ? 0.8 : temps === 'neige' ? 0.45 : 0), gare: 0 };
     // gare la plus proche du centre de l'écran
     let G: (typeof s.net.stations extends Map<number, infer S> ? S : never) | null = null, pg = 0; if (sol > 0.02) for (const S of s.net.stations.values()) { if (S.depot || S.site !== undefined) continue; const a = 1 - Math.hypot(S.x - c.x, S.y - c.y) / (R * 0.95 + S.len / 2); if (a > pg) { pg = a; G = S; } }
     const gens = G ? s.stats.get(G.id)?.n ?? 0 : 0; if (G && G.mode !== 'tram') V.gare = sol * Math.min(1, pg * 1.6) * (0.1 + 0.75 * lim(Math.sqrt(gens / 500)));
-    for (const q of LIEU) this.L[q].regler(V[q] * dehors);
+    for (const q of LIEU) this.L[q].regler(V[q] * (q === 'pluie' && g.bord ? Math.max(dehors, 0.55 * voile) : dehors));
     if (temps === 'tempete' && (this.orage -= pas) < 0) { this.orage = 9 + Math.random() * 22; jouer(Math.random() < 0.5 ? 'orage1' : 'orage2', { sur: 'ambiance', v: 0.7 * dehors + 0.1, x: Math.random() * 1.4 - 0.7 }); }
 
     // trains qui passent
@@ -73,10 +73,12 @@ export class Ecoute {
   private bord(lent: boolean, voile: number, file: number) {
     const g = this.g, s = g.sim, q = s.trains.find((x) => x.id === g.bord), t = q && s.leader(q), p = t && s.path(t); if (!t || !p || t.st === 'depot') { for (const b of DEDANS) this.L[b].regler(0); this.moteur.regler(0, 0); return; }
     const T = s.typeOf(t), m = T.modes[0], C = s.cond?.id === t.id && s.cond.phase !== 'fin' ? s.cond : null, v = g.speed ? t.v : 0, r = lim(v / (T.v / 3.6)), W: Record<Dedans, number> = { 'bord-train': 0, 'bord-vitesse': 0, 'bord-metro': 0, 'bord-tram': 0 }, gv = m === 'rail' ? smooth(38, 62, v) : 0, f = v < 0.3 ? 0.06 : 0.16 + 0.7 * Math.sqrt(r);
-    if (m === 'tram') W['bord-tram'] = f; else if (m === 'metro') W['bord-metro'] = f; else { W['bord-train'] = f * (1 - gv); W['bord-vitesse'] = f * gv; } for (const b of DEDANS) this.L[b].regler(W[b] * voile * file, 0.84 + 0.3 * r);
-    if (!T.elec && !T.bi) this.L.diesel.regler((C ? 0.35 : 0.18) * voile, 0.8 + 0.4 * r); const a = g.speed ? Math.max(0, C ? C.eff : t.a * 1.1) : 0; this.moteur.regler(v, v < 0.2 && !a ? 0 : (0.18 + a) * (C ? 1 : 0.55) * voile * (1 - 0.6 * r));
+    if (m === 'tram') W['bord-tram'] = f; else if (m === 'metro') W['bord-metro'] = f; else { W['bord-train'] = f * (1 - gv); W['bord-vitesse'] = f * gv; } const plein = g.vue === 'dehors' || g.vue === 'voie', k0 = plein ? 0.15 : 1; for (const b of DEDANS) this.L[b].regler(W[b] * k0 * voile * file, 0.84 + 0.3 * r);
+    if (plein) { const id = s.lines.get(t.line)!.type, n1 = voixTrain(id, v); for (const b of PASSE) this.L[b].regler(b === n1 && v > 0.3 ? (0.15 + 0.7 * lim(v / (n1 === 'tram' ? 11 : n1 === 'grande-vitesse' ? 70 : 28))) * voile * file : 0, 0.82 + 0.32 * r); }
+    if (!T.elec && !T.bi && !(plein && v > 0.3)) this.L.diesel.regler((C ? 0.35 : 0.18) * voile, 0.8 + 0.4 * r); const a = g.speed ? Math.max(0, C ? C.eff : t.a * 1.1) : 0; this.moteur.regler(v, v < 0.2 && !a ? 0 : (0.18 + a) * (C ? 1 : 0.55) * voile * (1 - 0.6 * r));
     const e = this.vu(t), ph = C ? C.phase : t.st, sur = 'trains' as const; if (ph !== this.phase) { if (this.phase && !T.fret) { if (C ? ph === 'echange' || (this.phase === 'pret' && ph === 'route') : (ph === 'dwell' || ph === 'term') && this.phase === 'run') jouer('portes', { v: 0.85, sur }); if (!C && ph === 'run' && lent && this.phase !== 'run') jouer('portes', { v: 0.7, sur }); } if (ph === 'run' || ph === 'route') e.dit = -1; this.phase = ph; }
-    if (C && C.urg !== this.urg) { if (C.urg) { jouer('alerte', { v: 0.9 }); jouer('freinage', { v: 0.8, sur }); } this.urg = C.urg; } if (!T.fret && m === 'rail' && lent && !e.frein && t.st === 'run' && t.a < -0.3 && t.v < 8 && t.v > 2.5) { e.frein = true; jouer('freinage', { v: 0.4, sur }); } if (t.v > 12) e.frein = false;
+    const inc = C?.inc && !C.inc.etat ? C.inc.t : 0; if (inc && inc !== this.inc) jouer('alerte', { v: 0.75 }); this.inc = inc;
+    if (C && C.patine && !this.patine) jouer('metal', { v: 0.35, sur }); this.patine = !!C?.patine; if (C && C.urg !== this.urg) { if (C.urg) { jouer('alerte', { v: 0.9 }); jouer('freinage', { v: 0.8, sur }); } this.urg = C.urg; } if (!T.fret && m === 'rail' && lent && !e.frein && t.st === 'run' && t.a < -0.3 && t.v < 8 && t.v > 2.5) { e.frein = true; jouer('freinage', { v: 0.4, sur }); } if (t.v > 12) e.frein = false;
     if (T.fret || !lent || t.dir > 1 || voile < 1 || !libre()) return; const L = p.stops.length - 1, nom = s.net.stations.get(p.stops[t.stop]?.st)?.name ?? '', ici = (L0: Parameters<typeof annoncer>[1]) => { e.dit = t.stop; void annoncer(g.region.id, L0, 'bord', 1.3); };
     if (t.st === 'run' && e.dit !== t.stop) { const d = stopFront(p, t.stop, T.len) - t.s, tard = d < t.v * (g.speed > 1 && !C ? 90 : 38) + 60; if (tard && t.v > 4) ici(t.stop === L ? ['prochain', { gare: nom }, 'terminus'] : ['prochain', { gare: nom }]); else if (t.stop === 1 && t.s < 260 && t.v > 3 && m === 'rail' && this.dit < 0) { this.dit = 60; void annoncer(g.region.id, ['bienvenue'], 'bord', 1); } }
   }

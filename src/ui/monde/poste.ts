@@ -68,7 +68,7 @@ export class Poste {
     }
     const pret = M.batir(oeil.p[0], oeil.p[1], oeil.a[0], oeil.a[1], this.pret < 1 ? 45 : avance > 4 ? 9 : 4); if (this.pret < 1) { this.pret = M.reste ? Math.max(this.pret, Math.min(0.99, pret)) : 1; if (this.pret < 0.97) return true; this.pret = 1; }
     this.regler(dt); const cab = dedans ? this.cab : null, haut = settings.rendu === 'leger' ? 0.6 : 1;
-    M.image(ctx, W, H, dpr, { oeil, heure: s.hour, ciel: this.ciel, t: horloge, conduit: t.id, dedans, reperes: this.rep, bouge: avance > 0, finesse: Math.min(haut, this.finesse), maxi: settings.rendu === 'leger' || !this.ombres ? 0 : 1, percee: this.cam === 'dehors' ? this.orbite.d : this.cam === 'voie' ? 60 : 0 }, cab && A ? (q) => cab.dessiner(q.g, q.P, q.regler, q.J, { A: A!, V: q.V, champ: q.champ, asp: q.asp, regard: [this.lac, SITE[F] + this.site], tete: this.tete, T, t: horloge, dt, pluie: this.ciel.pluie, neige: this.ciel.neige }) : undefined);
+    M.image(ctx, W, H, dpr, { oeil, heure: s.hour, ciel: this.ciel, t: horloge, conduit: t.id, dedans, reperes: this.rep, bouge: avance > 0, finesse: Math.min(haut, this.finesse), maxi: settings.rendu === 'leger' || !this.ombres ? 0 : 1, percee: this.cam === 'dehors' ? this.orbite.d : this.cam === 'voie' ? 60 : 0, coupe: this.cam === 'dehors' && !!M.point(t, Math.min(Ty.len * 0.5, 26))?.tun }, cab && A ? (q) => cab.dessiner(q.g, q.P, q.regler, q.J, { A: A!, V: q.V, champ: q.champ, asp: q.asp, regard: [this.lac, SITE[F] + this.site], tete: this.tete, T, t: horloge, dt, pluie: this.ciel.pluie, neige: this.ciel.neige }) : undefined);
     if (cab) this.anneaux(ctx, W, H); return true;
   }
   /** Ralentit la finesse de l'image quand l'ordinateur ne suit pas, et la rend quand il a de la marge. */

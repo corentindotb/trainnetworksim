@@ -36,7 +36,7 @@ describe('sons', () => {
   const lire = (f: string): Record<string, [number, number]> => { const b = readFileSync(`public/sons/voix/${f}.bin`), n = b.readUInt32LE(0); return JSON.parse(b.subarray(4, 4 + n).toString()); };
   it('chaque gare des cartes fournies a son nom enregistré', () => { const R: { id: string }[] = JSON.parse(readFileSync('public/regions/index.json', 'utf8')); for (const { id } of R) { const V = lire(id), S = JSON.parse(gunzipSync(readFileSync(`public/regions/${id}.bin`)).toString()).real.stations as { name: string; mode: string }[], sans = S.filter((s) => s.mode === 'rail' && !V[s.name]).map((s) => s.name); expect(sans, id).toEqual([]); } });
   it('chaque son demandé existe, et chaque fichier sert', () => {
-    const code = readdirSync('src/ui').map((f) => readFileSync(`src/ui/${f}`, 'utf8')).join('\n'), fichiers = readdirSync('public/sons').filter((f) => f.endsWith('.ogg')).map((f) => f.slice(0, -4));
+    const code = (readdirSync('src/ui', { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(`src/ui/${f}`, 'utf8')).join('\n'), fichiers = readdirSync('public/sons').filter((f) => f.endsWith('.ogg')).map((f) => f.slice(0, -4));
     const N = new Set(code.split(/\bjouer\(/).slice(1).flatMap((s) => [...s.slice(0, 160).split('{')[0].split(';')[0].matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]))); expect(N.size).toBeGreaterThan(14);
     for (const n of N) expect(fichiers, n).toContain(n); for (const f of fichiers) expect(code, f).toContain(`'${f}'`);
   });

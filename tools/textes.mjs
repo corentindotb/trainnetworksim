@@ -5,7 +5,7 @@ import { parseSync } from 'vite';
 
 const R = path.join(import.meta.dirname, '..');
 export const LANGUES = ['en', 'de', 'es', 'it', 'pt'];
-export const fichiers = () => ['src/core', 'src/ui'].flatMap((d) => readdirSync(path.join(R, d)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`));
+export const fichiers = () => ['src/core', 'src/ui'].flatMap((d) => readdirSync(path.join(R, d), { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`));
 /** Parcourt l'arbre d'un fichier ; f reçoit chaque nœud et ses parents. */
 export function parcourir(fichier, f) {
   const src = readFileSync(path.join(R, fichier), 'utf8'), voir = (n, P) => { if (!n || typeof n !== 'object') return; if (Array.isArray(n)) return n.forEach((x) => voir(x, P)); if (n.type && f(n, P, src) === false) return; for (const k in n) if (k !== 'type') voir(n[k], n.type ? [...P, n] : P); };
