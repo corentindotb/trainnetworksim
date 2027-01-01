@@ -710,6 +710,8 @@ export class Sim {
 
   // ───────── Voyageurs ─────────
   stat(id: number): StStat { let s = this.stats.get(id); if (!s) this.stats.set(id, (s = { waiting: [], n: 0, day: 0, prev: 0, lost: 0 })); return s; }
+  /** Amène des voyageurs sur les quais d'une ligne, pour un service écrit d'avance : part = remplissage visé au départ. */
+  garnir(l: Line, part: number) { const n = l.stops.length, cap = TRAIN[l.type].cap; for (let i = 0; i < n - 1; i++) { const st = this.stat(l.stops[i]), ici = cap * part * (i ? 0.3 : 1), W = Array.from({ length: n - 1 - i }, (_, j) => (j === n - 2 - i ? 2 : 1)), tot = W.reduce((a, x) => a + x, 0); W.forEach((w, j) => { const q = Math.round((ici * w) / tot), to = l.stops[i + 1 + j]; if (q) { st.waiting.push({ to, fin: to, n: q, t: this.time, pr: 0, nx: TRAIN[l.type].nuit ? l.id : undefined }); st.n += q; } }); } }
   private enqueue(st: number, fin: number, n: number, pr = 0) {
     const A = this.asg; if (!A) return; let a = A.idx.get(st), b = A.idx.get(fin); if (a === undefined || b === undefined) return;
     let h = A.hop[a * A.n + b]; for (let k = 0; h <= -2 && k < 4; k++) { a = -2 - h; if (a === b) return; h = A.hop[a * A.n + b]; }

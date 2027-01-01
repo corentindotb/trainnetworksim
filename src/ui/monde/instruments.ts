@@ -9,7 +9,7 @@ export interface Tableau {
   F: Famille; niveau: Niveau; v: number; va: number; vc: number | null; max: number; cmd: number; eff: number; // vitesse, permise, conseillée, du cadran ; manette et effort réel
   R: Ruban | null; D: number; top: number; but: number | null; frein: number; // ruban devant, longueur, vitesse du haut, distance du point d'arrêt, freinage pour la courbe (m/s²)
   heure: string; suite: { nom: string; h: string; ici: boolean }[]; retard: number; arret: string; dist: string; // fiche horaire
-  portes: boolean; cf: number; cg: number; urg: boolean; auto: boolean; patine: boolean; trop: boolean; ferme: boolean; veille: number; pret: boolean; essuie: boolean; appel: boolean; confort: number; nuit: number; clig: boolean;
+  portes: boolean; cf: number; cg: number; urg: boolean; auto: boolean; patine: boolean; adh: number; trop: boolean; ferme: boolean; veille: number; pret: boolean; essuie: boolean; appel: boolean; confort: number; nuit: number; clig: boolean;
 }
 export const COTE = 1024;
 /** Cases de l'image : x, y, largeur, hauteur. */
@@ -47,7 +47,7 @@ function fiche(g: C2, x: number, y: number, w: number, h: number, T: Tableau, pa
 }
 function etat(g: C2, x: number, y: number, w: number, h: number, T: Tableau) {
   g.fillStyle = B.nuit; g.fillRect(x, y, w, h); g.textAlign = 'left'; g.textBaseline = 'middle'; g.font = F(23); g.fillStyle = B.gris; g.fillText(tr`Effort`, x + 20, y + 30); const bx = x + 20, bw = w - 40, m = bx + bw / 2, by = y + 50; g.fillStyle = '#22323f'; rond(g, bx, by, bw, 34, 6); g.fill(); g.fillStyle = T.eff > 0 ? B.vert : T.urg ? B.rouge : B.ambre; const q = (bw / 2) * Math.abs(T.eff); g.fillRect(T.eff > 0 ? m : m - q, by + 4, q, 26); g.fillStyle = '#fff'; g.fillRect(m + (bw / 2) * T.cmd - 3, by - 5, 6, 44); g.fillStyle = B.gris; g.fillRect(m - 1, by, 2, 34);
-  const L: [string, string, string][] = [[tr`Portes`, T.portes ? tr`ouvertes` : tr`fermées`, T.portes ? B.ambre : B.encre], [tr`Cylindre de frein`, `${T.cf.toFixed(1)} bar`, T.cf > 0.2 ? B.ambre : B.encre], [tr`Conduite de frein`, `${T.cg.toFixed(1)} bar`, B.encre], [T.patine ? tr`Patinage` : tr`Adhérence`, T.patine ? tr`en cours` : tr`bonne`, T.patine ? B.rouge : B.encre]]; L.forEach(([a, b, c], i) => { const Y = y + 120 + i * 43; g.font = F(24, 500); g.textAlign = 'left'; g.fillStyle = B.gris; g.fillText(mots(g, a, w * 0.58), x + 20, Y); g.font = F(25, 650); g.textAlign = 'right'; g.fillStyle = c; g.fillText(b, x + w - 20, Y); });
+  const L: [string, string, string][] = [[tr`Portes`, T.portes ? tr`ouvertes` : tr`fermées`, T.portes ? B.ambre : B.encre], [tr`Cylindre de frein`, `${T.cf.toFixed(1)} bar`, T.cf > 0.2 ? B.ambre : B.encre], [tr`Conduite de frein`, `${T.cg.toFixed(1)} bar`, B.encre], [T.patine ? tr`Patinage` : tr`Adhérence`, T.patine ? tr`en cours` : T.adh > 0.88 ? tr`bonne` : T.adh > 0.74 ? tr`moyenne` : tr`faible`, T.patine ? B.rouge : T.adh > 0.88 ? B.encre : B.ambre]]; L.forEach(([a, b, c], i) => { const Y = y + 120 + i * 43; g.font = F(24, 500); g.textAlign = 'left'; g.fillStyle = B.gris; g.fillText(mots(g, a, w * 0.58), x + 20, Y); g.font = F(25, 650); g.textAlign = 'right'; g.fillStyle = c; g.fillText(b, x + w - 20, Y); });
 }
 /** Manomètre à aiguille des vieux pupitres. */
 function mano(g: C2, [x, y, w]: readonly number[], v: number, max: number, pas: number, nom: string) {

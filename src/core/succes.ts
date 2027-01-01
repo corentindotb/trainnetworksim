@@ -8,7 +8,7 @@ import type { Sim } from './sim';
 import { trajet } from './defis';
 
 /** Ce que le joueur a fait dans toutes ses parties. */
-export interface Palmares { trains: Record<string, Record_>; etoiles: number; parfaits: number; carriere: number; licences: number; toutes: number } // étoiles des défis, défis à trois étoiles, étoiles de carrière, licences acquises et existantes
+export interface Palmares { trains: Record<string, Record_>; etoiles: number; parfaits: number; carriere: number; licences: number; toutes: number; conduite: { services: number; parfaits: number; km: number; ecole: boolean; tgv: boolean } } // étoiles des défis, défis à trois étoiles, étoiles de carrière, licences acquises et existantes, carrière de conducteur
 export type Theme = string;
 /** but : valeur à atteindre ; val : où on en est, ou null si la partie ne s'y prête pas. */
 export interface Succes { id: string; nom: string; text: string; theme: Theme; but: number; val: (s: Sim, p: Palmares) => number }
@@ -43,10 +43,12 @@ export const SUCCES: Succes[] = [
   { id: 'musee10', nom: tr`Collectionneur`, text: tr`10 modèles différents au musée`, theme: tr`Matériel`, but: 10, val: (_, p) => roules(p).length },
   { id: 'musee30', nom: tr`Conservateur`, text: tr`30 modèles différents au musée`, theme: tr`Matériel`, but: 30, val: (_, p) => roules(p).length },
   { id: 'million', nom: tr`Vingt-cinq fois le tour de la Terre`, text: tr`Un million de kilomètres, toutes parties réunies`, theme: tr`Matériel`, but: 1e6, val: (_, p) => tous(p, 'km') + tous(p, 'km', true) },
-  { id: 'conduite', nom: tr`Aux commandes`, text: tr`Conduire un train jusqu’au terminus`, theme: tr`À bord`, but: 1, val: (s) => s.carnet.conduites },
-  { id: 'parfait', nom: tr`Main de velours`, text: tr`Trois étoiles à la fin d’un service`, theme: tr`À bord`, but: 1, val: (s) => s.carnet.parfaites },
-  { id: 'parfait5', nom: tr`Chef de bord`, text: tr`Cinq services à trois étoiles dans la même partie`, theme: tr`À bord`, but: 5, val: (s) => s.carnet.parfaites },
-  { id: 'km100', nom: tr`L’appel du rail`, text: tr`Conduire 100 km dans la même partie`, theme: tr`À bord`, but: 100, val: (s) => s.carnet.kmConduits },
+  { id: 'conduite', nom: tr`Aux commandes`, text: tr`Conduire un train jusqu’au terminus`, theme: tr`À bord`, but: 1, val: (s, p) => s.carnet.conduites + p.conduite.services },
+  { id: 'parfait', nom: tr`Main de velours`, text: tr`Trois étoiles à la fin d’un service`, theme: tr`À bord`, but: 1, val: (s, p) => s.carnet.parfaites + p.conduite.parfaits },
+  { id: 'parfait5', nom: tr`Chef de bord`, text: tr`Cinq services à trois étoiles, dans une partie ou en carrière`, theme: tr`À bord`, but: 5, val: (s, p) => Math.max(s.carnet.parfaites, p.conduite.parfaits) },
+  { id: 'km100', nom: tr`L’appel du rail`, text: tr`Conduire 100 km, dans une partie ou en carrière`, theme: tr`À bord`, but: 100, val: (s, p) => Math.max(s.carnet.kmConduits, p.conduite.km) },
+  { id: 'ecole', nom: tr`Permis en poche`, text: tr`Réussir les cinq leçons de l’école de conduite`, theme: tr`À bord`, but: 1, val: (_, p) => (p.conduite.ecole ? 1 : 0) },
+  { id: 'tgv300', nom: tr`À trois cents à l’heure`, text: tr`Terminer un service de TGV en carrière de conducteur`, theme: tr`À bord`, but: 1, val: (_, p) => (p.conduite.tgv ? 1 : 0) },
   { id: 'contrat', nom: tr`Marché conclu`, text: tr`Tenir un contrat`, theme: tr`Objectifs`, but: 1, val: (s) => s.carnet.contrats },
   { id: 'contrat10', nom: tr`Parole tenue`, text: tr`10 contrats tenus dans la même partie`, theme: tr`Objectifs`, but: 10, val: (s) => s.carnet.contrats },
   { id: 'defi', nom: tr`Pari gagné`, text: tr`Trois étoiles à un défi`, theme: tr`Objectifs`, but: 1, val: (_, p) => p.parfaits },

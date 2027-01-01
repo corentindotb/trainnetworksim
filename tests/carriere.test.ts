@@ -47,7 +47,7 @@ describe('Progression', () => {
 });
 
 describe('Succès', () => {
-  const vide: Palmares = { trains: {}, etoiles: 0, parfaits: 0, carriere: 0, licences: 0, toutes: 11 };
+  const vide: Palmares = { trains: {}, etoiles: 0, parfaits: 0, carriere: 0, licences: 0, toutes: 11, conduite: { services: 0, parfaits: 0, km: 0, ecole: false, tgv: false } };
   it('aucun n’est donné d’avance, et la première journée en apporte', () => {
     expect(new Set(SUCCES.map((q) => q.id)).size).toBe(SUCCES.length); const r = lire('brest'), s = partie(r), rien = new Sim(r, 'libre', true); for (const q of SUCCES) for (const x of [s, rien]) expect(q.val(x, vide), q.nom).toBeLessThan(q.but);
     amorcer(s); jusqu(s, 1); const p = { ...vide, trains: reunir([s.carnet.trains]) }, ok = SUCCES.filter((q) => q.val(s, p) >= q.but).map((q) => q.id); expect(ok).toContain('depart'); expect(ok).toContain('j1'); expect(ok).not.toContain('j3');

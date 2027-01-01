@@ -9,7 +9,7 @@ import { Sim, type Train } from './sim';
 
 export type Temps = NonNullable<Sim['temps']>;
 /** Un parcours : gares de passage (premières lettres de leur nom), toutes desservies ou non, heure, intervalle entre deux trains, temps et incidents écrits d'avance. */
-export interface Trajet { region: string; type: string; gares: string[]; direct?: boolean; h: number; pas: number; temps?: Temps; prevus?: Prevu[] }
+export interface Trajet { region: string; type: string; gares: string[]; direct?: boolean; h: number; pas: number; temps?: Temps; prevus?: Prevu[]; plein?: number } // plein : remplissage au départ, 0,4 sinon
 /** km, min : longueur et durée, arrondies, annoncées au menu. */
 export interface Service extends Trajet { id: string; nom: string; texte: string; km: number; min: number }
 export interface Grade { id: string; nom: string; texte: string; pts: number; services: Service[] }
@@ -19,12 +19,12 @@ const PLUIE: Temps = { grip: 0.78, v: 1, k: 'pluie' }, NEIGE: Temps = { grip: 0.
 export const GRADES: Grade[] = [
   { id: 'tram', nom: tr`Conducteur de tramway`, texte: tr`Arrêts rapprochés, rues étroites : le meilleur endroit pour apprendre à s’arrêter juste.`, pts: 0, services: [
     { id: 'tram1', km: 2, min: 6, nom: tr`Premier service`, texte: tr`Strasbourg, neuf heures et demie, ciel clair. Quelques arrêts pour prendre le tramway en main.`, region: 'strasbourg', type: 'tram45', gares: ['Rotonde', 'Homme de Fer'], h: 9.5, pas: 6, temps: CLAIR },
-    { id: 'tram2', km: 3, min: 9, nom: tr`Les quais de Bordeaux`, texte: tr`Le long de la Garonne à l’heure de pointe, puis une portion en travaux.`, region: 'bordeaux', type: 'tram32', gares: ['Quinconces-Fleuve', 'Gare Saint-Jean'], h: 17.5, pas: 5, temps: CLAIR, prevus: [{ k: 'travaux', km: 0.9 }] },
+    { id: 'tram2', km: 3, min: 9, plein: 0.65, nom: tr`Les quais de Bordeaux`, texte: tr`Le long de la Garonne à l’heure de pointe, puis une portion en travaux.`, region: 'bordeaux', type: 'tram32', gares: ['Quinconces-Fleuve', 'Gare Saint-Jean'], h: 17.5, pas: 5, temps: CLAIR, prevus: [{ k: 'travaux', km: 0.9 }] },
     { id: 'tram3', km: 4, min: 15, nom: tr`Sous la neige de Grenoble`, texte: tr`Le soir tombe, les rails glissent : freine tôt et doucement.`, region: 'grenoble', type: 'tfs', gares: ['Grenoble - Gares', 'Maison Communale'], h: 18.6, pas: 10, temps: NEIGE },
   ] },
   { id: 'metro', nom: tr`Conducteur de métro`, texte: tr`Un départ toutes les trois minutes et des quais à la longueur du train : chaque mètre compte.`, pts: 5, services: [
     { id: 'metro1', km: 5, min: 9, nom: tr`Sous la Saône`, texte: tr`La ligne D de Lyon, de Vaise à la Guillotière, en passant sous la rivière.`, region: 'lyon', type: 'mpl85', gares: ['Gare de Vaise', 'Guillotière'], h: 10, pas: 5 },
-    { id: 'metro2', km: 5, min: 10, nom: tr`Heure de pointe à Toulouse`, texte: tr`Des quais pleins, un départ toutes les trois minutes et une porte capricieuse.`, region: 'toulouse', type: 'metro52', gares: ['Arènes', 'Jolimont'], h: 8.1, pas: 3, prevus: [{ k: 'porte', km: 0.8 }] },
+    { id: 'metro2', km: 5, min: 10, plein: 0.8, nom: tr`Heure de pointe à Toulouse`, texte: tr`Des quais pleins, un départ toutes les trois minutes et une porte capricieuse.`, region: 'toulouse', type: 'metro52', gares: ['Arènes', 'Jolimont'], h: 8.1, pas: 3, prevus: [{ k: 'porte', km: 0.8 }] },
     { id: 'metro3', km: 7, min: 17, nom: tr`Le Vieux-Port`, texte: tr`À Marseille, un signal s’éteint entre deux stations : appelle le régulateur avant d’avancer.`, region: 'marseille', type: 'mp89', gares: ['La Fourragère', 'Saint-Charles'], h: 12.2, pas: 5, prevus: [{ k: 'signal', km: 1.5 }] },
   ] },
   { id: 'regional', nom: tr`Conducteur de train régional`, texte: tr`140 km/h entre deux villages : il faut freiner un kilomètre avant la gare.`, pts: 11, services: [
@@ -36,11 +36,11 @@ export const GRADES: Grade[] = [
   { id: 'loco', nom: tr`Conducteur de grandes lignes`, texte: tr`Une locomotive, des centaines de tonnes derrière, et des freins qui prennent leur temps.`, pts: 20, services: [
     { id: 'loco1', km: 63, min: 37, nom: tr`Corail pour Saint-Nazaire`, texte: tr`Huit voitures Corail de Nantes à Saint-Nazaire, sous la pluie de l’Atlantique.`, region: 'nantes', type: 'tercorail', gares: ['Nantes', 'Savenay', 'Saint-Nazaire'], direct: true, h: 11, pas: 30, temps: PLUIE },
     { id: 'loco2', km: 42, min: 24, nom: tr`Brouillard sur la Garonne`, texte: tr`Une vieille BB 67400 au départ de Bordeaux. On ne voit pas à trois cents mètres.`, region: 'bordeaux', type: 'terdiesel', gares: ['Bordeaux-Saint-Jean', 'Langon'], direct: true, h: 7.8, pas: 30, temps: BROUILLARD, prevus: [{ k: 'travaux', km: 12 }] },
-    { id: 'loco3', km: 95, min: 57, nom: tr`Le train de nuit`, texte: tr`Des voyageurs dorment derrière toi : pas un à-coup entre Limoges et Brive.`, region: 'france', type: 'nuit', gares: ['Limoges', 'Brive'], direct: true, h: 23, pas: 60, temps: CLAIR, prevus: [{ k: 'signal', km: 30 }] },
+    { id: 'loco3', km: 95, min: 57, plein: 0.7, nom: tr`Le train de nuit`, texte: tr`Des voyageurs dorment derrière toi : pas un à-coup entre Limoges et Brive.`, region: 'france', type: 'nuit', gares: ['Limoges', 'Brive'], direct: true, h: 23, pas: 60, temps: CLAIR, prevus: [{ k: 'signal', km: 30 }] },
   ] },
   { id: 'tgv', nom: tr`Conducteur de TGV`, texte: tr`300 km/h. À cette vitesse, un arrêt se prépare huit kilomètres à l’avance.`, pts: 28, services: [
     { id: 'tgv1', km: 87, min: 31, nom: tr`La ligne du soleil`, texte: tr`D’Avignon à Marseille, avec un arrêt à Aix-en-Provence.`, region: 'france', type: 'tgv', gares: ['Avignon TGV', 'Aix-en-Provence TGV', 'Marseille Saint-Charles'], direct: true, h: 15, pas: 60, temps: CLAIR },
-    { id: 'tgv2', km: 175, min: 52, nom: tr`Plein est`, texte: tr`La ligne la plus rapide de France, de la Champagne à la Lorraine, sous la pluie.`, region: 'france', type: 'tgvm', gares: ['Champagne-Ardenne TGV', 'Meuse TGV', 'Lorraine TGV'], direct: true, h: 18, pas: 60, temps: PLUIE, prevus: [{ k: 'travaux', km: 20 }] },
+    { id: 'tgv2', km: 175, min: 52, plein: 0.6, nom: tr`Plein est`, texte: tr`La ligne la plus rapide de France, de la Champagne à la Lorraine, sous la pluie.`, region: 'france', type: 'tgvm', gares: ['Champagne-Ardenne TGV', 'Meuse TGV', 'Lorraine TGV'], direct: true, h: 18, pas: 60, temps: PLUIE, prevus: [{ k: 'travaux', km: 20 }] },
     { id: 'tgv3', km: 122, min: 44, nom: tr`Le premier TGV`, texte: tr`La rame orange de 1978 sur la ligne Paris-Lyon, du Creusot à la Part-Dieu.`, region: 'france', type: 'tgvse', gares: ['Le Creusot', 'Mâcon Loché TGV', 'Lyon Part Dieu'], direct: true, h: 7, pas: 60, temps: CLAIR, prevus: [{ k: 'animal', km: 25 }] },
   ] },
 ];
@@ -55,7 +55,7 @@ export function preparer(r: Region, q: Trajet): { s: Sim; train: number } {
   const stops = q.direct ? via : p.els.filter((e) => e.t === 'p' && G.some((g) => g.id === e.key)).map((e) => e.key), l = s.addLine(stops, q.type, '#1d5fa6'); if (l.error) throw new Error(l.error);
   s.updateLine(l, { peak: q.pas, off: q.pas, eve: q.pas, start: Math.floor(q.h) - 2, end: Math.min(24, Math.floor(q.h) + 4) }); const n = s.needed(l) + (T.modes[0] === 'rail' ? 0 : 1), d = s.suggestDepot(l, Math.max(6, n * 2), 1), D = d && s.buildDepot(d, Math.max(6, n * 2), 1, true); if (!D || typeof D === 'string') throw new Error(typeof D === 'string' ? D : tr`Pas de place pour le premier dépôt`);
   s.updateLine(l, { depot: D.id }); const e = s.setFleet(l, n); if (e) throw new Error(e); s.time = (q.h - 0.55) * 3600; s.temps = null;
-  const pret = () => s.trains.find((t) => t.line === l.id && t.st === 'term' && t.dir === 0 && t.t <= l.next[0]); for (let i = 0; i < 7200; i++) { s.step(1); const t = s.time >= q.h * 3600 - 60 && pret(), dans = l.next[0] - s.time; if (t && dans > 20 && dans < 50) { s.temps = q.temps ?? null; s.step(0.1); return { s, train: t.id }; } } throw new Error(tr`Aucun train prêt au départ`);
+  const pret = () => s.trains.find((t) => t.line === l.id && t.st === 'term' && t.dir === 0 && t.t <= l.next[0]); for (let i = 0; i < 7200; i++) { s.step(1); const t = s.time >= q.h * 3600 - 60 && pret(), dans = l.next[0] - s.time; if (t && dans > 20 && dans < 50) { s.temps = q.temps ?? null; s.garnir(l, q.plein ?? 0.4); s.step(0.1); return { s, train: t.id }; } } throw new Error(tr`Aucun train prêt au départ`);
 }
 /** Donne les commandes, avec les incidents prévus et aucun autre. */
 export function commencer(s: Sim, train: number, q: Trajet, niveau: Niveau): string | null { const e = s.conduire(train, niveau); if (e) return e; const C = s.cond!; C.prevus = (q.prevus ?? []).map((x) => ({ ...x })); C.prochain = Infinity; return null; }
@@ -68,11 +68,11 @@ export interface Lecon extends Trajet { id: string; nom: string; texte: string; 
 const kmh = (v: number) => v * 3.6, juste = (C: Conduite, k: number, m: number) => C.arrets.filter((a) => Math.abs(a.ecart) <= m).length >= k;
 export const LECONS: Lecon[] = [
   { id: 'depart', nom: tr`Premier départ`, texte: tr`Fermer les portes, partir, rouler, s’arrêter. Tout se fait avec quatre touches.`, niveau: 'facile', region: 'strasbourg', type: 'tram45', gares: ['Rotonde', 'Homme de Fer'], h: 10, pas: 6, temps: CLAIR, fin: tr`Tu sais partir et t’arrêter. Le reste n’est que de la précision.`, etapes: [
-    { t: tr`Ferme les portes`, d: tr`À l’heure du départ, le bouton des portes s’allume. Appuie sur Espace, ou clique dessus.`, fait: (q) => q.C.phase === 'route' },
-    { t: tr`Monte à 30 km/h`, d: tr`Maintiens la flèche du haut, ou pousse le levier à la souris. Plus tu le pousses, plus le train tire.`, fait: (q) => kmh(q.t.v) >= 29 },
-    { t: tr`Laisse rouler`, d: tr`Maintiens la flèche du bas jusqu’à ce que le levier revienne au milieu. Le train roule sur son élan.`, fait: (q) => (q.x = Math.abs(q.C.cmd) < 0.06 && q.t.v > 2 ? q.x + q.dt : 0) > 2 },
-    { t: tr`Arrête-toi au quai`, d: tr`La voie devient orange là où il faut freiner. Maintiens la flèche du bas, et vise le portique vert.`, fait: (q) => q.C.phase === 'quai' || q.C.arrets.length > 0 },
-    { t: tr`Ouvre les portes`, d: tr`Encore Espace : les voyageurs descendent et montent.`, fait: (q) => q.C.arrets.length > 0 },
+    { t: tr`Ferme les portes`, d: tr`À l’heure du départ, le bouton des portes s’allume. Appuie sur [portes], ou clique dessus.`, fait: (q) => q.C.phase === 'route' },
+    { t: tr`Monte à 30 km/h`, d: tr`Maintiens [tirer], ou pousse le levier à la souris. Plus tu le pousses, plus le train tire.`, fait: (q) => kmh(q.t.v) >= 29 },
+    { t: tr`Laisse rouler`, d: tr`Maintiens [freiner] jusqu’à ce que le levier revienne au milieu. Le train roule sur son élan.`, fait: (q) => (q.x = Math.abs(q.C.cmd) < 0.06 && q.t.v > 2 ? q.x + q.dt : 0) > 2 },
+    { t: tr`Arrête-toi au quai`, d: tr`La voie devient orange là où il faut freiner. Maintiens [freiner], et vise le portique vert.`, fait: (q) => q.C.phase === 'quai' || q.C.arrets.length > 0 },
+    { t: tr`Ouvre les portes`, d: tr`Encore [portes] : les voyageurs descendent et montent.`, fait: (q) => q.C.arrets.length > 0 },
   ] },
   { id: 'repere', nom: tr`S’arrêter au repère`, texte: tr`Un train met longtemps à s’arrêter. Le secret : freiner tôt, puis relâcher un peu.`, niveau: 'facile', region: 'strasbourg', type: 'regio', gares: ['Sélestat', 'Erstein'], h: 10, pas: 15, temps: CLAIR, fin: tr`À moins de trois mètres : les portes tombent en face des voyageurs.`, etapes: [
     { t: tr`Prends de la vitesse`, d: tr`Ferme les portes à l’heure, puis tire jusqu’à 90 km/h. La zone verte du cadran montre la vitesse conseillée.`, fait: (q) => kmh(q.t.v) >= 88 },
@@ -84,7 +84,7 @@ export const LECONS: Lecon[] = [
     { t: tr`Pars et prends de la vitesse`, d: tr`Les signaux sont à droite de la voie. L’écran de ligne montre aussi les prochains, avec leur couleur.`, fait: (q) => q.C.ferme !== null && q.C.phase === 'route' },
     { t: tr`Arrête-toi avant le signal rouge`, d: tr`Au jaune, commence à freiner. Ici, le train ne freine plus à ta place : si tu attends trop, c’est l’arrêt d’urgence.`, fait: (q) => q.C.ferme !== null && q.t.v < 0.1 && q.C.ferme - q.t.s < 220 },
     { t: tr`Attends le vert, et repars`, d: tr`Un train passait devant. Dès que le signal s’ouvre, tu peux tirer.`, fait: (q) => q.C.ferme === null && q.t.v > 5 },
-    { t: tr`Un signal éteint se respecte comme un rouge`, d: tr`Continue jusqu’au signal en panne, arrête-toi devant, puis appelle le régulateur avec R.`, fait: (q) => q.C.inc?.k === 'signal' && q.C.inc.appel > 0 },
+    { t: tr`Un signal éteint se respecte comme un rouge`, d: tr`Continue jusqu’au signal en panne, arrête-toi devant, puis appelle le régulateur avec [radio].`, fait: (q) => q.C.inc?.k === 'signal' && q.C.inc.appel > 0 },
     { t: tr`Avance à 30 km/h`, d: tr`Autorisation reçue. Roule doucement jusqu’au signal suivant : la voie n’est pas surveillée.`, fait: (q) => q.C.faits.some((f) => f.k === 'signal') },
   ] },
   { id: 'vitesse', nom: tr`Tenir les limites`, texte: tr`Les panneaux annoncent la vitesse permise. Il faut y être avant le panneau, pas après.`, niveau: 'normal', region: 'strasbourg', type: 'regio', gares: ['Sélestat', 'Erstein'], h: 14, pas: 15, temps: CLAIR, prevus: [{ k: 'travaux', km: 2.2 }], fin: tr`Anticiper, c’est le métier. Les voyageurs n’ont rien senti.`, etapes: [
@@ -96,7 +96,7 @@ export const LECONS: Lecon[] = [
   { id: 'pluie', nom: tr`Conduire sous la pluie`, texte: tr`Rails mouillés : les roues patinent au départ et glissent au freinage.`, niveau: 'normal', region: 'strasbourg', type: 'tram45', gares: ['Rotonde', 'Homme de Fer'], h: 17.8, pas: 7, temps: { grip: 0.62, v: 1, k: 'pluie' }, fin: tr`Doucement au départ, tôt au freinage : tu peux conduire par tous les temps.`, etapes: [
     { t: tr`Pars sans patiner`, d: tr`Ne pousse le levier qu’à la moitié. Si les roues patinent, relâche un peu : elles raccrochent aussitôt.`, fait: (q) => (q.x = q.C.patine ? 0 : q.x + q.dt) > 1 && kmh(q.t.v) >= 25 },
     { t: tr`Arrête-toi à moins de 8 m`, d: tr`Il faut presque deux fois plus de distance pour s’arrêter. Freine plus tôt, et jamais à fond.`, fait: (q) => juste(q.C, 1, 8) },
-    { t: tr`Encore une fois`, d: tr`Les essuie-glaces sont sur E. Recommence à l’arrêt suivant.`, fait: (q) => juste(q.C, 2, 8) },
+    { t: tr`Encore une fois`, d: tr`Les essuie-glaces sont sur [essuie]. Recommence à l’arrêt suivant.`, fait: (q) => juste(q.C, 2, 8) },
   ] },
 ];
 export const LECON = Object.fromEntries(LECONS.map((l) => [l.id, l])) as Record<string, Lecon>;

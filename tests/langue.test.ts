@@ -55,8 +55,8 @@ it('ne laisse aucun texte hors traduction', () => {
     if (n.type === 'JSXText') dit(n.value);
     if (n.type === 'JSXAttribute' && ['title', 'aria-label', 'placeholder', 'label', 'alt', 't', 'titre', 'aide'].includes(n.name.name) && n.value?.type === 'Literal') dit(n.value.value);
     // Une phrase : des accents, ou une majuscule suivie de plusieurs mots.
-    if (n.type === 'Literal' && typeof n.value === 'string' && P.at(-1)?.type !== 'JSXAttribute' && P.at(-1)?.type !== 'ImportDeclaration' && /[éèêàùçôîû]|[a-z]{3,} (de|du|des|la|le|les|en|et|à) /.test(n.value)) dit(n.value);
-    if (n.type === 'TemplateElement' && /[éèêàùçôîû]|[a-z]{3,} (de|du|des|la|le|les|en|et|à) /.test(n.value.cooked)) dit(n.value.cooked);
+    if (n.type === 'Literal' && typeof n.value === 'string' && P.at(-1)?.type !== 'JSXAttribute' && P.at(-1)?.type !== 'ImportDeclaration' && P.at(-2)?.key?.name !== 'gares' && /[éèêàùçôîû]|[a-z]{3,} (de|du|des|la|le|les|en|et|à) /.test(n.value)) dit(n.value);
+    if (n.type === 'TemplateElement') { const v: string = /\b(vec[234]|uniform)\b/.test(n.value.cooked) ? n.value.cooked.replace(/\/\/.*|\/\*.*?\*\//g, '') : n.value.cooked; if (/[éèêàùçôîû]|[a-z]{3,} (de|du|des|la|le|les|en|et|à) /.test(v)) dit(v); } // les programmes de la carte graphique gardent leurs commentaires
   });
   expect(L).toEqual([]);
 });

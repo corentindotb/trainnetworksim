@@ -3,17 +3,17 @@ import { tr, trx } from '../core/langue';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { TRAIN } from '../core/catalog';
 import { bilan, NIVEAUX, type Niveau } from '../core/conduite';
-import { commencer, Cours, gradeDe, GRADES, inscrireService, LECON, LECONS, ouvert, PERMIS, points, pointsDe, preparer, VALEUR, type Grade, type Permis } from '../core/services';
+import { commencer, Cours, gradeDe, GRADES, inscrireService, LECON, LECONS, ouvert, points, pointsDe, preparer, VALEUR, type Grade, type Permis } from '../core/services';
 import { Etoiles, Notes } from './bord';
 import { Game } from './game';
 import { loadRegion } from './io';
 import { Head, nf, pl, Portrait } from './parts';
+import { recompenser } from './palmares';
+import { garder, permis } from './permis';
 import { setSetting, settings } from './settings';
 import { jouer } from './son';
+import { K, type Acte } from './touches';
 
-const KEY = 'grand-reseau.conducteur';
-export const permis = (): Permis => { try { return { ...PERMIS(), ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return PERMIS(); } };
-const garder = (p: Permis) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* stockage plein : le résultat se perd, pas la conduite */ } };
 /** Ce qu'on demande à conduire, et la page du menu où revenir ensuite. */
 export interface Demande { k: Cours['k']; id: string; niveau: Niveau }
 export const retour = { page: '' };
@@ -29,7 +29,7 @@ export function clore(g: Game): void {
   const c = g.cours, C = g.sim.cond; if (!c || !C || g.fin) return; const p = permis(), avant = gradeDe(p).g, pts = points(p);
   if (c.lecon) { if (c.reussie && !p.lecons.includes(c.id)) p.lecons.push(c.id); g.fin = { ok: c.reussie, mieux: false, gagne: points(p) - pts, grade: gradeDe(p).g !== avant ? gradeDe(p).g : null }; }
   else { const r = inscrireService(p, c.id, C); g.fin = { ok: bilan(C).etoiles > 0, mieux: r.mieux, gagne: points(p) - pts, grade: r.grade }; }
-  garder(p); jouer(g.fin.grade ? 'succes' : g.fin.ok ? 'etoile' : 'gong', { v: 0.9 });
+  garder(p); g.gains.push(...recompenser(g.sim, ['conduite', 'parfait', 'parfait5', 'km100', 'ecole', 'tgv300'])); jouer(g.fin.grade ? 'succes' : g.fin.ok ? 'etoile' : 'gong', { v: 0.9 });
 }
 
 // ───────── Au menu ─────────
@@ -40,14 +40,14 @@ export function Colonne({ id, set }: { id: string; set: (id: string) => void }) 
     <ol class="plan-ligne grades"><li class={id === ECOLE ? 'on' : ''} style={{ '--i': 0 }}><button aria-pressed={id === ECOLE} onClick={() => set(ECOLE)}><b>{tr`École de conduite`}</b><span>{faites} / {LECONS.length}</span></button></li>
       {GRADES.map((q, i) => { const on = ouvert(p, q), e = q.services.reduce((a, x) => a + (p.notes[x.id]?.etoiles ?? 0), 0); return <li key={q.id} class={`${id === q.id ? 'on' : ''}${on ? '' : ' ferme'}`} style={{ '--i': i + 1 }}><button aria-pressed={id === q.id} onClick={() => set(q.id)}><b>{q.nom}</b><span>{on ? <em class="total">★ {e} / {q.services.length * 3}</em> : tr`à ${q.pts} points`}</span></button></li>; })}</ol></>;
 }
-const Niveaux = ({ n, set }: { n: Niveau; set: (n: Niveau) => void }) => <fieldset><legend>{tr`Niveau`}</legend>{NIVEAUX.map((q) => <label key={q.id} class={n === q.id ? 'on' : ''}><input type="radio" name="niveau" checked={n === q.id} onChange={() => set(q.id)} /><b>{q.nom}{VALEUR[q.id] ? <em class="plus">{tr`+${VALEUR[q.id]} point${VALEUR[q.id] > 1 ? 's' : ''}`}</em> : null}</b><span>{q.desc}</span></label>)}</fieldset>;
+const Niveaux = ({ n, set }: { n: Niveau; set: (n: Niveau) => void }) => <fieldset><legend>{tr`Niveau##difficulté`}</legend>{NIVEAUX.map((q) => <label key={q.id} class={n === q.id ? 'on' : ''}><input type="radio" name="niveau" checked={n === q.id} onChange={() => set(q.id)} /><b>{q.nom}{VALEUR[q.id] ? <em class="plus">{tr`+${VALEUR[q.id]} point${VALEUR[q.id] > 1 ? 's' : ''}`}</em> : null}</b><span>{q.desc}</span></label>)}</fieldset>;
 /** Volet de droite : les leçons, ou les services d'un grade. */
 export function Programme({ id, close, partir, busy }: { id: string; close: () => void; partir: (q: Demande, nom: string) => void; busy: boolean }) {
   const p = permis(), G = GRADES.find((q) => q.id === id), L = G ? G.services : LECONS, libre = !G || ouvert(p, G), fait = (q: string) => (G ? !!p.notes[q]?.etoiles : p.lecons.includes(q)), [sur, setSur] = useState(() => (L.find((q) => !fait(q.id)) ?? L[0]).id), q = L.find((x) => x.id === sur) ?? L[0], [n, setN] = useState<Niveau>(settings.niveau), N = p.notes[q.id];
   return <section class="depart programme" key={id}><Head kicker={G ? tr`Carrière de conducteur` : tr`Cinq leçons`} close={close}><h2>{G ? G.nom : tr`École de conduite`}</h2></Head><p>{G ? G.texte : tr`Cinq parcours courts, avec une consigne à la fois. L’école terminée vaut trois points pour ta carrière.`}</p>
     {!libre && <p class="alerte">{tr`Il te faut ${G!.pts} points. Tu en as ${points(p)} : gagne des étoiles dans les grades précédents.`}</p>}
     <div class="choix-defi" role="group" aria-label={G ? tr`Services` : tr`Leçons`}>{L.map((x, i) => <button key={x.id} class={x === q ? 'on' : ''} aria-pressed={x === q} onClick={() => setSur(x.id)}><b>{G ? '' : `${i + 1}. `}{x.nom}</b>{G ? <Etoiles n={p.notes[x.id]?.etoiles ?? 0} /> : <span class={fait(x.id) ? 'vu' : ''}>{fait(x.id) ? tr`réussie` : ''}</span>}</button>)}</div>
-    <div class="defi"><p>{q.texte}</p><div class="vitrine"><Portrait t={TRAIN[q.type]} w={316} h={38} /><small>{TRAIN[q.type].name}{'km' in q ? tr`, ${nf(q.km)} km, environ ${q.min} min` : ''}</small></div>{N && <p class="note">{tr`Meilleur résultat : ${N.total} sur 100 en niveau ${NIVEAUX.find((x) => x.id === N.niveau)!.nom.toLowerCase()}, ${pl(pointsDe(N), tr`point`, tr`points`)}.`}</p>}</div>
+    <div class="defi"><p>{q.texte}</p><div class="vitrine"><Portrait t={TRAIN[q.type]} w={316} h={38} /><small>{TRAIN[q.type].name}{'km' in q ? tr`, ${nf(q.km)} km, environ ${q.min} min` : ''}</small>{'min' in q && q.min > 20 && <small>{tr`Le temps peut s’accélérer jusqu’à ×8 entre deux gares.`}</small>}</div>{N && <p class="note">{tr`Meilleur résultat : ${N.total} sur 100 (${NIVEAUX.find((x) => x.id === N.niveau)!.nom}), ${pl(pointsDe(N), tr`point`, tr`points`)}.`}</p>}</div>
     {G && libre && <Niveaux n={n} set={setN} />}
     <footer><button class="ok grand" disabled={busy || !libre} onClick={() => { if (G) setSetting('niveau', n); partir({ k: G ? 'service' : 'lecon', id: q.id, niveau: G ? n : LECON[q.id].niveau }, q.nom); }}>{G ? tr`Prendre le service` : tr`Commencer la leçon`}</button></footer></section>;
 }
@@ -56,7 +56,7 @@ export function Programme({ id, close, partir, busy }: { id: string; close: () =
 /** L'étape en cours d'une leçon : quoi faire, et comment. */
 export function Etapes({ g }: { g: Game }) {
   const c = g.cours!, L = c.lecon; if (!L || c.reussie) return null; const e = L.etapes[c.i];
-  return <section class="lecon" key={c.i}><header><small>{tr`Étape ${c.i + 1} sur ${L.etapes.length}`}</small><ol aria-hidden="true">{L.etapes.map((_, i) => <li key={i} class={i < c.i ? 'fait' : i === c.i ? 'ici' : ''} />)}</ol></header><h3>{e.t}</h3><p>{e.d}</p></section>;
+  return <section class="lecon" key={c.i}><header><small>{tr`Étape ${c.i + 1} sur ${L.etapes.length}`}</small><ol aria-hidden="true">{L.etapes.map((e, i) => <li key={e.t} class={i < c.i ? 'fait' : i === c.i ? 'ici' : ''} />)}</ol></header><h3>{e.t}</h3><p>{e.d.split(/\[(\w+)\]/).map((q, i) => (i % 2 ? <K key={i} a={q as Acte} /> : q))}</p></section>;
 }
 /** Fin d'une leçon ou d'un service. */
 export function Fin({ g }: { g: Game }) {
