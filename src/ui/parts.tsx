@@ -1,7 +1,7 @@
 // Petites pièces d'interface. Elles sont toutes déclarées ici, hors des panneaux : une pièce recréée
 // à chaque rafraîchissement perdrait sa saisie et son curseur.
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState, useLayoutEffect } from 'preact/hooks';
 import type { Livery, TrainType } from '../core/catalog';
 import { hero, strip } from './train3d';
 
@@ -24,9 +24,9 @@ export const Head = ({ kicker, children, close }: { kicker: string; children: Co
 export const Check = ({ v, set, t, d }: { v: boolean; set: (v: boolean) => void; t: string; d: string }) => <label class={`bascule${v ? ' on' : ''}`}><input type="checkbox" role="switch" checked={v} onChange={(e) => set(e.currentTarget.checked)} /><i /><b>{t}</b><span>{d}</span></label>;
 
 /** Nom modifiable : la saisie reste locale tant que le champ a le focus. */
-export function Name({ v, set, label }: { v: string; set: (s: string) => void; label: string }) {
-  const [d, setD] = useState<string | null>(null), esc = useRef(false), end = () => { if (d !== null && !esc.current && d.trim() && d.trim() !== v) set(d.trim()); esc.current = false; setD(null); };
-  return <input class="nom" aria-label={label} title="Cliquer pour renommer" value={d ?? v} maxLength={40} spellcheck={false} onFocus={(e) => { setD(v); e.currentTarget.select(); }} onInput={(e) => setD(e.currentTarget.value)} onBlur={end} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { esc.current = true; e.currentTarget.blur(); } }} />;
+export function Name({ v, set, label, auto, fin }: { v: string; set: (s: string) => void; label: string; auto?: boolean; fin?: () => void }) {
+  const [d, setD] = useState<string | null>(null), esc = useRef(false), ref = useRef<HTMLInputElement>(null), end = () => { if (d !== null && !esc.current && d.trim() && d.trim() !== v) set(d.trim()); esc.current = false; setD(null); fin?.(); }; useLayoutEffect(() => { if (auto) ref.current?.focus(); }, []);
+  return <input ref={ref} class="nom" aria-label={label} title="Cliquer pour renommer" value={d ?? v} maxLength={40} spellcheck={false} onFocus={(e) => { setD(v); e.currentTarget.select(); }} onInput={(e) => setD(e.currentTarget.value)} onBlur={end} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { esc.current = true; e.currentTarget.blur(); } }} />;
 }
 /** Nombre au clavier, pris en compte à la validation ou à la sortie du champ. */
 export function Num({ v, set, min, max, label }: { v: number; set: (n: number) => void; min: number; max: number; label: string }) {

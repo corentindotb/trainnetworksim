@@ -1,7 +1,7 @@
 // Parties et régions : fichiers en application de bureau, IndexedDB dans un simple navigateur.
 import type { Region } from '../core/region';
-export interface SaveMeta { id: string; name: string; region: string; regionName: string; diff: string; day: number; money: number; when: number; km: number; lines: number; pax?: number; defi?: string; car?: boolean }
-export interface RegionMeta { id: string; name: string; area: string; lon: number; lat: number; pop: number; stations: number; km: number }
+export interface SaveMeta { id: string; name: string; region: string; regionName: string; diff: string; day: number; money: number; when: number; km: number; lines: number; pax?: number; defi?: string; car?: boolean; img?: string } // img : petite image de la carte
+export interface RegionMeta { id: string; name: string; area: string; lon: number; lat: number; pop: number; stations: number; km: number; grand?: true }
 interface Store { list(): Promise<SaveMeta[]>; read(id: string): Promise<string>; write(id: string, meta: string | null, data: string): Promise<void>; remove(id: string): Promise<void>; quit?(): void }
 export interface Update { version: string; size: number; portable: boolean; page: string }
 interface Desk extends Store { zoom(f: number): void; fullscreen(on: boolean): Promise<void>; onFullscreen(f: (on: boolean) => void): () => void; version: string; checkUpdate(): Promise<{ update: Update | null; error?: string }>; installUpdate(): Promise<string | null>; onProgress(f: (p: number) => void): () => void }

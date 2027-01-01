@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { TRAINS } from '../core/catalog';
 import type { Options } from '../core/sim';
 import type { Game } from './game';
-import { Check, Head, Seg } from './parts';
-import { UpdateLine } from './update';
-import { onFull, setSetting, settings } from './settings';
+import { Check, Head } from './parts';
+import { Reglages } from './reglages';
+import { settings } from './settings';
 import { passing } from './train3d';
 
 export const OPTIONS: [keyof Options, string, string][] = [
@@ -16,24 +16,16 @@ export const OPTIONS: [keyof Options, string, string][] = [
   ['villes', 'Villes qui évoluent', 'Les quartiers bien desservis gagnent des habitants, des emplois et des immeubles.'],
   ['contrats', 'Contrats', 'Villes et industriels te proposent des missions, avec une prime si tu tiens le délai.'],
 ];
-export function SettingsForm() {
-  const [, redo] = useState(0), up = <K extends keyof typeof settings>(k: K, v: (typeof settings)[K]) => { setSetting(k, v); redo((n) => n + 1); };
-  useEffect(() => onFull(() => redo((n) => n + 1)), []);
-  return <div class="reglages"><Check t="Plein écran" d="Aussi avec la touche F11." v={settings.full} set={(v) => up('full', v)} /><Check t="Animations" d="Menus, chargements, pluie et neige." v={settings.anim} set={(v) => up('anim', v)} /><Check t="Jour et nuit" d="La carte s’assombrit le soir et les fenêtres s’allument." v={settings.night} set={(v) => up('night', v)} /><Check t="Filet de ligne" d="Rappelle la couleur de la ligne sur le toit des trains." v={settings.filet} set={(v) => up('filet', v)} />
-    {window.bureau && <div class="ligne"><span>Taille de l’interface</span><Seg label="Taille de l’interface" v={settings.scale} o={[[0.9, 'Petite'], [1, 'Normale'], [1.15, 'Grande'], [1.3, 'Très grande']]} set={(v) => up('scale', v)} /></div>}
-    <div class="ligne"><span>Sauvegarde automatique</span><Seg label="Sauvegarde automatique" v={settings.auto} o={[['jour', 'Chaque jour de jeu'], ['5', '5 min'], ['15', '15 min'], ['non', 'Jamais']]} set={(v) => up('auto', v)} /></div>
-    {window.bureau && <Check t="Chercher les mises à jour au démarrage" d={`Version installée : ${window.bureau.version}.`} v={settings.update} set={(v) => up('update', v)} />}{window.bureau && <UpdateLine />}</div>;
-}
 const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'à l’instant' : m < 60 ? `il y a ${m} min` : `il y a ${Math.round(m / 60)} h`; };
 export function GameMenu({ g, quit }: { g: Game; quit: (lose?: boolean) => void }) {
   const p = g.menu!, go = (m: Game['menu']) => { g.menu = m; g.emit(); }, back = () => go('pause'), first = useRef<HTMLButtonElement>(null); useEffect(() => first.current?.focus(), [p]);
-  if (p === 'reglages') return <div class="voile"><section class="fiche pause" key={p}><Head kicker="S’appliquent à toutes tes parties" close={back}><h2>Réglages</h2></Head><SettingsForm /><footer><button class="ok" onClick={back}>Retour</button></footer></section></div>;
+  if (p === 'reglages') return <div class="voile"><section class="fiche pause large-reglages" key={p}><Head kicker="S’appliquent à toutes tes parties" close={back}><h2>Réglages</h2></Head><Reglages /><footer><button class="ok" onClick={back}>Retour</button></footer></section></div>;
   if (p === 'partie') return <div class="voile"><section class="fiche pause" key={p}><Head kicker={g.saveName} close={back}><h2>Options de la partie</h2></Head><div class="reglages">{OPTIONS.map(([k, t, d]) => <Check key={k} t={t} d={d} v={g.sim.opt[k]} set={(v) => { g.sim.setOptions({ [k]: v }); g.emit(); }} />)}</div><p class="note">Tu peux les changer à tout moment. Sans usure, toutes les rames sont remises à neuf ; sans chantiers, les travaux en cours se terminent aussitôt.</p><footer><button class="ok" onClick={back}>Retour</button></footer></section></div>;
   return <div class="voile" onClick={(e) => e.target === e.currentTarget && g.closeMenu()}><section class="fiche pause" key={p} aria-label="Menu de pause"><Head kicker={g.saveName} close={() => g.closeMenu()}><h2>Partie en pause</h2></Head>
     <nav><button ref={first} class="ok" onClick={() => g.closeMenu()}><b>Reprendre</b></button>
       <button onClick={async () => { await g.save(); g.emit(); }}><b>Enregistrer</b><span>{g.savedAt ? `Dernière sauvegarde ${ago(g.savedAt)}` : 'Pas encore enregistrée depuis l’ouverture'}</span></button>
-      <button onClick={() => go('partie')}><b>Options de la partie</b><span>Horaires précis, usure, événements, chantiers, villes</span></button><button onClick={() => { g.closeMenu(); g.liv = 0; g.emit(); }}><b>Livrée de la compagnie</b><span>Les couleurs de tous tes trains</span></button><button onClick={() => { g.closeMenu(); g.show('musee'); }}><b>Musée et succès</b><span>Tes trains, leurs records et tes exploits</span></button><button onClick={() => go('reglages')}><b>Réglages</b><span>Plein écran, taille de l’interface, animations</span></button><button onClick={() => { g.closeMenu(); g.setSpeed(0); g.panel = 'help'; g.emit(); }}><b>Aide</b><span>Premiers pas et raccourcis</span></button>
-      <button class="quitter" onClick={() => quit()}><b>Enregistrer et revenir à l’accueil</b><span>Tu retrouveras cette partie dans « {g.sim.car ? 'Carrière' : 'Mes parties'} »</span></button>
+      <button onClick={() => go('partie')}><b>Options de la partie</b><span>Horaires précis, usure, événements, chantiers, villes</span></button><button onClick={() => { g.closeMenu(); g.liv = 0; g.emit(); }}><b>Livrée de la compagnie</b><span>Les couleurs de tous tes trains</span></button><button onClick={() => { g.closeMenu(); g.show('musee'); }}><b>Musée et succès</b><span>Tes trains, leurs records et tes exploits</span></button><button onClick={() => { g.menu = null; g.debutPhoto(); }}><b>Mode photo</b><span>L’interface s’efface, tu choisis l’heure et le temps</span></button><button onClick={() => go('reglages')}><b>Réglages</b><span>Son, image, commandes, confort</span></button><button onClick={() => { g.closeMenu(); g.setSpeed(0); g.panel = 'help'; g.emit(); }}><b>Aide</b><span>Premiers pas et raccourcis</span></button>
+      <button class="quitter" onClick={() => quit()}><b>Enregistrer et revenir au menu</b><span>Tu la retrouveras avec « Continuer »</span></button>
       {g.unsaved && <button class="rouge" onClick={() => quit(true)}><b>Quitter sans enregistrer</b><span>La sauvegarde a échoué : ce que tu as fait depuis la dernière sera perdu</span></button>}</nav></section></div>;
 }
 

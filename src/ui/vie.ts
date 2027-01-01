@@ -16,6 +16,7 @@ const h1 = (i: number) => (i * 0.61803398875) % 1, h2 = (i: number) => (i * 0.75
 /** Voyageurs dessinés par quai, au plus. */
 const MAX = 150;
 
+import { etats, formes } from './couleurs';
 export class Vie {
   constructor(readonly o: Outils) {}
   /** Un voyageur debout, vu de trois quarts. */
@@ -73,7 +74,7 @@ export class Vie {
   signaux(sim: Sim, c: Camera) {
     const C = sim.cond, t = C && C.phase !== 'fin' && sim.trains.find((q) => q.id === C.id), p = t && sim.path(t); if (!C || !t || !p) return; const g = this.o.g, B = p.els.filter((e) => e.t === 'b' && e.s0 > t.s && e.s0 < t.s + 6000).map((e) => e.s0), F = C.ferme, side = sim.net.edges.size && sim.right([...sim.net.edges.values()][0]) ? 1 : -1;
     if (F !== null && !B.some((x) => Math.abs(x - F) < 12)) B.push(F); B.sort((a, b) => a - b);
-    B.forEach((x, i) => { const red = F !== null && x > F - 12, far = F !== null && x > F + 12; if (far) return; const nx = B[i + 1], y = F !== null && nx !== undefined && Math.abs(nx - F) < 12, q = sim.posOn(p, x), o = 5.2 * side, X = c.sx(q.x + Math.sin(q.a) * o), Z = c.sy(q.y - Math.cos(q.a) * o), k = Math.max(1.3, 1.1 * c.k), col = red ? '#e5382b' : y ? '#ffc233' : '#36c46a'; if (X < -60 || Z < -60 || X > c.w + 60 || Z > c.h + 60) return;
+    B.forEach((x, i) => { const red = F !== null && x > F - 12, far = F !== null && x > F + 12; if (far) return; const nx = B[i + 1], y = F !== null && nx !== undefined && Math.abs(nx - F) < 12, q = sim.posOn(p, x), o = 5.2 * side, X = c.sx(q.x + Math.sin(q.a) * o), Z = c.sy(q.y - Math.cos(q.a) * o), k = Math.max(1.3, 1.1 * c.k), feux = etats().feux, col = red ? feux[2] : y ? feux[1] : feux[0]; if (X < -60 || Z < -60 || X > c.w + 60 || Z > c.h + 60) return;
       g.strokeStyle = '#2b3442'; g.lineWidth = Math.max(1, 0.35 * k); g.beginPath(); g.moveTo(X, Z); g.lineTo(X, Z - 4.4 * k); g.stroke(); g.fillStyle = '#151b26'; g.beginPath(); g.roundRect(X - 1.3 * k, Z - 8.4 * k, 2.6 * k, 4.6 * k, 0.9 * k); g.fill(); const z = g.createRadialGradient(X, Z - 6.2 * k, 0, X, Z - 6.2 * k, 7 * k); z.addColorStop(0, col); z.addColorStop(0.16, col); z.addColorStop(0.2, `${col}66`); z.addColorStop(1, `${col}00`); g.fillStyle = z; g.fillRect(X - 7 * k, Z - 13 * k, 14 * k, 14 * k); });
   }
 }

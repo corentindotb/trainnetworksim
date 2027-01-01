@@ -7,6 +7,7 @@ import { useState } from 'preact/hooks';
 import type { Game } from './game';
 import { eur, Head, Name, nf, pl, Seg, Stat, Step } from './parts';
 import { Site as Works } from './travaux';
+import { ecrit, touche } from './touches';
 
 export const Puce = ({ k }: { k: Good }) => <i class="puce" style={{ background: GOODS[k].col }} />;
 const served = (f: Flow) => Math.min(1, f.prev / Math.max(1, f.t * f.k));
@@ -31,7 +32,7 @@ export function TerminalPanel({ g, id }: { g: Game; id: number }) {
     <div class="ligne"><span>Voies</span><Step label="voies" v={q.platforms} min={1} max={12} set={(n) => up(n, q.len)} /><small>{eur(s.net_(((s.platCost(id) * q.len) / STATION.rail.len) * 1e6))} la voie</small></div><div class="ligne"><span>Longueur</span><Seg label="Longueur des voies" v={q.len} o={STATION.rail.lens.map((l) => [l, `${l} m`] as [number, string])} set={(l) => up(q.platforms, l)} /></div><p class="note">Il faut 400 m pour les longs trains électriques, 220 m pour les courts trains diesel.</p>
     <button class="amel" onClick={() => { g.gare = id; g.emit(); }}><b>Plan des voies</b><span>Choisis les voies de chaque ligne</span><i>ouvrir</i></button>
     <h3>Lignes</h3>{ls.length ? <ul class="liste">{ls.map((l) => <li key={l.id}><button onClick={() => g.select({ t: 'line', id: l.id })}><i style={{ background: l.color }} />{l.name}</button></li>)}</ul> : <p class="note">Aucune ligne ne dessert ce terminal.</p>}
-    <footer><button onClick={() => { g.setTool('line'); g.pickLine(id); }}>Nouvelle ligne d’ici</button><button class="rouge" onClick={() => { s.demolish('station', id); g.select(null); g.toast('Démoli. Ctrl+Z pour annuler'); }}>Démolir</button></footer></section>;
+    <footer><button onClick={() => { g.setTool('line'); g.pickLine(id); }}>Nouvelle ligne d’ici</button><button class="rouge" onClick={() => { s.demolish('station', id); g.select(null); g.toast(`Démoli. ${ecrit(touche('annuler'))} pour annuler`, false, 'gravier'); }}>Démolir</button></footer></section>;
 }
 /** Marchandises d'une ligne de fret, et arrêts : terminaux ou simples garages. */
 export function Cargo({ g, l }: { g: Game; l: Line }) {

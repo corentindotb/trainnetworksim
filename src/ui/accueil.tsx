@@ -1,0 +1,105 @@
+// Menu principal : la France de nuit, et toutes les pages qui mènent à une partie.
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { amorcer, type Compagnie } from '../core/carriere';
+import { budget, DIFFS } from '../core/catalog';
+import { DEFIS, type Defi } from '../core/defis';
+import type { Region } from '../core/region';
+import { Sim, type Options } from '../core/sim';
+import { Depart, Regions, VoletLicences } from './carriere';
+import { compagnie } from './compagnie';
+import { aLire, Credits, lues, Nouveautes } from './credits';
+import { Choix, scores } from './defis';
+import { Game } from './game';
+import { loadRegion, regionIndex, store, type RegionMeta, type SaveMeta } from './io';
+import { OPTIONS } from './menus';
+import { Musee } from './musee';
+import { Nuit } from './nuit';
+import type { Place } from './online';
+import { ACCEPTE, dupliquer, exporter, importer, lieux, renommer, retenirLieu, type Lieu } from './parties';
+import { Check, eur, Head, Name, nf, pl } from './parts';
+import { Reglages } from './reglages';
+import { setSetting, settings } from './settings';
+import { jouer, morceau, musique, onMorceau } from './son';
+import { guideFini, REGION_GUIDE } from './tuto';
+import { UpdateBox } from './update';
+
+const gens = (n: number) => `${(n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} million${n >= 2e6 ? 's' : ''}`;
+/** Dernière région de carrière jouée : on y revient directement. */
+const derniere = () => localStorage.getItem('grand-reseau.onglet'), retenir = (t: string) => { try { localStorage.setItem('grand-reseau.onglet', t); } catch { /* sans importance */ } };
+export type Open = (text: string, make: () => Promise<Game>) => Promise<void>;
+type Page = 'titre' | 'neuve' | 'car' | 'new' | 'defi' | 'world' | 'load' | 'set' | 'news' | 'credits';
+const PARENT: Record<Page, Page> = { titre: 'titre', neuve: 'titre', car: 'neuve', new: 'neuve', defi: 'neuve', world: 'neuve', load: 'titre', set: 'titre', news: 'titre', credits: 'titre' };
+const TITRE: Record<Page, string> = { titre: '', neuve: 'Nouvelle partie', car: 'Carrière', new: 'Partie libre', defi: 'Défis', world: 'Ailleurs dans le monde', load: 'Charger une partie', set: 'Réglages', news: 'Nouveautés', credits: 'Crédits' };
+const etat = (m: SaveMeta) => `${m.regionName !== m.name ? `${m.regionName}, ` : ''}${m.defi ? `${m.defi}, ` : ''}jour ${m.day + 1}, ${pl(m.lines, 'ligne')}, ${m.diff === 'libre' ? 'argent illimité' : eur(m.money)}`;
+const quand = (t: number) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+
+/** Entrée de menu : un titre, et une ligne d'explication s'il en faut une. */
+const Entree = ({ t, d, go, on, neuf, off }: { t: string; d?: string; go: () => void; on?: boolean; neuf?: boolean; off?: boolean }) => <button class={on ? 'premier' : ''} disabled={off} data-muet onPointerEnter={() => !off && jouer('survol', { v: 0.35 })} onClick={() => { jouer('ouvrir', { v: 0.7 }); go(); }}><b>{t}{neuf && <em>{__VERSION__}</em>}</b>{d && <span>{d}</span>}</button>;
+/** Musique en cours, et de quoi la couper. */
+function Platine() {
+  const [m, setM] = useState(morceau), [muet, setMuet] = useState(settings.muet); useEffect(() => onMorceau(() => setM(morceau())), []);
+  return <p class="platine">{m && !muet && <span>♪ {m}, Kevin MacLeod</span>}<button aria-pressed={muet} onClick={() => { setSetting('muet', !muet); setMuet(!muet); }}>{muet ? 'Remettre le son' : 'Couper le son'}</button></p>;
+}
+
+function Partie({ m, load, redo, dire }: { m: SaveMeta; load: (m: SaveMeta) => void; redo: () => Promise<unknown>; dire: (t: string) => void }) {
+  const [sur, setSur] = useState(false), [nom, setNom] = useState(false), fait = (f: () => Promise<unknown>, ko: string) => () => void f().then(redo).catch((e) => dire(`${ko} : ${(e as Error).message}`));
+  return <li class={m.car ? 'carriere' : ''}><button class="image" onClick={() => load(m)} aria-label={`Ouvrir ${m.name}`}>{m.img ? <img src={m.img} alt="" width={320} height={180} /> : <i>{m.regionName}</i>}{m.car && <em>Carrière</em>}<span>Ouvrir</span></button>
+    <div>{nom ? <Name v={m.name} label="Nom de la partie" auto set={(n) => { setNom(false); fait(() => renommer(m, n), 'Nom inchangé')(); }} fin={() => setNom(false)} /> : <b>{m.name}</b>}<span>{etat(m)}</span><small>{quand(m.when)}</small></div>
+    {m.car ? <p>Liée à ta compagnie : à retrouver aussi dans Carrière.</p> : <footer><button onClick={() => setNom(true)}>Renommer</button><button onClick={fait(() => dupliquer(m), 'Copie impossible')}>Dupliquer</button><button onClick={fait(() => exporter(m), 'Export impossible')}>Exporter</button><button class="rouge" onBlur={() => setSur(false)} onClick={() => (sur ? fait(() => store.remove(m.id), 'Suppression impossible')() : setSur(true))}>{sur ? 'Confirmer' : 'Supprimer'}</button></footer>}</li>;
+}
+
+export function Accueil({ open }: { open: Open }) {
+  const [page, setPage] = useState<Page>('titre'), [regs, setRegs] = useState<RegionMeta[]>([]), [saves, setSaves] = useState<SaveMeta[]>([]), [pret, setPret] = useState(false), [id, setId] = useState(''), [r, setR] = useState<Region | null>(null), [real, setReal] = useState(false), [diff, setDiff] = useState('confort'), [opt, setOpt] = useState<Options>({ horaires: false, usure: true, evenements: true, chantiers: false, villes: true, contrats: true });
+  const [err, setErr] = useState(''), [busy, setBusy] = useState<{ t: string; f: number } | null>(null), [q, setQ] = useState(''), [found, setFound] = useState<Place[] | null>(null), [cie, setCie] = useState(compagnie), [lic, setLic] = useState(false), [mus, setMus] = useState(false), [lire, setLire] = useState(aLire), ctl = useRef<AbortController | null>(null), nav = useRef<HTMLDivElement>(null), file = useRef<HTMLInputElement>(null);
+  const refresh = () => store.list().then((t) => { t.sort((a, b) => b.when - a.when); setSaves(t); return t; }).catch(() => []);
+  useEffect(() => { musique('menu'); void regionIndex().then(setRegs); void refresh().then(() => setPret(true)); return () => ctl.current?.abort(); }, []);
+  const choix = page === 'car' || page === 'new' || page === 'defi';
+  useEffect(() => { if (!choix || !id) return; let live = true; if (r?.id !== id) setR(null); loadRegion(id).then((x) => live && setR(x)).catch((e) => live && setErr(e.message)); return () => { live = false; }; }, [id, choix]);
+  const cancel = () => { ctl.current?.abort(); ctl.current = null; setBusy(null); setErr(''); };
+  const aller = (p: Page) => { setErr(''); setPage(p); if (p === 'news') { lues(); setLire(false); } if (p === 'car') { const k = (derniere() ?? '').split(' ')[1]; setId(cie ? (cie.fiefs[k] ? k : Object.keys(cie.fiefs)[0]) : ''); } else if (p !== page) { setId(''); setR(null); } };
+  const retour = () => { jouer('fermer', { v: 0.6 }); if (lic) return setLic(false); if (mus) return setMus(false); if (busy) return cancel(); if ((choix && id) || (page === 'world' && r)) { setId(''); setR(null); setErr(''); return; } aller(PARENT[page]); };
+  // clavier : flèches pour passer d'une entrée à l'autre, Échap pour revenir
+  const cle = useRef<(e: KeyboardEvent) => void>(() => 0); cle.current = (e) => { const el = e.target as HTMLElement; if (el.closest?.('input,select,textarea')) return; if (e.key === 'Escape') { if (page !== 'titre' || mus || lic || busy) retour(); return; } const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (!d || mus || lic || el.closest?.('[role=tabpanel],.generique')) return; const L = [...(nav.current?.querySelectorAll<HTMLButtonElement>('.entrees button:not(:disabled),.plan-ligne button,.parties button') ?? [])]; if (!L.length) return; e.preventDefault(); const i = L.indexOf(document.activeElement as HTMLButtonElement); L[(i + d + L.length) % L.length].focus(); jouer('survol', { v: 0.35 }); };
+  useEffect(() => { const f = (e: KeyboardEvent) => cle.current(e); addEventListener('keydown', f); return () => removeEventListener('keydown', f); }, []);
+  /** Tâche interrompue par « Annuler » : son résultat, même tardif, est ignoré. */
+  const task = async (t: string, f: (sig: AbortSignal) => Promise<void>, fail: string) => { ctl.current?.abort(); const c = (ctl.current = new AbortController()); setErr(''); setBusy({ t, f: 0.05 }); try { await f(c.signal); } catch (e) { if (!c.signal.aborted) setErr(`${fail} : ${navigator.onLine ? (e as Error).message : 'pas de connexion Internet'}`); } if (ctl.current === c) { ctl.current = null; setBusy(null); } };
+  const jeu = (t: string, f: () => Promise<Game>, ko = '') => { setErr(''); void open(t, f).catch((e) => setErr(ko + (e as Error).message)); };
+  const go = () => { retenir(''); if (r) jeu('Préparation du terrain', async () => new Game(r, new Sim(r, diff, real, undefined, { ...opt }))); };
+  const relever = (d: Defi) => r && jeu(d.name, async () => new Game(r, new Sim(r, 'realiste', d.real, undefined, { ...opt }, d)));
+  const lancer = (x: Region, c: Compagnie) => { retenir(`car ${x.id}`); jeu(c.nom, async () => { const s = new Sim(x, 'carriere', false, undefined, { horaires: false, usure: true, evenements: true, chantiers: false, villes: true, contrats: true }); s.engager({ lic: [...c.lic], etapes: [] }); const e = amorcer(s); if (e) throw new Error(e); s.liv = c.liv; s.carnet.cle = `c-${x.id}-${Date.now()}`; return new Game(x, s); }); };
+  const guider = () => { retenir(''); jeu('Partie guidée', async () => { const x = await loadRegion(REGION_GUIDE), g = new Game(x, new Sim(x, 'confort', false, undefined, { horaires: false, usure: false, evenements: false, chantiers: false, villes: false, contrats: false })); g.saveName = 'Partie guidée'; g.panel = null; g.guide = 0; return g; }); };
+  const load = (m: SaveMeta) => { retenir(m.car ? `car ${m.region}` : ''); jeu(`Ouverture de ${m.name}`, async () => { const [x, d] = await Promise.all([loadRegion(m.region), store.read(m.id)]); const s = new Sim(x, m.diff, false, JSON.parse(d)); if (s.car) s.car.lic = [...(compagnie()?.lic ?? s.car.lic)]; return new Game(x, s, m); }, 'Cette partie ne peut pas être ouverte : '); };
+  const find = (e: Event) => { e.preventDefault(); if (!q.trim()) return; setFound(null); void task('Recherche du lieu', async (sig) => { const l = await (await import('./online')).search(q, sig); if (!sig.aborted) setFound(l); }, 'Recherche impossible'); };
+  const fetchPlace = (p: Place) => { setR(null); void task('Connexion à OpenStreetMap', async (sig) => {
+    const x = await (await import('./online')).download(p, sig, (t, f) => { if (!sig.aborted) setBusy({ t, f }); }); if (sig.aborted) return; setR(x); const m = (x as any).missing as string[] | undefined;
+    if (m) setErr(`Carte jouable mais incomplète, sans : ${m.join(', ')}. Choisis à nouveau ce lieu pour redemander ce qui manque.`); else retenirLieu({ id: x.id, name: p.name, area: p.area });
+  }, 'Téléchargement impossible'); };
+  const reopen = (k: Lieu) => { setR(null); void task(`Ouverture de ${k.name}`, async (sig) => { const x = await loadRegion(k.id); if (!sig.aborted) setR(x); }, 'Lieu illisible'); };
+  const prendre = async (f?: File) => { if (!f) return; setErr(''); try { await importer(f); jouer('valider', { v: 0.7 }); await refresh(); } catch (e) { jouer('refus', { v: 0.7 }); setErr(`Import impossible : ${(e as Error).message}.`); } };
+
+  const S = scores(), best = (k: string) => DEFIS.filter((d) => d.region === k).reduce((a, d) => a + (S[d.id]?.e ?? 0), 0), liste = page === 'defi' ? regs.filter((m) => DEFIS.some((d) => d.region === m.id)) : page === 'car' && !cie ? regs.filter((m) => m.id !== 'france') : regs, der = saves[0], neuf = pret && !guideFini() && !saves.length && !cie, volet = (choix && !!id) || (page === 'world' && !!r), meta = regs.find((m) => m.id === id);
+  const vise = page === 'world' ? (r ? { lon: r.lon, lat: r.lat, half: r.half } : null) : choix && meta && !meta.grand ? { lon: meta.lon, lat: meta.lat, half: 35000 } : null, km = r && Math.round(r.real.edges.reduce((s, e) => { let l = 0; for (let i = 2; i < e.pts.length; i += 2) l += Math.hypot(e.pts[i] - e.pts[i - 2], e.pts[i + 1] - e.pts[i - 1]); return s + l; }, 0) / 1000);
+  const large = page === 'load' || page === 'set' || page === 'news' || page === 'credits', poser = (k: string) => { setErr(''); setId(k); };
+  let corps: ComponentChildren;
+  if (page === 'titre') corps = <nav class="entrees" aria-label="Menu principal">{der && <Entree on t="Continuer" d={`${der.name}, jour ${der.day + 1}`} go={() => load(der)} />}{neuf && <Entree on t="Partie guidée" d="Première fois ici ? Une voie, une ligne, tes premiers trains, pas à pas." go={guider} />}<Entree t="Nouvelle partie" go={() => aller('neuve')} /><Entree t="Charger une partie" go={() => aller('load')} /><Entree t="Musée et succès" go={() => setMus(true)} /><Entree t="Réglages" go={() => aller('set')} /><Entree t="Nouveautés" neuf={lire} go={() => aller('news')} /><Entree t="Crédits" go={() => aller('credits')} />{window.bureau && <Entree t="Quitter" go={() => window.bureau!.quit?.()} />}</nav>;
+  else if (page === 'neuve') corps = <nav class="entrees detaillees" aria-label="Genre de partie"><Entree t="Carrière" d={cie ? `${cie.nom} : étoiles, licences et nouvelles régions` : 'Une petite ligne, un seul modèle de train, et une compagnie à faire grandir'} go={() => aller('car')} /><Entree t="Partie libre" d="Une région réelle, ton budget, tes options" go={() => aller('new')} /><Entree t="Défis" d={`${DEFIS.length} situations à résoudre dans un temps donné`} go={() => aller('defi')} /><Entree t="Ailleurs dans le monde" d="N’importe quelle ville, téléchargée depuis OpenStreetMap" go={() => aller('world')} /><Entree t="Partie guidée" d="Les bases, pas à pas, en dix minutes" go={guider} /></nav>;
+  else if (page === 'car') corps = <Regions regs={regs} id={id} set={poser} c={cie} licences={() => setLic(true)} />;
+  else if (page === 'new' || page === 'defi') corps = <><p class="note">{page === 'new' ? 'Choisis une région dans la liste ou sur la carte.' : 'Chaque défi a son budget, son échéance et trois étoiles à gagner.'}</p><ol class="plan-ligne">{liste.map((m, i) => <li key={m.id} class={m.id === id ? 'on' : ''} style={{ '--i': i }}><button aria-pressed={m.id === id} onClick={() => poser(m.id)}><b>{m.name}</b><span>{page === 'defi' ? <em class="total">★ {best(m.id)} / {3 * DEFIS.filter((d) => d.region === m.id).length}</em> : m.area}</span></button></li>)}</ol></>;
+  else if (page === 'world') { const mine = lieux(); corps = <><form class="cherche" onSubmit={find}><input aria-label="Lieu" placeholder="Ville, village ou adresse" value={q} onInput={(e) => setQ(e.currentTarget.value)} /><button class="ok" disabled={!!busy}>Chercher</button></form><p class="note">Carte de 70 km de côté, téléchargée depuis OpenStreetMap. Compte une à trois minutes, davantage si leurs serveurs sont saturés. Tu peux annuler à tout moment.</p>{found && (found.length ? <ul class="parties">{found.map((p, i) => <li key={i} style={{ '--i': i }}><button disabled={!!busy} onClick={() => fetchPlace(p)}><b>{p.name}</b><span>{p.area}</span></button></li>)}</ul> : <p>Aucun lieu trouvé. Essaie avec le nom du pays.</p>)}{mine.length > 0 && <><h2 class="sous">Déjà téléchargés</h2><ul class="parties">{mine.map((k, i) => <li key={k.id} style={{ '--i': i }}><button disabled={!!busy} onClick={() => reopen(k)}><b>{k.name}</b><span>{k.area}</span></button></li>)}</ul></>}</>; }
+  else if (page === 'load') corps = <><p class="note">{saves.length ? `${pl(saves.length, 'partie enregistrée', 'parties enregistrées')}, de la plus récente à la plus ancienne.` : 'Aucune partie pour l’instant.'}</p><p class="note">Exporter crée un fichier à garder ou à donner. Importer l’ajoute à tes parties, sans rien remplacer.</p><button class="secondaire" onClick={() => file.current?.click()}>Importer un fichier</button><input ref={file} type="file" accept={ACCEPTE} hidden onChange={(e) => { void prendre(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></>;
+  else corps = <p class="note">{page === 'set' ? 'Ils s’appliquent à toutes tes parties.' : page === 'news' ? `Tu joues à la version ${__VERSION__}.` : ''}</p>;
+
+  return <main class="accueil nocturne"><Nuit r={r} vise={vise} sombre={large} cadre={{ g: 430, d: volet ? 400 : 0 }} villes={choix ? liste.filter((m) => !m.grand) : undefined} choisir={choix ? poser : undefined} />
+    <div class={`colonne ${page}`} ref={nav}>{page === 'titre' ? <h1>Grand<br />Réseau</h1> : <header><button class="retour" data-muet onClick={retour}>‹ {volet && page !== 'world' ? 'Toutes les régions' : PARENT[page] === 'titre' ? 'Menu' : TITRE[PARENT[page]]}</button><h1>{TITRE[page]}</h1></header>}<div class="page" key={page}>{corps}</div>{page === 'titre' && <div class="bas"><UpdateBox /><small>Version {__VERSION__}</small></div>}</div>
+    {large && <section class={`grand-volet ${page}`} key={page}>{page === 'load' ? (saves.length ? <ul class="galerie">{saves.map((m) => <Partie key={m.id} m={m} load={load} redo={refresh} dire={setErr} />)}</ul> : <p class="vide">Tes parties apparaîtront ici, avec une image de leur carte.<button class="ok" onClick={() => aller('neuve')}>Commencer une partie</button></p>) : page === 'set' ? <Reglages /> : page === 'news' ? <Nouveautes /> : <Credits />}</section>}
+    {volet && <section class="depart" key={r?.id ?? id}><Head kicker={r?.area ?? meta?.area ?? ''} close={retour}><h2>{r?.name ?? meta?.name ?? 'Chargement…'}</h2></Head>{r && <p>{gens(r.zones.reduce((s, z) => s + z.pop, 0))} d’habitants, {nf(km!)} km de voies et {r.real.stations.length} gares aujourd’hui.</p>}
+      {page === 'car' ? <Depart r={r} c={cie} save={saves.find((m) => m.car && m.region === id)} set={setCie} busy={!!busy} start={lancer} load={load} /> : page === 'defi' ? r && <Choix key={r.id} region={r.id} start={relever} busy={!!busy} /> : <>
+        <fieldset><legend>Réseau de départ</legend><label class={!real ? 'on' : ''}><input type="radio" name="res" checked={!real} onChange={() => setReal(false)} /><b>Carte vierge</b><span>Tu construis tout, le réseau réel s’affiche en filigrane.</span></label><label class={real ? 'on' : ''}><input type="radio" name="res" checked={real} onChange={() => setReal(true)} /><b>Réseau réel</b><span>Voies et gares existantes, sans train : à toi de créer les lignes.</span></label></fieldset>
+        <fieldset><legend>Budget</legend>{DIFFS.map((d) => budget(d, r?.grand, real)).map((d) => <label key={d.id} class={diff === d.id ? 'on' : ''}><input type="radio" name="bud" checked={diff === d.id} onChange={() => setDiff(d.id)} /><b>{d.label}</b><span>{d.desc}</span></label>)}</fieldset>
+        <fieldset><legend>Options, modifiables en cours de partie</legend>{OPTIONS.map(([k, t, d]) => <Check key={k} t={t} d={d} v={opt[k]} set={(v) => setOpt({ ...opt, [k]: v })} />)}</fieldset>
+        <footer><button class="ok grand" disabled={!r || !!busy} onClick={go}>Commencer</button></footer></>}</section>}
+    {page === 'titre' && <Platine />}
+    {busy && <div class="charge"><span role="status">{busy.t}</span><button onClick={cancel}>Annuler</button><i><b style={{ width: `${busy.f * 100}%` }} /></i></div>}{err && <p class="alerte flotte" role="alert">{err}</p>}
+    {lic && cie && <VoletLicences c={cie} set={setCie} close={() => setLic(false)} />}{mus && <Musee close={() => setMus(false)} liv={cie?.liv} />}</main>;
+}

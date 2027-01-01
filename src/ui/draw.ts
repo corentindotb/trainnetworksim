@@ -23,6 +23,8 @@ export interface View {
   reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null; ring: boolean; bord: number; dedans: boolean; cibles: { x: number; y: number; t: string }[]; // bord : train suivi de près ; dedans : toits ôtés ; ring : portée des sites de fret, quand on place un terminal
 }
 import { Vie } from './vie';
+import { tx } from './couleurs';
+import { settings } from './settings';
 const FONT = '"Overpass Variable", sans-serif';
 const INK = '#17233b';
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -72,7 +74,7 @@ export class Painter {
     if (v.ray) { const r = v.ray, x0 = c.sx(r.x0), y0 = c.sy(r.y0), x1 = c.sx(r.x1), y1 = c.sy(r.y1), l = Math.hypot(x1 - x0, y1 - y0) || 1, f = 4000 / l; g.setLineDash([9, 7]); g.lineWidth = 1.4; g.strokeStyle = 'rgba(28,111,176,.8)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); g.stroke(); g.setLineDash([]); this.tag(r.turn ? `${r.turn > 0 ? 'à gauche' : 'à droite'} ${Math.abs(r.turn)}°` : 'tout droit', x1 + 14, y1 - 14, '#1c6fb0'); }
     if (v.cursor) { g.beginPath(); g.arc(c.sx(v.cursor.x), c.sy(v.cursor.y), v.cursor.on || v.cursor.real ? 8 : 4, 0, 7); g.lineWidth = 2.5; g.strokeStyle = v.cursor.on || v.cursor.real ? '#e08b1a' : n > 0.5 ? '#fff' : INK; g.stroke(); if (v.cursor.real) this.tag('sur la ligne réelle', c.sx(v.cursor.x) + 14, c.sy(v.cursor.y) - 14, '#b56c0c'); }
   }
-  private tag(s: string, x: number, y: number, col: string) { const g = this.g, f = `650 12.5px ${FONT}`, w = this.width(s, f); g.fillStyle = col; g.beginPath(); g.roundRect(x - 7, y - 13, w + 14, 19, 5); g.fill(); g.font = f; g.fillStyle = '#fff'; g.fillText(s, x, y + 1); }
+  private tag(s: string, x: number, y: number, col: string) { const g = this.g, f = `650 ${tx(12.5)}px ${FONT}`, w = this.width(s, f); g.fillStyle = col; g.beginPath(); g.roundRect(x - 7, y - 13, w + 14, 19, 5); g.fill(); g.font = f; g.fillStyle = '#fff'; g.fillText(s, x, y + 1); }
 
   private raster(f: (d: number) => [number, number, number, number]) {
     const N = this.r.densN, cv = document.createElement('canvas'); cv.width = cv.height = N; const x = cv.getContext('2d')!, im = x.createImageData(N, N), a = ((2 * this.r.half) / N / 1000) ** 2;
@@ -251,7 +253,7 @@ export class Painter {
       const x = c.sx(q.x), y = c.sy(q.y); if (x < -200 || y < -60 || x > c.w + 60 || y > c.h + 60) continue; const hot = on === q.id, r = hot ? 13 : 11, ok = sim.terminals(q.id).length > 0;
       if (v.ring) { g.beginPath(); g.arc(x, y, reach(q) * c.k, 0, 7); g.fillStyle = 'rgba(122,82,48,.1)'; g.fill(); g.setLineDash([6, 5]); g.lineWidth = 1.6; g.strokeStyle = 'rgba(122,82,48,.75)'; g.stroke(); g.setLineDash([]); }
       g.beginPath(); g.roundRect(x - r, y - r, 2 * r, 2 * r, 4); g.fillStyle = hot ? '#ffc233' : ok ? '#7a5230' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = hot || ok ? '#fff' : '#7a5230'; g.stroke(); const z = r / 11; g.fillStyle = hot || !ok ? '#4d3218' : '#fff'; g.beginPath(); for (const [a, b] of [[-7, 6], [-7, -2], [-3, -5], [-3, -2], [1, -5], [1, -2], [3, -3.4], [3, -8], [6, -8], [6, 6]]) g.lineTo(x + a * z, y + b * z); g.closePath(); g.fill();
-      this.hits.push({ x, y, r: r + 4, id: q.id, site: true }); if (this.z(c) > 0.018 || hot) { const f = `600 12px ${FONT}`, w = this.width(q.name, f), b = [x + r + 4, y - 9, x + r + 10 + w, y + 8]; if (!hot && B.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; B.push(b, [x - r, y - r, x + r, y + r]); this.text(q.name, x + r + 6, y + 4, f, this.n > 0.5 ? '#ecd9c2' : '#5c3b1c', this.n > 0.5 ? 'rgba(14,21,42,.9)' : undefined); }
+      this.hits.push({ x, y, r: r + 4, id: q.id, site: true }); if (this.z(c) > 0.018 || hot) { const f = `600 ${tx(12)}px ${FONT}`, w = this.width(q.name, f), b = [x + r + 4, y - 9, x + r + 10 + w, y + 8]; if (!hot && B.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; B.push(b, [x - r, y - r, x + r, y + r]); this.text(q.name, x + r + 6, y + 4, f, this.n > 0.5 ? '#ecd9c2' : '#5c3b1c', this.n > 0.5 ? 'rgba(14,21,42,.9)' : undefined); }
     }
   }
 
@@ -301,21 +303,21 @@ export class Painter {
   private weather(sim: Sim, c: Camera, t: number, choix?: Temps) {
     const e = choix ? { k: choix } : sim.events.find((q) => q.on && ['pluie', 'neige', 'tempete', 'canicule'].includes(q.k)); if (!e || e.k === 'clair') return; const g = this.g, W = c.w, H = c.h;
     if (e.k === 'canicule') { g.fillStyle = 'rgba(255,150,40,.07)'; g.fillRect(0, 0, W, H); return; }
-    g.fillStyle = e.k === 'neige' ? 'rgba(235,242,250,.16)' : `rgba(40,56,80,${e.k === 'tempete' ? 0.2 : 0.12})`; g.fillRect(0, 0, W, H); const n = Math.round((W * H) / (e.k === 'neige' ? 9000 : 11000));
+    g.fillStyle = e.k === 'neige' ? `rgba(235,242,250,${(0.16 - 0.1 * this.n).toFixed(3)})` : `rgba(40,56,80,${e.k === 'tempete' ? 0.2 : 0.12})`; g.fillRect(0, 0, W, H); const n = Math.round((W * H) / (e.k === 'neige' ? 9000 : 11000));
     if (e.k === 'neige') { g.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < n; i++) { const z = 0.5 + ((i * 0.754) % 1), x = (((i * 137.5 + Math.sin(t * 0.8 + i) * 14 + t * 12 * z) % W) + W) % W, y = (i * 91.7 + t * 42 * z) % H; g.beginPath(); g.arc(x, y, 1.1 * z + 0.4, 0, 7); g.fill(); } return; }
     const sl = e.k === 'tempete' ? 0.55 : 0.18, sp = e.k === 'tempete' ? 1100 : 760; g.lineWidth = 1; g.strokeStyle = this.n > 0.5 ? 'rgba(190,210,240,.32)' : 'rgba(60,85,120,.34)'; g.beginPath(); for (let i = 0; i < n; i++) { const z = 0.7 + ((i * 0.618) % 1) * 0.6, y = (i * 91.7 + t * sp * z) % (H + 40) - 20, x = (((i * 137.5 - t * sp * z * sl) % (W + 40)) + W + 40) % (W + 40) - 20; g.moveTo(x, y); g.lineTo(x + 15 * z * sl, y - 15 * z); } g.stroke();
   }
 
-  private text(s: string, x: number, y: number, font: string, col: string, halo = 'rgba(247,247,240,.9)') { const g = this.g; g.font = font; g.lineWidth = 3.5; g.strokeStyle = halo; g.strokeText(s, x, y); g.fillStyle = col; g.fillText(s, x, y); }
+  private text(s: string, x: number, y: number, font: string, col: string, halo = 'rgba(247,247,240,.9)') { const g = this.g; g.font = font; g.lineWidth = settings.contraste ? 6 : 3.5; g.strokeStyle = halo; g.strokeText(s, x, y); g.fillStyle = col; g.fillText(s, x, y); }
   private width(s: string, font: string) { const k = font + s; let w = this.wcache.get(k); if (w === undefined) { this.g.font = font; w = this.g.measureText(s).width; this.wcache.set(k, w); } return w; }
   private labels(sim: Sim, c: Camera, v: View) {
     const boxes = this.kept.slice(), D = this.n > 0.5, put = (x: number, y: number, w: number, h: number) => { if (x > c.w || y > c.h || x + w < 0 || y + h < 0) return false; for (const b of boxes) if (x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1]) return false; boxes.push([x, y, x + w, y + h]); return true; };
     const served = new Set([...sim.lines.values()].flatMap((l) => l.stops)), pick = new Set(v.linePick), S = [...sim.net.stations.values()].filter((s) => { const x = c.sx(s.x), y = c.sy(s.y); return x > -100 && y > -20 && x < c.w && y < c.h + 20; });
     const pr = (s: (typeof S)[0]) => ((v.sel?.t === 'station' && v.sel.id === s.id) || (v.hover?.t === 'station' && v.hover.id === s.id) ? 100 : 0) + (pick.has(s.id) ? 50 : 0) + (served.has(s.id) ? 20 : 0) + (s.depot ? 3 : s.mode === 'rail' ? s.platforms : 0);
     const P = this.r.places.filter((p) => { const x = c.sx(p[1]), y = c.sy(p[2]); return x > -80 && y > -20 && x < c.w + 80 && y < c.h + 20 && (p[3] === 0 || p[3] === 1 || (p[3] === 2 && this.z(c) > 0.035) || (p[3] === 3 && this.z(c) > 0.09)); }).sort((a, b) => a[3] - b[3] || b[4] - a[4]), halo = D ? 'rgba(14,21,42,.9)' : undefined;
-    const towns = (r0: number, r1: number) => { for (const p of P) { if (p[3] < r0 || p[3] > r1) continue; const z = [17, 13.5, 11.5, 11][p[3]], f = `${p[3] < 2 ? 700 : 500} ${z}px ${FONT}`, w = this.width(p[0], f), x = c.sx(p[1]) - w / 2, y = c.sy(p[2]); if (put(x - 4, y - z, w + 8, z + 6)) this.text(p[0], x, y, f, (D ? ['#f0f3fb', '#d6deef', '#b4c0da', '#c9bda2'] : ['#3c4654', '#4d5866', '#6a7480', '#8a7f6f'])[p[3]], halo); } };
+    const towns = (r0: number, r1: number) => { for (const p of P) { if (p[3] < r0 || p[3] > r1) continue; const z = tx([17, 13.5, 11.5, 11][p[3]]), f = `${p[3] < 2 ? 700 : 500} ${z}px ${FONT}`, w = this.width(p[0], f), x = c.sx(p[1]) - w / 2, y = c.sy(p[2]); if (put(x - 4, y - z, w + 8, z + 6)) this.text(p[0], x, y, f, (settings.contraste ? (D ? ['#fff', '#fff', '#fff', '#fff'] : ['#070d1a', '#141d2c', '#1f2937', '#2b2417']) : D ? ['#f0f3fb', '#d6deef', '#b4c0da', '#c9bda2'] : ['#3c4654', '#4d5866', '#6a7480', '#8a7f6f'])[p[3]], halo); } };
     towns(0, 0);
-    for (const s of S.sort((a, b) => pr(b) - pr(a))) { const q = pr(s); if (this.z(c) < 0.05 && q < 5) continue; if (this.z(c) < 0.03 && q < 20) continue; if (s.mode !== 'rail' && c.k < 0.06 && q < 50) continue; const f = `600 ${q >= 50 ? 13 : 12}px ${FONT}`, w = this.width(s.name, f), x = c.sx(s.x) + 11, y = c.sy(s.y) + 4; if (put(x - 2, y - 12, w + 6, 16)) this.text(s.name, x, y, f, D ? '#fff' : INK, halo ?? 'rgba(255,255,255,.95)'); }
+    for (const s of S.sort((a, b) => pr(b) - pr(a))) { const q = pr(s); if (this.z(c) < 0.05 && q < 5) continue; if (this.z(c) < 0.03 && q < 20) continue; if (s.mode !== 'rail' && c.k < 0.06 && q < 50) continue; const f = `600 ${tx(q >= 50 ? 13 : 12)}px ${FONT}`, w = this.width(s.name, f), x = c.sx(s.x) + 11, y = c.sy(s.y) + 4; if (put(x - 2, y - tx(12), w + 6, tx(16))) this.text(s.name, x, y, f, D ? '#fff' : INK, halo ?? 'rgba(255,255,255,.95)'); }
     towns(1, 3);
   }
 }

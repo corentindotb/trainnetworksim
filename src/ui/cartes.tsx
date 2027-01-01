@@ -2,11 +2,11 @@
 import type { Carte } from '../core/analyse';
 import type { Game } from './game';
 import { nf } from './parts';
-import { RAMPS, STATES } from './teintes';
+import { RAMPS, STATES, teinteEtat } from './teintes';
 
 const CARTES: [Carte, string, string][] = [['flux', 'Voyageurs', 'Voyageurs par jour sur chaque section'], ['charge', 'Saturation', 'Trains prévus en pointe, comparés à ce que la voie peut écouler'], ['desserte', 'Desserte', 'Part des trajets faits en transport en commun, par quartier'], ['voiture', 'Voitures', 'Les plus gros trajets encore faits en voiture']];
 export function Cartes({ g }: { g: Game }) {
   const c = g.carte, q = CARTES.find((x) => x[0] === c), M = g.scale;
-  return <div class="cartes">{q && <div class="cle"><b>{q[2]}</b>{c === 'charge' ? <ul>{STATES.map(([, col, t]) => <li key={t}><i style={{ background: col }} />{t}</li>)}</ul> : !M ? <p>{c === 'flux' ? 'Fais rouler des trains pour voir les flux.' : 'Rien à montrer pour l’instant.'}</p> : <div class="rampe"><i style={{ background: `linear-gradient(90deg,${RAMPS[c!].join(',')})` }} /><span>{c === 'desserte' ? '0 %' : nf(M[0])}</span><span>{c === 'desserte' ? `${nf(M[1] * 100)} % et plus` : nf(M[1])}</span></div>}{c === 'desserte' && <ul><li><i class="hors" />hors de portée d’une gare desservie</li></ul>}</div>}
+  return <div class="cartes">{q && <div class="cle"><b>{q[2]}</b>{c === 'charge' ? <ul>{STATES.map(([, , t], i) => <li key={t}><i style={{ background: teinteEtat(i) }} />{t}</li>)}</ul> : !M ? <p>{c === 'flux' ? 'Fais rouler des trains pour voir les flux.' : 'Rien à montrer pour l’instant.'}</p> : <div class="rampe"><i style={{ background: `linear-gradient(90deg,${RAMPS[c!].join(',')})` }} /><span>{c === 'desserte' ? '0 %' : nf(M[0])}</span><span>{c === 'desserte' ? `${nf(M[1] * 100)} % et plus` : nf(M[1])}</span></div>}{c === 'desserte' && <ul><li><i class="hors" />hors de portée d’une gare desservie</li></ul>}</div>}
     <div class="seg" role="group" aria-label="Cartes d’analyse">{CARTES.map(([k, t]) => <button key={k} class={c === k ? 'on' : ''} aria-pressed={c === k} onClick={() => { g.carte = c === k ? null : k; g.tip = null; g.emit(); }}>{t}</button>)}</div></div>;
 }

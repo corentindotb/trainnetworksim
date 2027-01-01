@@ -1,0 +1,37 @@
+// Crédits et nouveautés, lus depuis le menu.
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
+import { settings } from './settings';
+import { MORCEAUX } from './son';
+
+const A = ({ u, children }: { u: string; children: ComponentChildren }) => <a href={`https://${u}`} target="_blank" rel="noreferrer">{children}</a>;
+/** Générique : il défile tout seul, et s'arrête dès qu'on le prend en main. */
+export function Credits() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const e = ref.current!; if (!settings.anim) return; let raf = 0, last = performance.now(), y = 0, libre = true; const stop = () => { libre = false; }, pas = (n: number) => { const dt = Math.min(0.1, (n - last) / 1000); last = n; if (!libre) return; raf = requestAnimationFrame(pas); if (n - t0 < 2600) return; y += dt * 26; e.scrollTop = y; }, t0 = last; raf = requestAnimationFrame(pas);
+    for (const k of ['wheel', 'pointerdown', 'keydown', 'focusin']) e.addEventListener(k, stop, { passive: true }); return () => { cancelAnimationFrame(raf); };
+  }, []);
+  return <div class="generique" ref={ref} tabIndex={0} aria-label="Crédits">
+    <p class="mention">Idée originale de <b>corentindotb</b>,<br />réalisé avec l’aide de Claude Code</p>
+    <section><h3>Musique</h3><p><b>Kevin MacLeod</b>, <A u="incompetech.com">incompetech.com</A></p><ul>{Object.values(MORCEAUX).map((m) => <li key={m}>{m}</li>)}</ul><p class="fin">Sous licence <A u="creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</A>. Volume ajusté et fichiers réencodés.</p></section>
+    <section><h3>Sons</h3><p><b>Joseph Sardin</b>, <A u="bigsoundbank.com">BigSoundBank.com</A></p><p class="fin">Enregistrements de trains, de gares, de villes et de nature, dans le domaine public (CC0), coupés et mis en boucle. Carillon de gare et sons d’interface créés pour le jeu.</p></section>
+    <section><h3>Voix des annonces</h3><p>Synthèse <b>Piper</b>, voix française tirée du corpus <b>SIWIS</b></p><p class="fin">Honnet, Lazaridis, Garner et Yamagishi, licence <A u="creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</A>.</p></section>
+    <section><h3>Cartes et données</h3><p>© les contributeurs d’<A u="www.openstreetmap.org/copyright">OpenStreetMap</A> (ODbL)</p><p><A u="overturemaps.org">Overture Maps Foundation</A></p><p>Population : <A u="dataforgood.facebook.com">Meta, High Resolution Settlement Layer</A> (CC BY)</p><p>Carte de France : <A u="ressources.data.sncf.com">SNCF Réseau et SNCF Gares & Connexions</A> (ODbL), <A u="www.insee.fr">Insee</A> et <A u="www.ign.fr">IGN</A> Admin Express (Licence Ouverte)</p></section>
+    <section><h3>Logiciels</h3><p>Electron, MapLibre GL JS, Preact, geotiff.js, Vite</p><p class="fin">Police Overpass, licence SIL Open Font.</p></section>
+    <section><p class="fin">Grand Réseau n’est lié à aucun exploitant ni constructeur. Les noms de trains et de gares appartiennent à leurs propriétaires.</p></section>
+    <p class="mention">Merci d’avoir voyagé avec nous.</p></div>;
+}
+
+const VERSIONS: [string, string, string[]][] = [
+  ['1.0.0', 'La France de nuit', ['Un nouveau menu : le vrai réseau français vu du ciel, la nuit, et des régions à choisir sur la carte', 'De la musique : huit morceaux de jazz, au menu et en partie', 'Des sons partout : trains, gares, villes, campagne, mer, météo, et les annonces avec le nom de chaque gare', 'Un mode photo : choisis l’heure et le temps qu’il fait, l’interface disparaît, la photo sort en haute définition', 'Tes parties ont une image, se renomment, se copient et s’emportent dans un fichier', 'Toutes les touches du clavier se changent', 'Confort : couleurs adaptées aux daltoniens, contraste renforcé, textes plus grands']],
+  ['0.3.0', 'La carrière', ['Une compagnie à faire grandir, avec ses étoiles et ses licences', 'Prends les commandes d’un train, ou monte simplement à bord', 'La carte de France et ses grandes lignes', 'Gares à aménager, voyageurs visibles sur les quais', 'Succès, musée et partie guidée']],
+  ['0.2.0', 'Le matériel', ['Trains redessinés d’après photos, dix-sept nouveaux modèles et livrées personnalisées', 'Sections jusqu’à six voies, rames accouplées, omnibus et express', 'Fret, chantiers, tarifs, cartes d’analyse et villes qui évoluent', 'Défis, contrats et plan du réseau']],
+  ['0.1.1', 'L’exploitation', ['Trains et dépôts réels, horaires précis, usure et événements', 'Tableau des départs, jour et nuit, météo', 'Mise à jour depuis le jeu']],
+  ['0.1.0', 'Le premier train', ['Treize régions réelles, et n’importe quel lieu du monde', 'Construction assistée des voies, lignes et horaires']],
+];
+export const Nouveautes = () => <div class="nouveautes">{VERSIONS.map(([v, t, L]) => <section key={v}><header><b>{v}</b><h3>{t}</h3></header><ul>{L.map((l) => <li key={l}>{l}.</li>)}</ul></section>)}</div>;
+/** Une pastille signale les nouveautés jusqu'à ce qu'on les ouvre. */
+const VU = 'grand-reseau.nouveautes';
+export const aLire = () => { try { return localStorage.getItem(VU) !== __VERSION__; } catch { return false; } };
+export const lues = () => { try { localStorage.setItem(VU, __VERSION__); } catch { /* sans importance */ } };

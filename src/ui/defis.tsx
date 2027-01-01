@@ -4,6 +4,7 @@ import { demande, etat, rempli, suivi, type Contrat } from '../core/contrats';
 import { avance, DEFI, DEFIS, etoiles, intitule, mesure, valeur, type Defi, type Partie } from '../core/defis';
 import type { Game } from './game';
 import { eur, Head, nf, pl, Stat } from './parts';
+import { jouer } from './son';
 
 const KEY = 'grand-reseau.defis';
 interface Score { e: number; j: number }
@@ -32,7 +33,7 @@ export function Bouton({ g }: { g: Game }) {
 const Carte = ({ g, c }: { g: Game; c: Contrat }) => {
   const s = g.sim, v = suivi(s, c), go = () => { g.cam.goto(c.x, c.y, Math.max(g.cam.k, 0.06)); g.emit(); }, left = c.fin - s.day, f = c.etat === 'tenu' ? 1 : v === null ? 0 : c.k === 'liaison' ? Math.min(1, Math.max(0.05, 1 - (v - c.n) / c.n)) : Math.min(1, v / c.n);
   return <li class={`contrat ${c.etat}`}><header><button class="lien" onClick={go}><b>{c.who}</b></button><span>{c.etat === 'tenu' ? `+${eur(c.prime)}` : c.etat === 'rate' ? `-${eur(c.peine)}` : `prime ${eur(c.prime)}`}</span></header><p>{demande(c)}</p>
-    {c.etat === 'offre' ? <><small>{etat(c, v)}. {pl(c.mois, 'mois', 'mois')} pour y arriver, pénalité de {eur(c.peine)}. Offre valable encore {pl(left, 'mois', 'mois')}.</small><footer><button class="ok" onClick={() => { s.repondre(c.id, true); g.emit(); }}>Signer</button><button onClick={() => { s.repondre(c.id, false); g.emit(); }}>Refuser</button></footer></> : c.etat === 'signe' ? <><div class="jauge"><i style={{ width: `${f * 100}%`, background: rempli(s, c) ? '#2f8f5b' : 'var(--bleu)' }} /></div><small>{etat(c, v)}, encore {pl(left, 'mois', 'mois')}{rempli(s, c) && '. Objectif atteint, prime versée cette nuit'}</small></> : <small>{c.etat === 'tenu' ? 'Contrat tenu' : 'Contrat manqué'} au mois {c.fin}</small>}</li>;
+    {c.etat === 'offre' ? <><small>{etat(c, v)}. {pl(c.mois, 'mois', 'mois')} pour y arriver, pénalité de {eur(c.peine)}. Offre valable encore {pl(left, 'mois', 'mois')}.</small><footer><button class="ok" data-muet onClick={() => { jouer('tampon', { v: 0.9 }); s.repondre(c.id, true); g.emit(); }}>Signer</button><button onClick={() => { s.repondre(c.id, false); g.emit(); }}>Refuser</button></footer></> : c.etat === 'signe' ? <><div class="jauge"><i style={{ width: `${f * 100}%`, background: rempli(s, c) ? '#2f8f5b' : 'var(--bleu)' }} /></div><small>{etat(c, v)}, encore {pl(left, 'mois', 'mois')}{rempli(s, c) && '. Objectif atteint, prime versée cette nuit'}</small></> : <small>{c.etat === 'tenu' ? 'Contrat tenu' : 'Contrat manqué'} au mois {c.fin}</small>}</li>;
 };
 export function Objectifs({ g }: { g: Game }) {
   const s = g.sim, p = s.defi, d = p && DEFI[p.id], C = s.contrats, of = C.filter((c) => c.etat === 'offre'), on = C.filter((c) => c.etat === 'signe').sort((a, b) => a.fin - b.fin), old = C.filter((c) => c.etat === 'tenu' || c.etat === 'rate').sort((a, b) => b.fin - a.fin);

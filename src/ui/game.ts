@@ -19,7 +19,7 @@ import { store, type SaveMeta } from './io';
 import { setSetting, settings } from './settings';
 import { Ecoute } from './ambiance';
 import { jouer, morceau, musique, suivante } from './son';
-import { acte, clef, type Acte } from './touches';
+import { acte, clef, ecrit, touche, type Acte } from './touches';
 
 export type Tool = 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'reshape';
 export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | 'objectifs' | 'plan' | 'carriere' | 'musee' | null;
@@ -46,7 +46,7 @@ export class Game {
   private subs = new Set<() => void>(); private base!: Basemap; private paint!: Painter; private raf = 0; private last = 0; private lastDay = 0; private box!: HTMLElement; private cv!: HTMLCanvasElement; private ro!: ResizeObserver; private moveDirty = false; private mouse = { x: 0, y: 0, in: false }; private keys = new Map<string, [number, number]>(); private off: (() => void)[] = []; private acc = 0;
 
   constructor(readonly region: Region, readonly sim: Sim, save?: SaveMeta) {
-    this.saveId = save?.id ?? `p-${Date.now()}`; this.saveName = save?.name ?? region.name; this.lastDay = sim.day; if (save) this.panel = null;
+    this.img = save?.img; this.saveId = save?.id ?? `p-${Date.now()}`; this.saveName = save?.name ?? region.name; this.lastDay = sim.day; if (save) this.panel = null;
     this.layers.ghost = !!sim.car || ![...sim.net.edges.values()].some((e) => e.imported);
     if (save) this.guide = guideDe(save.id);
     if (sim.car) { if (!save) { this.saveId = idCarriere(region.id); this.saveName = compagnie()?.nom ?? region.name; this.panel = 'carriere'; } this.track = { ...this.track, tracks: 1, elec: sim.car.lic.includes('ter') }; this.line.type = sim.autorise([this.line.type]); sim.onEtape = (e) => { this.gains.push(...e.map((q) => ({ titre: 'Étape franchie', text: q.text, detail: `Une étoile et ${eur(q.prime)} de prime` }))); this.emit(); }; }
@@ -87,6 +87,7 @@ export class Game {
     const v = 700 * dt; if (this.bord) this.accompagne(dt); else if (this.keys.size) { let x = 0, y = 0; for (const [a, b] of new Set(this.keys.values())) { x += a; y += b; } this.cam.pan(x * v, y * v); }
     if (this.follow && this.sel?.t === 'train') { const f = this.sim.trains.find((q) => q.id === this.sel!.id), t = f && this.sim.leader(f), p = t && t.st !== 'depot' && this.sim.pos(t, 0); if (p) this.cam.follow(p.x, p.y); }
     if (!this.bord) this.cam.tick(dt); if (this.moveDirty) { this.moveDirty = false; this.point(); }
+    if (!this.photo && !this.bord && (this.vers += dt) > 90 && this.base.ready) { this.vers = 0; void this.vignette().then((i) => { if (i) this.img = i; }); }
     this.base.sync(this.cam); this.paint.frame(this.sim, this.cam, this.view());
     this.acc += dt; if (this.acc > (this.bord ? 0.07 : 0.25)) { this.acc = 0; this.emit(); }
   };
@@ -189,7 +190,7 @@ export class Game {
     if (T === 'station') { if (!this.stationInfo) return this.toast(this.stationWhy || 'Hors de la région', true); const r = this.sim.buildStation(this.cursor!, this.station.mode, this.station.platforms, this.station.len, this.under, this.stationInfo.site); typeof r === 'string' ? this.toast(r, true) : r.site !== undefined ? this.toast(`${r.name} construit`) : this.toast(`${STATION[r.mode].label} créé${r.mode === 'tram' ? '' : 'e'} : ${r.name}`); this.moveDirty = true; return; }
     if (!this.hover) return;
     if (T === 'line') return this.pickLine(this.hover.id);
-    if (T === 'demolish' && (this.hover.t === 'edge' || this.hover.t === 'station')) { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast('Démoli. Ctrl+Z pour annuler', false, 'gravier'); this.hover = null; }
+    if (T === 'demolish' && (this.hover.t === 'edge' || this.hover.t === 'station')) { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast(`Démoli. ${ecrit(touche('annuler'))} pour annuler`, false, 'gravier'); this.hover = null; }
   }
   /** Ajoute une gare à la ligne en cours, ou retire la dernière ; le modèle suit : tramway, métro, train ou fret. */
   pickLine(id: number) {
@@ -251,14 +252,15 @@ export class Game {
   async vignette(): Promise<string | undefined> {
     try { const o = document.createElement('canvas'), x = o.getContext('2d')!, r = Math.max(320 / this.cam.w, 180 / this.cam.h), W = this.cam.w * r, H = this.cam.h * r; o.width = 320; o.height = 180; await this.base.image(x, W, H, 0, (320 - W) / 2, (180 - H) / 2); x.drawImage(this.cv, (320 - W) / 2, (180 - H) / 2, W, H); return o.toDataURL('image/jpeg', 0.72); } catch { return undefined; }
   }
+  private img: string | undefined; private vers = 88; // dernière image de la partie, refaite de temps en temps : enregistrer en fermant ne doit rien attendre
   finPhoto() { this.photo = null; this.keys.clear(); this.speed = this.vitesse; this.emit(); }
 
   private resume = 0;
-  openMenu() { this.resume = this.speed; this.speed = 0; this.menu = 'pause'; this.emit(); }
+  openMenu() { if (!this.bord) void this.vignette().then((i) => { if (i) this.img = i; }); this.resume = this.speed; this.speed = 0; this.menu = 'pause'; this.emit(); }
   closeMenu() { this.menu = null; if (this.resume) this.speed = this.resume; this.resume = 0; this.emit(); }
   async save(auto = false): Promise<boolean> {
     const s = this.sim, km = [...s.net.edges.values()].reduce((q, e) => q + e.len, 0) / 1000;
-    const m: SaveMeta = { id: this.saveId, name: this.saveName, region: this.region.id, regionName: this.region.name, diff: s.diff.id, day: s.day, money: s.money, when: Date.now(), km: Math.round(km), lines: s.lines.size, pax: s.paxPrev, defi: s.defi ? DEFI[s.defi.id]?.name : undefined, car: s.car ? true : undefined }; this.gains.push(...inscrire(this.region.id, s), ...consigner(this.saveId, this.saveName, s));
+    const m: SaveMeta = { id: this.saveId, name: this.saveName, region: this.region.id, regionName: this.region.name, diff: s.diff.id, day: s.day, money: s.money, when: Date.now(), km: Math.round(km), lines: s.lines.size, pax: s.paxPrev, img: this.img, defi: s.defi ? DEFI[s.defi.id]?.name : undefined, car: s.car ? true : undefined }; this.gains.push(...inscrire(this.region.id, s), ...consigner(this.saveId, this.saveName, s));
     try { await store.write(m.id, JSON.stringify(m), JSON.stringify(s.toJSON())); if (this.region.id.startsWith('osm-') && !this.savedAt) await store.write(this.region.id, null, JSON.stringify(this.region)); this.savedAt = Date.now(); this.unsaved = false; if (!auto) this.toast('Partie enregistrée'); return true; } catch (e) { this.toast(`Enregistrement impossible : ${(e as Error).message}`, true); return false; }
   }
 }
