@@ -25,5 +25,5 @@ export function draw(s: Sim, k?: EventKind): GameEvent | null {
   }
   const used = [...s.used()].map((i) => s.net.edges.get(i)!).filter((e) => e && !e.spur && !e.slow && e.len > 200); if (!used.length) return null;
   const e = pick(used), m = e.pts.length >> 2, near = [e.a, e.b].map((q) => s.net.nodes.get(q)!.st).map((q) => (q ? s.net.stations.get(q)?.name : '')).find(Boolean), mode = KINDS[e.kind].mode, v = k === 'travaux' ? (mode === 'rail' ? 50 : 20) : mode === 'rail' ? 30 : 15, t0 = now + (k === 'travaux' ? rnd(6, 14) * 3600 : 60);
-  return { id, k, t0, t1: t0 + (k === 'travaux' ? rnd(24, 60) : rnd(1.5, 4)) * 3600, title: `${k === 'travaux' ? 'Travaux' : 'Panne de signalisation'}${near ? ` près ${of(near)}` : ''}`, text: `Trains limités à ${v} km/h sur ${(e.len / 1000).toFixed(1).replace('.', ',')} km${k === 'travaux' ? ', horaires adaptés' : ''}`, edges: [e.id], n: v, x: e.pts[m * 2], y: e.pts[m * 2 + 1], on: false };
+  return { id, k, t0, t1: t0 + (k === 'travaux' ? rnd(24, 60) : rnd(1.5, 4)) * 3600, title: `${k === 'travaux' ? 'Travaux' : 'Panne de signalisation'}${near ? ` près ${of(near)}` : ''}`, text: `Trains limités à ${v} km/h sur ${Math.min(8, e.len / 1000).toFixed(1).replace('.', ',')} km${k === 'travaux' ? ', horaires adaptés' : ''}`, edges: [e.id], n: v, x: e.pts[m * 2], y: e.pts[m * 2 + 1], on: false };
 }

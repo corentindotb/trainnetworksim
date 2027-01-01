@@ -12,5 +12,8 @@ Jeu en français (interface, commentaires et messages de commit). Voir `README.m
 - Une ligne ne roule qu'avec un dépôt relié (`Line.dep`) ayant assez de places ; `dir` vaut 0 ou 1 en ligne, 2 à 5 pour les trajets de dépôt.
 - Fret (`fret.ts`) : un terminal est une gare avec `Station.site`, et `cap` compte des tonnes si `TrainType.fret` est défini ; voyageurs et marchandises ne partagent ni lignes ni arrêts, sauf garage.
 - Défis (`defis.ts`) : vérifier qu'un nouvel objectif est atteignable en simulant une partie avant de le publier ; un lieu cité doit exister dans la région (testé).
+- Carte de France (`region.grand`) : mêmes règles, mais seuils de dessin, dépôts, tarifs, usure et fret ont leur variante « grand » ; les LGV importées sont réservées aux trains d'au moins 250 km/h (`usable` dans `routing.ts`).
+- Carrière (`carriere.ts`) : `Sim.car` porte les licences, vérifiées dans la simulation (`manque`) et non seulement par les boutons ; tout nouveau modèle doit appartenir à une licence (testé). La compagnie, les succès et le musée vivent dans `localStorage`, hors des sauvegardes.
+- Partie guidée (`tuto.tsx`) : ses étapes visent des éléments de l'interface par classe ou par libellé ; la rejouer à l'écran après avoir renommé un bouton ou déplacé un panneau.
 - Une sauvegarde d'une version précédente doit toujours se rouvrir (`Sim.load`, `tests/donnees`).
 - Publier : monter la version dans `package.json`, puis créer la version `vX.Y.Z` sur GitHub ; le workflow y joint les fichiers.

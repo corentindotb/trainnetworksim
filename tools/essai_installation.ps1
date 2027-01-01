@@ -1,6 +1,6 @@
 # Installe une ancienne version, y dépose une partie, puis la met à jour de deux façons :
 # à la main avec l'installateur, puis comme le fait le jeu lui-même.
-param([Parameter(Mandatory)][string]$Ancien, [Parameter(Mandatory)][string]$Nouveau, [Parameter(Mandatory)][string]$Version, [string]$Depart = '0.1.1')
+param([Parameter(Mandatory)][string]$Ancien, [Parameter(Mandatory)][string]$Nouveau, [Parameter(Mandatory)][string]$Version, [string]$Depart = '0.2.0')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 $Ancien = (Resolve-Path $Ancien).Path; $Nouveau = (Resolve-Path $Nouveau).Path

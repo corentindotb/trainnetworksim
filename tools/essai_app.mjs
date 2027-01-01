@@ -51,5 +51,9 @@ try {
   a = await open(); await a.click('.parties button', 'Strasbourg'); await loaded(a, 'reprise');
   const again = await a.run('[window.__jeu.sim.net.edges.size, window.__jeu.sim.time, window.__jeu.sim.trains.length]');
   if (again[0] <= edges || Math.abs(again[1] - time) > 1 || !again[2]) throw new Error(`reprise différente : ${again} au lieu de plus de ${edges},${time}`);
+  // carrière : la compagnie vit hors des sauvegardes, elle doit survivre à la fermeture de l'application
+  await a.click('.top button', 'Menu'); await a.click('.pause button', 'Enregistrer et revenir'); await a.until("document.querySelector('.accueil') && !document.querySelector('.chargement')", 'retour à l’accueil'); await a.click('.onglets button', 'Carrière'); await a.click('.plan-ligne button', 'Brest'); await a.click('.depart button', 'Fonder la compagnie'); await loaded(a, 'première ligne de la carrière');
+  await a.run('(() => { const s = window.__jeu.sim; for (let i = 0; i < 10800; i++) s.step(1); })()'); const [lignes, roulent] = await a.run('[window.__jeu.sim.lines.size, window.__jeu.sim.trains.filter((t) => t.st !== "depot").length]'); if (lignes !== 1 || !roulent) throw new Error('la première ligne de la carrière ne roule pas');
+  await pause(600); await shot(a, 'essai-carriere.png'); await a.close(); a = await open(); await a.click('.onglets button', 'Carrière'); await a.click('.depart button', 'Reprendre'); await loaded(a, 'reprise de la carrière'); if ((await a.run('window.__jeu.sim.lines.size')) !== 1) throw new Error('carrière mal reprise');
   await a.close(); console.log(`Application ${version} vérifiée : ${again[0]} voies, ${again[2]} rames, sauvegarde et reprise identiques.`); process.exit(process.exitCode ?? 0);
 } catch (e) { console.error(e); process.exit(1); }

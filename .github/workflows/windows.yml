@@ -27,13 +27,13 @@ jobs:
         shell: bash
         timeout-minutes: 6
         run: node tools/essai_app.mjs "release/win-unpacked/Grand Réseau.exe"
-      - name: Mettre à jour la version 0.1.1 déjà installée
+      - name: Mettre à jour la version 0.2.0 déjà installée
         shell: pwsh
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.1 --pattern "*Installation*" --dir ancienne
+          gh release download v0.2.0 --pattern "*Installation*" --dir ancienne
           $v = (Get-Content package.json | ConvertFrom-Json).version
           ./tools/essai_installation.ps1 -Ancien (Get-Item ancienne/*.exe).FullName -Nouveau "release/GrandReseau-Installation-$v.exe" -Version $v
       - uses: actions/upload-artifact@v4

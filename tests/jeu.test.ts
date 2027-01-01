@@ -9,6 +9,7 @@ import { Network, Terrain, type Anchor } from '../src/core/network';
 import { fromOsm, seaPolygons, type OsmEl } from '../src/core/osm';
 import type { Region } from '../src/core/region';
 import { buildPath, drive, stopFront, vmaxAt, type Body } from '../src/core/routing';
+import { partiel } from '../src/core/chantier';
 import { Sim, type Line } from '../src/core/sim';
 
 const real = (id: string): Region => JSON.parse(gunzipSync(readFileSync(`public/regions/${id}.bin`)).toString());
@@ -96,7 +97,7 @@ describe('options de partie', () => {
     s.net.stations.get(d.id)!.bays = 0; for (const t of s.trains) t.wear = 1.4; let broke = 0; run(s, 30, () => { broke += s.trains.filter((t) => t.brk).length; }); expect(broke).toBeGreaterThan(0); expect(s.trains.every((t) => t.wear > 1)).toBe(true);
   });
   it('événements : une panne ralentit les trains, puis tout rentre dans l’ordre', () => {
-    const { s, l } = shuttle(2, 4, false, { horaires: false, usure: false, evenements: true }); run(s, 2); const arr = s.paths.get(l.id)![0].arr.at(-1), e = draw(s, 'signal')!; s.addEvent(e); run(s, 1); const E = s.net.edges.get(e.edges![0])!; expect(E.slow).toBe(30); expect(s.paths.get(l.id)![0].arr.at(-1)).toBe(arr); expect(Math.max(...s.trains.map((t) => t.delay))).toBeGreaterThan(30);
+    const { s, l } = shuttle(2, 4, false, { horaires: false, usure: false, evenements: true }); run(s, 2); const arr = s.paths.get(l.id)![0].arr.at(-1), e = draw(s, 'signal')!; s.addEvent(e); let pire = 0; run(s, 1, () => { pire = Math.max(pire, ...s.trains.map((t) => t.delay)); }); const E = s.net.edges.get(e.edges![0])!; expect(E.slow).toBe(partiel(E, 30)); expect(partiel({ ...E, len: 7000 }, 30)).toBe(30); expect(partiel({ ...E, len: 40000 }, 30)).toBeGreaterThan(60); expect(s.paths.get(l.id)![0].arr.at(-1)).toBe(arr); expect(pire).toBeGreaterThan(30);
     run(s, 5); expect(s.net.edges.get(e.edges![0])!.slow).toBeUndefined(); s.setOptions({ evenements: false }); expect(s.events.length).toBe(0); for (const k of ['travaux', 'neige', 'affluence'] as const) expect(draw(s, k)?.title).toBeTruthy();
   });
   it('reprend une partie de la version 0.1.0 et offre les dépôts manquants', () => {
