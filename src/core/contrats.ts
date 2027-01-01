@@ -34,7 +34,7 @@ export function proposer(s: Sim, id: number, rnd = Math.random): Contrat | null 
 /** Chaque nuit : contrats tenus, manqués, offres périmées et nouvelle proposition. Rend les messages à afficher. */
 export function clore(s: Sim, pay: (v: number) => void, newId: () => number): { t: string; x: number; y: number }[] {
   const o: { t: string; x: number; y: number }[] = [], say = (c: Contrat, t: string) => o.push({ t, x: c.x, y: c.y });
-  for (const c of s.contrats) { if (c.etat !== 'signe') continue; if (rempli(s, c)) { c.etat = 'tenu'; c.fin = s.day; pay(c.prime); say(c, `Contrat tenu avec ${c.who} : prime de ${nf(c.prime / 1e6)} M€`); } else if (s.day >= c.fin) { c.etat = 'rate'; pay(-c.peine); say(c, `Contrat manqué avec ${c.who} : pénalité de ${nf(c.peine / 1e6)} M€`); } }
+  for (const c of s.contrats) { if (c.etat !== 'signe') continue; if (rempli(s, c)) { c.etat = 'tenu'; s.carnet.contrats++; c.fin = s.day; pay(c.prime); say(c, `Contrat tenu avec ${c.who} : prime de ${nf(c.prime / 1e6)} M€`); } else if (s.day >= c.fin) { c.etat = 'rate'; pay(-c.peine); say(c, `Contrat manqué avec ${c.who} : pénalité de ${nf(c.peine / 1e6)} M€`); } }
   s.contrats = s.contrats.filter((c) => c.etat !== 'offre' || s.day < c.fin); const done = s.contrats.filter((c) => c.etat === 'tenu' || c.etat === 'rate'); if (done.length > 30) s.contrats = s.contrats.filter((c) => c !== done[0]);
   if (s.lines.size && s.contrats.filter((c) => c.etat === 'offre').length < OFFRES && s.contrats.filter((c) => c.etat === 'signe').length < 5 && Math.random() < 0.55) { const c = proposer(s, newId()); if (c) { s.contrats.push(c); say(c, `Contrat proposé par ${c.who} : ${demande(c)}`); } }
   return o;

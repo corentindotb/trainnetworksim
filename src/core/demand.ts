@@ -4,7 +4,7 @@ import type { Region, Zone } from './region';
 import { price, type Tarif } from './tarif';
 
 export interface Service { line: number; dir: 0 | 1; stops: number[]; arr: number[]; dep: number[]; wait: number; extra: number; min?: number; every: number } // stops : indices de gares ; min ; min et every : départs cadencés connus
-export interface StationInfo { id: number; x: number; y: number; mode: 'rail' | 'metro' | 'tram' }
+export interface StationInfo { id: number; x: number; y: number; mode: 'rail' | 'metro' | 'tram'; plus?: number; loin?: number; parc?: number; corr?: number } // plus : minutes gagnées grâce à la gare ; loin, parc : portée et confort du parc relais ; corr : correspondances facilitées
 export interface Assignment {
   n: number; ids: number[]; idx: Map<number, number>; cost: Float32Array; hop: Int32Array; // hop : gare suivante (≥0), marche (-2-i)
   pairs: { a: number; b: number; am: number; pm: number; day: number }[];
@@ -46,8 +46,12 @@ export class Demand {
   static access(z: Zone, s: StationInfo) {
     // une grande zone n'a pas tous ses habitants en son centre
     const d = Math.max(hyp(z.x - s.x, z.y - s.y), z.size * 0.3), walk = d / 78;
-    if (s.mode !== 'rail') return d < 1000 ? walk : d < 2600 ? Math.min(walk, 9 + d / 260) : -1;
-    return d < 900 ? walk : d < 9000 ? Math.min(walk, 7 + d / 380) : -1;
+    const t = Demand.reach(d, walk, s); return t < 0 ? t : Math.max(1, t - (s.plus ?? 0));
+  }
+  private static reach(d: number, walk: number, s: StationInfo) {
+    const k = 1 + (s.loin ?? 0), p = s.parc ?? 0; // le parc relais attire les voitures de plus loin
+    if (s.mode !== 'rail') return d < 1000 ? walk : d < 2600 * (p ? k * 1.6 : 1) ? Math.min(walk, (p ? 8 - p : 9) + d / (d > 2600 ? 400 : 260)) : -1;
+    return d < 900 ? walk : d < 9000 * k ? Math.min(walk, 7 - p + d / (380 + 60 * p)) : -1;
   }
 
   /** links : passages aménagés, en indices de gares. Sans passage, on marche plus lentement et moins loin. won : reçoit les trajets pris à la voiture, zone à zone. */
@@ -57,7 +61,7 @@ export class Demand {
     const eased = new Set(links.flatMap(([a, b]) => [a * n + b, b * n + a])), walk: [number, number][][] = st.map((a, i) => st.flatMap((b, j) => { const d = hyp(a.x - b.x, a.y - b.y), k = eased.has(i * n + j); return i !== j && (k || d < 480) ? [[j, k ? Math.max(0.5, d / 80 - 2) : d / 65 + 3] as [number, number]] : []; })); // le passage efface aussi une partie de la gêne d'une correspondance
     const pred = new Int32Array(n), via = new Int8Array(n), by: (Service | null)[] = new Array(n), on = new Float32Array(n); // service d'arrivée et minute d'arrivée
     const wait = (u: number, s: Service, i: number) => { // correspondance : attente réelle si les deux lignes sont cadencées
-      const a = by[u]; if (!a || a.min === undefined || s.min === undefined) return s.wait + 5; const g = gcd(a.every, s.every), r = ((((s.min + s.dep[i] - on[u] - 2) % g) + g) % g) + 2; return Math.min(s.wait + 5, (a.every % s.every === 0 || s.every % a.every === 0 ? r : r + (s.every - g) / 2) + 2);
+      const a = by[u], e = 5 - (st[u].corr ?? 0); if (!a || a.min === undefined || s.min === undefined) return s.wait + e; const g = gcd(a.every, s.every), r = ((((s.min + s.dep[i] - on[u] - 2) % g) + g) % g) + 2; return Math.min(s.wait + e, (a.every % s.every === 0 || s.every % a.every === 0 ? r : r + (s.every - g) / 2) + 2);
     };
     for (let o = 0; o < n; o++) {
       const c = cost.subarray(o * n, o * n + n), done = new Uint8Array(n); c[o] = 0; pred[o] = -1; by.fill(null);

@@ -17,21 +17,22 @@ export interface View {
   layers: { ghost: boolean; density: boolean; lines: boolean; labels: boolean; fret: boolean };
   sel: Sel; hover: Sel; plan: Plan | null; pts: { x: number; y: number; real?: any }[]; cursor: { x: number; y: number; on: boolean; real: boolean } | null; stationGhost: { x: number; y: number; ok: boolean } | null;
   linePick: number[]; linePath: { e: number }[] | null; tool: string; magnet: boolean; ray: { x0: number; y0: number; x1: number; y1: number; turn: number } | null;
-  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null; ring: boolean; // ring : portée des sites de fret, quand on place un terminal
+  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null; ring: boolean; bord: number; dedans: boolean; // bord : train suivi de près ; dedans : toits ôtés ; ring : portée des sites de fret, quand on place un terminal
 }
+import { Vie } from './vie';
 const FONT = '"Overpass Variable", sans-serif';
 const INK = '#17233b';
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /** Obscurité de 0 à 1 selon l'heure. */
 export const nightAt = (h: number) => Math.max(smooth(19.6, 21.6, h), 1 - smooth(4.2, 5.8, h));
-interface Geo { plats: Flat[]; edges: Flat[]; roofs: Flat[]; tracks: Flat[]; stops: [number, number, number][]; hall: Flat | null; seats: [number, number][]; mouths: [number, number, number][] }
+interface Geo { plats: Flat[]; edges: Flat[]; roofs: Flat[]; tracks: Flat[]; stops: [number, number, number][]; mouths: [number, number, number][] }
 
 export class Painter {
   private lod = new Map<number, { rev: TEdge; l: Flat[]; b: [number, number, number, number] }>(); private dens: HTMLCanvasElement | null = null; private glow: HTMLCanvasElement | null = null; private ghost: { p: Flat[]; b: number[]; m: string }[]; private wcache = new Map<string, number>(); private geo = new WeakMap<Layout, Geo>();
   private n = 0; private yards = new Map<number, number>(); // obscurité, position latérale de chaque rame au dépôt
   hits: { x: number; y: number; r: number; id: number; site?: boolean }[] = []; private kept: number[][] = []; // noms des sites déjà écrits
-  readonly extra: Couches;
-  constructor(readonly g: CanvasRenderingContext2D, readonly r: Region) { this.extra = new Couches({ g, trace: (p, c, o) => this.trace(p, c, o), block: (...a) => this.block(...a), tag: (...a) => this.tag(...a), rails: (...a) => this.rails(...a), lodOf: (e, k) => this.edgeLod(e, k), seen: (e, c) => { this.edgeLod(e, c.k); return this.seen(this.lod.get(e.id)!.b, c); } }); this.ghost = r.real.edges.map((e) => ({ p: [e.pts, simplify(e.pts, 60)], b: box(e.pts), m: e.mode })); }
+  readonly extra: Couches; readonly vie: Vie;
+  constructor(readonly g: CanvasRenderingContext2D, readonly r: Region) { this.vie = new Vie({ g, along: (...a) => this.along(...a), block: (...a) => this.block(...a), poly: (...a) => this.poly(...a) }); this.extra = new Couches({ g, trace: (p, c, o) => this.trace(p, c, o), block: (...a) => this.block(...a), tag: (...a) => this.tag(...a), rails: (...a) => this.rails(...a), lodOf: (e, k) => this.edgeLod(e, k), seen: (e, c) => { this.edgeLod(e, c.k); return this.seen(this.lod.get(e.id)!.b, c); } }); this.ghost = r.real.edges.map((e) => ({ p: [e.pts, simplify(e.pts, 60)], b: box(e.pts), m: e.mode })); }
   private edgeLod(e: TEdge, k: number) {
     let c = this.lod.get(e.id); if (!c || c.rev !== e) { c = { rev: e, l: [e.pts, simplify(e.pts, 6), simplify(e.pts, 45)], b: box(e.pts) }; this.lod.set(e.id, c); }
     return k > 0.12 ? c.l[0] : k > 0.03 ? c.l[1] : c.l[2];
@@ -156,16 +157,14 @@ export class Painter {
     return [x + Math.sin(a) * v, y - Math.cos(a) * v, a];
   }
   private build(sim: Sim, s: Station): Geo {
-    const Y = sim.net.layout(s), old = this.geo.get(Y); if (old) return old; const G: Geo = { plats: [], edges: [], roofs: [], tracks: [], stops: [], hall: null, seats: [], mouths: [] }, P = (u: number, v: number) => this.along(sim, s, Y, u, v);
+    const Y = sim.net.layout(s), old = this.geo.get(Y); if (old) return old; const G: Geo = { plats: [], edges: [], roofs: [], tracks: [], stops: [], mouths: [] }, P = (u: number, v: number) => this.along(sim, s, Y, u, v);
     const strip = (u0: number, u1: number, v0: number, v1: number): Flat => { const o: Flat = [], n = Math.max(1, Math.ceil((u1 - u0) / 14)); for (let i = 0; i <= n; i++) { const q = P(u0 + ((u1 - u0) * i) / n, v0); o.push(q[0], q[1]); } for (let i = n; i >= 0; i--) { const q = P(u0 + ((u1 - u0) * i) / n, v1); o.push(q[0], q[1]); } return o; }, line = (u0: number, u1: number, f: (u: number) => number): Flat => { const o: Flat = [], n = Math.max(2, Math.ceil((u1 - u0) / 8)); for (let i = 0; i <= n; i++) { const u = u0 + ((u1 - u0) * i) / n, q = P(u, f(u)); o.push(q[0], q[1]); } return o; };
     Y.tracks.forEach((v, k) => { const m = Y.ends[0][k], l = Y.ends[1][k]; if (Math.abs(v - m) < 0.1 && (Y.dead || Math.abs(v - l) < 0.1)) return; G.tracks.push(line(Y.dead ? 0 : Y.u0 - Y.throat, Y.u1 + Y.throat, (u) => { const d = u > Y.u1 ? u - Y.u1 : u < Y.u0 ? Y.u0 - u : 0; return v + ((u > 0 ? m : l) - v) * smooth(0, 1, d / Y.throat); })); });
     if (Y.dead) for (const v of Y.tracks) G.stops.push(P(0.5, v)); const m = Math.min((Y.u1 - Y.u0) * 0.24, 55), mid = (Y.u0 + Y.u1) / 2;
     for (const [a, b] of Y.plats) {
       G.plats.push(strip(Y.u0, Y.u1, a, b)); G.roofs.push(strip(mid - m, mid + m, a + (b - a) * 0.18, b - (b - a) * 0.18)); for (const [v, w] of [[a, a - 1.7], [b, b + 1.7]]) if (Y.tracks.some((t) => Math.abs(t - w) < 0.4)) G.edges.push(line(Y.u0, Y.u1, () => v));
-      for (let i = 0; i < 40; i++) { const h = (i * 0.618034 + a * 0.13) % 1, k = (i * 0.754878 + b * 0.31) % 1, q = P(Y.u0 + (Y.u1 - Y.u0) * (0.06 + 0.88 * h), a + (b - a) * (0.15 + 0.7 * k)); G.seats.push([q[0], q[1]]); }
     }
     if (Y.under) { const r = Math.max(...Y.plats.map((q) => q[1])) + 6, l = Math.min(...Y.plats.map((q) => q[0])) - 6; for (const f of [0.18, 0.82]) for (const v of [r, l]) G.mouths.push(P(Y.u0 + (Y.u1 - Y.u0) * f, v)); }
-    if (s.mode === 'rail') { const r = Math.max(...Y.plats.map((q) => q[1]), ...Y.tracks) + 3, L = Math.min((Y.u1 - Y.u0) * 0.42, 12 + s.platforms * 5); G.hall = strip(mid - L, mid + L, r, r + 11); }
     this.geo.set(Y, G); return G;
   }
   private places(sim: Sim, c: Camera, v: View) {
@@ -173,18 +172,17 @@ export class Painter {
       const m = (s.len + 260) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue; if (s.depot) { this.yard(sim, s, c); if (s.wip) this.extra.crane(c, s.x, s.y, v.t); continue; }
       const G = this.build(sim, s), h = 1.1 * c.k, kind = s.mode === 'tram' ? 'tram' : 'rail';
       if (sim.net.layout(s).under) { // en sous-sol : on devine les quais, seules les bouches d'accès dépassent
-        for (const t of G.tracks) this.rails(t, c, [0], kind, true); g.setLineDash([5, 4]); for (const p of G.plats) { this.poly(p, c); g.fillStyle = 'rgba(150,140,165,.34)'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(90,75,115,.6)'; g.stroke(); } g.setLineDash([]);
+        for (const t of G.tracks) this.rails(t, c, [0], kind, true); g.setLineDash([5, 4]); for (const p of G.plats) { this.poly(p, c); g.fillStyle = 'rgba(150,140,165,.34)'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(90,75,115,.6)'; g.stroke(); } g.setLineDash([]); this.vie.foule(sim, s, sim.net.layout(s), c, v.t, v.anim);
         for (const [x0, y0, a] of G.mouths) { const X = c.sx(x0), Z = c.sy(y0), w = 3.2 * c.k, l = 6 * c.k, r = (u: number, z: number): [number, number] => [X + Math.cos(a) * u + Math.sin(a) * z, Z - Math.sin(a) * u + Math.cos(a) * z]; for (const [k, col] of [[1, '#d9d4c7'], [0.72, '#3a4152']] as const) { g.beginPath(); for (const [u, z] of [[-l, -w], [l, -w], [l, w], [-l, w]]) g.lineTo(...r((u * k) / 1.4, (z * k) / 1.4)); g.closePath(); g.fillStyle = col; g.fill(); } if (c.k > 1.6) { g.beginPath(); g.arc(X, Z - 5 * c.k, 2.1 * c.k, 0, 7); g.fillStyle = s.mode === 'rail' ? '#1c5f9e' : '#6c4a7d'; g.fill(); g.lineWidth = Math.max(1, 0.3 * c.k); g.strokeStyle = '#fff'; g.stroke(); g.beginPath(); g.moveTo(X, Z - 3 * c.k); g.lineTo(X, Z); g.stroke(); } }
         continue;
       }
       for (const t of G.tracks) this.rails(t, c, [0], kind);
       for (const p of G.plats) { this.poly(p, c); g.fillStyle = '#8d8a84'; g.fill(); this.poly(p, c, h); g.fillStyle = '#dcd8ce'; g.fill(); }
       for (const e of G.edges) { g.beginPath(); for (let i = 0; i < e.length; i += 2) g.lineTo(c.sx(e[i]), c.sy(e[i + 1]) - h); g.lineWidth = Math.max(1, 0.3 * c.k); g.strokeStyle = '#f4d35e'; g.stroke(); }
-      const w = sim.stats.get(s.id)?.n ?? 0; if (w && c.k > 1.3) { const n = Math.min(G.seats.length, Math.ceil(Math.sqrt(w) * 2.2)); for (let i = 0; i < n; i++) { const q = G.seats[(i * 7) % G.seats.length], X = c.sx(q[0]), Y = c.sy(q[1]) - h, r = Math.max(0.9, 0.28 * c.k); g.fillStyle = ['#31465e', '#8a3b34', '#3d6b55', '#7c6a3e', '#5b4a78'][i % 5]; g.fillRect(X - r * 0.8, Y - r * 3.6, r * 1.6, r * 3); g.beginPath(); g.arc(X, Y - r * 4.2, r * 0.8, 0, 7); g.fillStyle = '#e2bd9b'; g.fill(); } }
       if (s.site !== undefined) { if (!shut(s)) this.extra.yard(sim, s.id, c, v.t); else this.extra.crane(c, s.x + Math.sin(sim.net.layout(s).a) * 22, s.y - Math.cos(sim.net.layout(s).a) * 22, v.t); continue; }
-      if (!shut(s)) for (const r of G.roofs) { this.poly(r, c, h + 3.4 * c.k * 0.72); g.fillStyle = 'rgba(70,92,112,.8)'; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgba(230,238,245,.5)'; g.stroke(); }
+      this.vie.foule(sim, s, sim.net.layout(s), c, v.t, v.anim); if (!shut(s)) for (const r of G.roofs) { this.poly(r, c, h + 3.4 * c.k * 0.72); g.fillStyle = `rgba(70,92,112,${c.k > 2.4 ? 0.26 : 0.8})`; g.fill(); g.lineWidth = 1; g.strokeStyle = c.k > 2.4 ? 'rgba(52,72,92,.55)' : 'rgba(230,238,245,.5)'; g.stroke(); }
       for (const [bx, by, a] of G.stops) { const X = c.sx(bx), Y = c.sy(by), r = 1.5 * c.k; g.lineWidth = Math.max(2, 0.7 * c.k); g.strokeStyle = '#b93226'; g.beginPath(); g.moveTo(X + Math.sin(a) * r, Y + Math.cos(a) * r - h * 0.8); g.lineTo(X - Math.sin(a) * r, Y - Math.cos(a) * r - h * 0.8); g.stroke(); }
-      if (G.hall && !shut(s)) this.block(G.hall, c, 7, '#cdbfa6', '#8c5a48', true); if (s.wip) this.extra.crane(c, s.x + Math.sin(sim.net.layout(s).a) * 22, s.y - Math.cos(sim.net.layout(s).a) * 22, v.t);
+      if (!shut(s)) this.vie.abords(sim, s, sim.net.layout(s), c); if (s.wip) this.extra.crane(c, s.x + Math.sin(sim.net.layout(s).a) * 22, s.y - Math.cos(sim.net.layout(s).a) * 22, v.t);
     }
   }
   /** Bâtiment en volume : façades visibles puis toit. */
@@ -270,7 +268,7 @@ export class Painter {
     const o = wide ? Math.sign(d) * Math.max(Math.abs(d) * c.k, w * 0.55) : d * c.k, X = c.sx(q.x) + Math.cos(q.a) * over * c.k, Y = c.sy(q.y) - Math.sin(q.a) * over * c.k; return { x: X + Math.sin(q.a) * o, y: Y + Math.cos(q.a) * o, tun: q.tun };
   }
   private trains(sim: Sim, c: Camera, v: View) {
-    const g = this.g, cars: { c: Car; col: string }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; this.berths(sim);
+    const g = this.g, cars: { c: Car; col: string; id: number }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; this.berths(sim);
     for (const t of sim.trains) {
       if ((t.st === 'depot' && c.k < 0.9) || t.st === 'um') continue; const l = sim.lines.get(t.line)!; if (t.st === 'depot' && shut(sim.net.stations.get(l.dep) ?? {})) continue; const T = TRAIN[l.type], s0 = t.st === 'depot' ? T.len + 4 : t.s, z = pose(T, c.k), h = this.spot(sim, t, s0, c, z.w); if (!h) continue; const m = sim.typeOf(t).len * c.k + 200; if (h.x < -m || h.y < -m || h.x > c.w + m || h.y > c.h + m) continue;
       const sel = (v.sel?.t === 'train' && v.sel.id === t.id) || (v.hover?.t === 'train' && v.hover.id === t.id); let u = 0;
@@ -278,11 +276,11 @@ export class Painter {
         const a = this.spot(sim, t, s0 - u / c.k, c, z.w)!, b = this.spot(sim, t, s0 - (u + q.len) / c.k, c, z.w)!, dx = a.x - b.x, dy = a.y - b.y, first = u === 0; u += q.len + z.gap; if (dx * dx + dy * dy < 0.01) continue; const an = Math.atan2(dy, dx);
         if (first && n > 0.3 && t.st !== 'depot' && !a.tun && z.w > 3) beams.push({ x: a.x, y: a.y - z.w * 0.25, a: an, w: z.w });
         if (Math.max(a.x, b.x) < -30 || Math.min(a.x, b.x) > c.w + 30 || Math.max(a.y, b.y) < -30 || Math.min(a.y, b.y) > c.h + 60) continue;
-        cars.push({ c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, a: an, len: Math.hypot(dx, dy), w: z.w, tun: a.tun && b.tun, i: q.i, T, liv: sim.livery(l), sel, col: v.filet ? l.color : undefined }, col: l.color });
+        cars.push({ c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, a: an, len: Math.hypot(dx, dy), w: z.w, tun: a.tun && b.tun, i: q.i, T, liv: sim.livery(l), sel, col: v.filet ? l.color : undefined }, col: l.color, id: t.id });
       }
     }
     if (beams.length) { g.globalCompositeOperation = 'lighter'; for (const b of beams) { const L = Math.max(26, Math.min(420, b.w * 7)), z = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, L); z.addColorStop(0, `rgba(255,240,195,${0.5 * n})`); z.addColorStop(1, 'rgba(255,240,195,0)'); g.fillStyle = z; g.beginPath(); g.moveTo(b.x, b.y); g.arc(b.x, b.y, L, b.a - 0.24, b.a + 0.24); g.closePath(); g.fill(); } g.globalCompositeOperation = 'source-over'; }
-    if (c.k < 0.3 || !drawCars(g, cars.map((k) => k.c), c.w, c.h, g.canvas.width / c.w, n)) for (const k of cars.sort((a, b) => a.c.y - b.c.y)) drawFar(g, k.c, k.col); this.sheds(sim, c);
+    if (c.k < 0.3 || !drawCars(g, cars.map((k) => k.c), c.w, c.h, g.canvas.width / c.w, n)) for (const k of cars.sort((a, b) => a.c.y - b.c.y)) drawFar(g, k.c, k.col); if (v.dedans) for (const t of sim.trains) if (t.id === v.bord || (v.sel?.t === 'train' && v.sel.id === t.id)) this.vie.dedans(sim, t, cars.filter((k) => k.id === t.id).map((k) => k.c), c); this.sheds(sim, c); this.vie.signaux(sim, c);
   }
   /** Milieu et demi-longueur d'une rame à l'écran, pour la souris. */
   target(sim: Sim, t: Train, c: Camera) { const z = pose(TRAIN[sim.lines.get(t.line)!.type], c.k), L = z.total * (1 + t.um.length), q = this.spot(sim, t, t.s - L / 2 / c.k, c, z.w); return q && { x: q.x, y: q.y - z.w * 0.5, r: Math.max(12, L * 0.45) }; }
