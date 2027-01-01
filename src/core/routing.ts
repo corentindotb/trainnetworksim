@@ -76,6 +76,8 @@ export const retime = (net: Network, p: Path, stops: Stop[], t: TrainType): Path
 export function stopFront(p: { stops: Stop[]; L: number }, i: number, len: number) {
   return i === 0 ? len : i === p.stops.length - 1 ? p.L : p.stops[i].s + len / 2;
 }
+/** Temps avant l'arrêt i : celui de l'horaire, ou davantage si le train a pris du retard depuis son dernier arrêt. */
+export const reste = (t: { sched: number; delay: number }, p: Pick<Path, 'arr' | 'dep' | 'stops' | 'L'>, i: number, D: number, len: number, now: number) => { const o = i ? stopFront(p, i - 1, len) : 0, l = stopFront(p, i, len) - o; return Math.max(0, t.sched + p.arr[i] + Math.max(0, t.delay) - now, i && l > 0 ? (p.arr[i] - p.dep[i - 1]) * Math.min(1, D / l) : 0); };
 
 function finish(net: Network, legs: Leg[], stops: Stop[], t: TrainType): Path {
   const p = shape(net, legs, stops, t, true);

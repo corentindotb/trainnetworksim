@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { reste, stopFront } from '../src/core/routing';
 import { Sim } from '../src/core/sim';
 import { base, free, line, P, run, toy } from './outils';
 
@@ -19,4 +20,14 @@ describe('correspondances à pied et gares souterraines', () => {
     const far = () => { const A = s.asg!; return A.cost[A.idx.get(ids[0])! * A.n + A.idx.get(m[2].id)!]; }; expect(far()).toBe(Infinity); expect(s.net.around(ids[1])[0].id).toBe(m[0].id); expect(s.link(ids[1], m[0].id)).toBeNull(); s.step(1); expect(far()).toBeLessThan(60);
     const r = new Sim(toy(), 'libre', false, JSON.parse(JSON.stringify(s.toJSON()))); expect(r.net.linked(m[0].id, ids[1])).toBe(true); s.undoLast(); expect(s.net.links.length).toBe(0); s.link(ids[1], m[0].id); s.demolish('station', m[0].id); expect(s.net.links.length).toBe(0);
   });
+});
+
+it('à bord, le temps annoncé avant l’arrêt tient compte du retard pris depuis le dernier', () => {
+  // voie unique chargée : des trains partent ou s'arrêtent en retard sans que leur retard soit encore compté
+  const { s, ids } = base(1, 2); line(s, ids, 'regio', 4, 10); const A = new Map<number, { stop: number; dit: [number, number, number][] }>(); let n = 0, neuf = 0, vieux = 0, folie = 0;
+  run(s, 6, () => { for (const t of s.trains) {
+    const a = A.get(t.id); if (a && (t.st !== 'run' || t.stop !== a.stop)) { for (const [quand, e, h] of a.dit) { const vrai = s.time - quand; n++; neuf += Math.abs(e - vrai); vieux += Math.abs(h - vrai); if (vrai > 150 && e < 60) folie++; } A.delete(t.id); }
+    if (t.st !== 'run' || t.dir > 1) continue; const p = s.path(t)!, i = t.stop, len = s.typeOf(t).len, D = Math.max(0, stopFront(p, i, len) - t.s), b = A.get(t.id) ?? { stop: i, dit: [] }; b.dit.push([s.time, reste(t, p, i, D, len, s.time), Math.max(0, t.sched + p.arr[i] + Math.max(0, t.delay) - s.time)]); A.set(t.id, b);
+  } });
+  expect(n).toBeGreaterThan(1500); expect(neuf / n).toBeLessThan(25); expect(neuf).toBeLessThanOrEqual(vieux); expect(folie).toBe(0);
 });
