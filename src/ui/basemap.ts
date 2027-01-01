@@ -6,6 +6,7 @@ import { tr } from '../core/langue';
 import { Projection, type Flat } from '../core/geo';
 import type { Region } from '../core/region';
 import type { Camera } from './camera';
+import { poser } from './satellite';
 maplibre.setWorkerUrl(new URL(workerUrl, location.href).href);
 
 export class Basemap {
@@ -39,6 +40,10 @@ export class Basemap {
       },
     });
   }
+  /** Montre les photos satellite, ou revient à la carte dessinée ; `ko` prévient si elles n'arrivent pas. */
+  satellite(oui: boolean, ko: () => void) {
+    const m = this.map, f = () => { poser(m, this.r, oui, 'frame', ko); m.setPaintProperty('frame', 'fill-color', oui ? '#232b38' : '#d5d8cd'); m.setPaintProperty('frame', 'fill-opacity', oui ? 0.8 : 0.92); this.last = ''; }; if (m.isStyleLoaded()) f(); else m.once('load', f);
+  }
   get ready() { return this.map.loaded(); }
   resize() { this.map.resize(); this.last = ''; }
   sync(c: Camera) {
@@ -47,7 +52,7 @@ export class Basemap {
   }
   /** Recopie le fond de carte. `net` : points par pixel d'écran voulus, 0 pour garder ceux de l'écran. */
   async image(x: CanvasRenderingContext2D, w: number, h: number, net = 0, dx = 0, dy = 0) {
-    const m = this.map, d0 = m.getPixelRatio(); if (net) { m.setPixelRatio(net); this.last = ''; }
+    const m = this.map, d0 = m.getPixelRatio(); if (net) { m.setPixelRatio(net); this.last = ''; for (let i = 0; i < 40 && !m.loaded(); i++) await new Promise((f) => setTimeout(f, 150)); }
     // la toile n'est lisible que pendant le dessin : on recopie à ce moment-là
     await new Promise<void>((f) => { const t = setTimeout(f, 2500); m.once('render', () => { clearTimeout(t); x.drawImage(m.getCanvas(), dx, dy, w, h); f(); }); m.triggerRepaint(); }); if (net) { m.setPixelRatio(d0); this.last = ''; }
   }

@@ -2,8 +2,6 @@
 import { tr } from './langue';
 import { avancer, manque, PREMIER, refus, type Carriere, type Etape } from './carriere';
 import { clore, type Contrat } from './contrats';
-import { APRES, AVANT, bilan, piloter, prendre, type Conduite, type Niveau } from './conduite';
-import { appeler, coince, limite, retenu, suivre } from './incidents';
 import { juger, type Defi, type Partie } from './defis';
 import { budget, canCouple, coupled, DEBUT, DEPOT, DIFFS, GOODS, KINDS, slotsOf, STATION, TRAIN, UM_GAP, type Difficulty, type Good, type Livery, type TrainType } from './catalog';
 import { evolve, flowsOf, haul, reach, sitesOf, type Flow, type Site } from './fret';
@@ -83,7 +81,7 @@ export class Sim {
   time = 5.5 * 3600; money: number; debt = 0; tarif: Tarif; flow = new Map<number, [number, number]>(); grow: number[]; day = 0; paxDay = 0; paxPrev = 0; over = false; red = 0; liv: Livery | null = null;
   led = emptyLedger(); hist: DayStat[] = []; alerts: Alert[] = []; stats = new Map<number, StStat>(); events: GameEvent[] = [];
   readonly sites: Site[]; cargo: Flow[]; fretDay = 0; fretPrev = 0; defi: Partie | null = null; contrats: Contrat[] = []; // sites industriels, flux de marchandises, tonnes livrées
-  cond: Conduite | null = null; carnet: Carnet = CARNET(); car: Carriere | null = null; // train conduit par le joueur ; ce que chaque modèle a fait
+  carnet: Carnet = CARNET(); car: Carriere | null = null; // ce que chaque modèle a fait
   nuits: Nuit[] = []; asg: Assignment | null = null; dirty = true; undo: { net: any; cost: number; rev: number; label: string }[] = [];
   private occ = new Map<number, number>(); private nocc = new Map<number, Move[]>(); private pocc = new Map<number, { t: number; out: number; k: number }[]>(); private lock = new Map<number, { dir: number; n: number }>();
   private claims = new Map<number, { t: number; dir: number; since: number; seen: number }>();
@@ -507,15 +505,10 @@ export class Sim {
     if (this.time >= this.manageAt) { this.manageAt = this.time + 20; for (const l of this.lines.values()) if (this.paths.has(l.id) && l.fleet && !l.shut) this.manage(l); }
     for (const l of this.lines.values()) if (l.active && this.paths.has(l.id) && l.fleet && !l.shut) this.dispatch(l);
     const w = this.weather; this.env.grip = w?.grip ?? 1; this.sky = w?.v ?? 1;
-    for (const t of this.trains) if (t.st === 'run') this.run(t, dt); else if (t.st === 'dwell' && this.time >= t.t) { if (this.mine(t)) this.attends(t); else this.leave(t); }
-    if (this.cond) this.veille();
+    for (const t of this.trains) if (t.st === 'run') this.run(t, dt); else if (t.st === 'dwell' && this.time >= t.t) this.leave(t);
   }
   private env: Env = { grip: 1, power: 1, vmax: 999 }; private sky = 1;
-  /** Temps imposé par une leçon ou un service de conduite. */
-  temps: { grip: number; v: number; k: 'clair' | 'pluie' | 'neige' | 'brouillard' | 'tempete' } | null = null;
-  /** Adhérence du rail en ce moment, de 0,7 (neige, feuilles) à 1 (rail sec). */
-  get adherence() { return this.env.grip; }
-  get weather(): { grip: number; v: number } | null { if (this.temps) return this.temps; for (const e of this.events) if (e.on && WEATHER[e.k]) return WEATHER[e.k]!; return null; }
+  get weather(): { grip: number; v: number } | null { for (const e of this.events) if (e.on && WEATHER[e.k]) return WEATHER[e.k]!; return null; }
 
   /** Fait sortir les rames à temps pour chaque départ prévu, et rentrer celles qui n'ont plus rien à faire. */
   private manage(l: Line) {
@@ -540,7 +533,7 @@ export class Sim {
         cnt[d]++; nx[d] = this.after(l, d, due);
       }
     }
-    for (const t of mine) if (t.st === 'term' && t.t <= now && !this.mine(t)) { const d = t.dir as 0 | 1, rank = own[d].findIndex((q) => q.id === t.id); if (!this.useful(l, d, Math.max(0, rank), 2400) && !(this.region.grand && this.garee(t, l, d, Math.max(0, rank)))) this.rentree(t); }
+    for (const t of mine) if (t.st === 'term' && t.t <= now) { const d = t.dir as 0 | 1, rank = own[d].findIndex((q) => q.id === t.id); if (!this.useful(l, d, Math.max(0, rank), 2400) && !(this.region.grand && this.garee(t, l, d, Math.max(0, rank)))) this.rentree(t); }
   }
   /** Sur une grande ligne, le dépôt est loin : une rame attend la suite à quai tant qu'elle ne gêne pas et que sa révision n'approche pas. */
   private garee(t: Train, l: Line, d: 0 | 1, rank: number) { const st = l.stops[d ? l.stops.length - 1 : 0]; let n = 0; for (const q of this.trains) if (q.st === 'term' && q.id !== t.id && this.path(q)?.stops[0].st === st) n++; return t.wear < 0.75 && n < this.net.stations.get(st)!.platforms * 0.55 && l.active && this.plan(l, d, this.time, this.time + 50400).length > rank; }
@@ -567,46 +560,12 @@ export class Sim {
     for (const d of [0, 1] as const) {
       const due = l.next[d]; if (this.time < due) continue;
       if (!this.inService(l, due)) { l.next[d] = this.after(l, d, this.nextStart(l, due, d), true); continue; }
-      const here = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time), w = this.want(l, due), q = here.find((t) => t.id === this.cond?.id) ?? here.find((t) => 1 + t.um.length === w) ?? here[0]; // le joueur au pupitre part le premier
+      const here = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time), w = this.want(l, due), q = here.find((t) => 1 + t.um.length === w) ?? here[0];
       if (q) { q.sv = this.svAt(l, d); l.k[d]++; q.let = 0; q.sched = due; q.delay = 0; this.board(q, 0); q.st = 'dwell'; q.t = this.time; q.stop = 1; l.next[d] = this.after(l, d, due); l.trips++; }
       else if (this.time > due + this.headway(l, due) * 0.9) { l.next[d] = this.after(l, d, due); l.k[d]++; if (this.time < (this.launch.get(l.id) ?? 0)) continue; l.cancelled++; if (l.cancelled % 5 === 1) this.alert(l.dep ? tr`Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : tr`${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
     }
   }
 
-  // ───────── Conduite par le joueur ─────────
-  /** Prend les commandes d'un train en ligne, ou prêt à partir d'un terminus. */
-  conduire(id: number, niveau: Niveau = 'normal', hasard = false): string | null {
-    const q = this.trains.find((x) => x.id === id), t = q && this.leader(q); if (!t || t.st === 'depot' || t.dir > 1) return tr`Ce train n’est pas en service sur sa ligne`;
-    this.cond = prendre(t.id, t.st === 'run' ? 'route' : t.st === 'term' ? 'attente' : 'echange', this.time, t.st === 'term' ? 0 : t.delay, niveau, hasard); return null;
-  }
-  /** Rend les commandes : le train continue tout seul. */
-  lacher() { const C = this.cond, t = C && this.byId.get(C.id); this.cond = null; if (C && t && C.phase === 'quai') { const p = this.path(t)!; this.arrive(t, this.lines.get(t.line)!, p, this.typeOf(t), t.s); } }
-  /** Place la manette : −1 frein à fond, 0 neutre, 1 pleine traction. */
-  manier(x: number) { const C = this.cond; if (C) { C.cmd = Math.max(-1, Math.min(1, x)); C.veille = 0; if (C.cmd >= 0) C.secours = false; } }
-  urgence() { const C = this.cond; if (C) { C.secours = true; C.cmd = -1; C.veille = 0; } }
-  /** Confirme la veille : le conducteur est bien là. */
-  acquitter() { if (this.cond) this.cond.veille = 0; }
-  /** Coup d'avertisseur : chasse ce qui traîne sur la voie. */
-  klaxonner() { const q = this.cond?.inc; if (this.cond) this.cond.veille = 0; if (q?.k === 'animal') q.coups++; }
-  /** Appelle le régulateur : devant un signal en panne, il donne l'autorisation d'avancer. */
-  radio(): string | null { const C = this.cond, t = C && this.byId.get(C.id), q = C?.inc; if (!C || !t) return null; C.veille = 0; if (q?.k !== 'signal' || q.etat) return tr`Régulateur : rien à signaler, continue`; if (t.v > 0.2 || q.s - t.s > 90) return tr`Régulateur : arrête-toi d’abord devant le signal`; if (!q.appel) q.appel = this.time; return null; }
-  /** Ouvre les portes, ou les ferme quand le départ est autorisé. */
-  portes(): string | null {
-    const C = this.cond, t = C && this.byId.get(C.id); if (!C || !t) return null; C.veille = 0;
-    if (C.phase === 'quai') { const p = this.path(t)!, i = t.stop, ecart = t.s - stopFront(p, i, this.typeOf(t).len); C.arrets.push({ st: p.stops[i].st, ecart, retard: this.time - t.sched - p.arr[i] - C.perdu }); C.phase = 'echange'; C.depuis = this.time; C.cmd = Math.min(C.cmd, -0.5); this.arrive(t, this.lines.get(t.line)!, p, this.typeOf(t), t.s); if (i === p.stops.length - 1) { C.phase = 'fin'; this.carnet.conduites++; this.carnet.kmConduits += C.km; if (bilan(C).etoiles === 3) this.carnet.parfaites++; } return null; }
-    if (C.phase === 'pret') {
-      if (C.inc?.k === 'porte') { if (++C.inc.coups < 2) return null; C.inc.etat = 1; suivre(C, t.s, t.v, 0, this.time); } else if (coince(C, this.typeOf(t), this.time)) return null; // une porte bloquée : on rouvre, puis on referme
-      this.leave(t); if (t.st as Train['st'] === 'run') { C.phase = 'route'; C.depuis = this.time; } return null;
-    }
-    return C.phase === 'route' ? tr`Arrête-toi d’abord au repère` : C.phase === 'attente' ? tr`Ce n’est pas encore l’heure` : tr`Le départ n’est pas encore autorisé`;
-  }
-  private mine(t: Train) { const C = this.cond; return C && C.id === t.id && C.phase !== 'fin' ? C : null; }
-  private attends(t: Train) { const C = this.cond!, ok = this.libre(t); if (C.phase === 'attente') { C.phase = 'echange'; C.depuis = this.time; } if (ok && C.phase === 'echange') { C.phase = 'pret'; C.depuis = this.time; } else if (!ok && C.phase === 'pret') C.phase = 'echange'; if (!ok && this.time > t.sched + this.path(t)!.dep[t.stop - 1] + 1) C.perdu += this.dt; }
-  /** Portes ouvertes d'office après un moment à quai, et abandon si le train n'existe plus. */
-  private veille() {
-    const C = this.cond!, t = this.byId.get(C.id); if (!t || t.st === 'depot' || t.st === 'um') { if (C.phase !== 'fin') this.cond = null; return; } if (C.phase === 'fin') return; if (t.dir > 1) { this.cond = null; return; }
-    if (t.st === 'run' && C.phase !== 'quai') { C.phase = 'route'; const p = this.path(t)!, e = t.s - stopFront(p, t.stop, this.typeOf(t).len); if (t.v < 0.05 && e > -AVANT && e <= APRES + 1) { C.phase = 'quai'; C.depuis = this.time; C.urg = ''; } } else if (C.phase === 'quai' && this.time - C.depuis > 20) this.portes();
-  }
   /** Départ possible : l'heure est passée, la voie est libre au-delà du quai. */
   private libre(t: Train): boolean {
     const p = this.path(t)!, T = this.typeOf(t), st = p.stopEl[t.stop - 1]; if ((this.time < t.sched + p.dep[t.stop - 1] && t.dir < 2) || this.yields(t, p)) return false;
@@ -634,27 +593,23 @@ export class Sim {
   }
 
   private run(t: Train, dt: number) {
-    const l = this.lines.get(t.line)!, p = this.path(t)!, T = this.typeOf(t), E = this.env, end = stopFront(p, t.stop, T.len), b = T.b * E.grip, brake = (t.v * t.v) / (2 * b * 0.86), C = this.mine(t);
-    const ok = t.ma >= end || this.extend(t, p, T, Math.min(end, t.s + brake * 1.15 + (C ? t.v * 14 + 700 : t.v * 4 + 60)), t.wait > 1500 || (t.v < 0.2 && this.pass.delete(t.id)));
-    const stopEnd = p.els[p.stopEl[t.stop]].s1, mur = C ? retenu(C, p, t.s, t.v, brake, end, this.time) : null, lim = Math.min(end, t.ri >= p.els.length || t.ma >= stopEnd ? end : Math.max(t.s, t.ma - 3), mur !== null ? Math.max(t.s, mur - 3) : Infinity);
+    const l = this.lines.get(t.line)!, p = this.path(t)!, T = this.typeOf(t), E = this.env, end = stopFront(p, t.stop, T.len), b = T.b * E.grip, brake = (t.v * t.v) / (2 * b * 0.86);
+    const ok = t.ma >= end || this.extend(t, p, T, Math.min(end, t.s + brake * 1.15 + t.v * 4 + 60), t.wait > 1500 || (t.v < 0.2 && this.pass.delete(t.id)));
+    const stopEnd = p.els[p.stopEl[t.stop]].s1, lim = Math.min(end, t.ri >= p.els.length || t.ma >= stopEnd ? end : Math.max(t.s, t.ma - 3));
     E.power = t.limp ? 0.5 : 1; E.vmax = ((t.limp ? Math.min(80, T.v) : T.v) * this.sky) / 3.6;
     E.vmax = Math.min(E.vmax, this.aiguilles(t, T, b, t.s));
     if (t.brk) { if (this.time < t.brk) { E.vmax = 0; t.why = tr`panne`; } else { t.brk = 0; t.limp = true; t.why = ''; } }
-    const gare = lim >= end; if (C) { C.ferme = mur !== null && (ok || mur < t.ma) ? mur : ok || gare ? null : t.ma; C.repere = end; suivre(C, t.s, t.v, T.len, this.time); appeler(C, T, p, t.s, t.v, end, this.time); } const ds = C ? piloter(C, T, p, t, gare ? Math.min(p.L, end + APRES) : lim, gare, dt, E) : drive(T, p, t, lim, dt, E); if (C) this.excuse(C, t, p, T, dt);
+    const ds = drive(T, p, t, lim, dt, E);
     if (!ok && t.v < 0.2) this.stuck(t); else if (t.v > 1) t.wait = 0;
     if (ds) {
       const c = (ds / 1000) * T.km; l.cost += c * MONTH; this.book('trains', -c * MONTH); t.km += ds / 1000; const R = ligne(this.carnet, l.type, this.day); R.km += (ds / 1000) * (1 + t.um.length); if (t.v * 3.6 > R.v) R.v = t.v * 3.6;
       if (this.opt.usure) { const w = ds / 1000 / (T.rev * (this.region.grand ? 6 : 1)); t.wear += w; for (const i of t.um) this.byId.get(i)!.wear += w; const x = (this.worn(t) - 0.55) / 0.45; if (x > 0 && !t.brk && !t.limp && Math.random() < (dt * Math.min(4, x * x)) / 36000) this.fail(t, l); }
     }
     this.release(t, t.s - T.len);
-    if (!C && (end - t.s < 0.15 || (end - t.s < 0.8 && dt > 0.5))) this.arrive(t, l, p, T, end);
+    if (end - t.s < 0.15 || (end - t.s < 0.8 && dt > 0.5)) this.arrive(t, l, p, T, end);
   }
-  /** Temps perdu sans que le conducteur y soit pour rien : signaux fermés, incidents, mauvais temps. */
-  private excuse(C: Conduite, t: Train, p: Path, T: TrainType, dt: number) { const v = Math.min(vmaxAt(p, t.s), T.v / 3.6); if (C.ferme !== null || C.inc) C.perdu += dt * (1 - Math.min(1, t.v / Math.max(3, v))); if (t.v > 1) C.perdu += dt * (1 - this.sky + (1 - this.env.grip) * 0.2); }
   /** Vitesse permise par les aiguilles de gare prises en voie déviée, à l'abscisse x (m/s). */
   private aiguilles(t: Train, T: TrainType, b: number, x: number) { let v = 999; for (const q of t.vq) if (q.dv) { const Y = this.net.layout(this.net.stations.get(q.st)!), z0 = q.s - Y.u1 - Y.throat, vt = (T.modes[0] === 'rail' ? 40 : 25) / 3.6; if (x - T.len < q.end) v = Math.min(v, x >= z0 ? vt : Math.sqrt(vt * vt + 2 * b * 0.86 * (z0 - x))); } return v; }
-  /** Vitesse permise à un train à l'abscisse x, météo et aiguilles comprises (m/s). */
-  permis(t: Train, x = t.s) { const T = this.typeOf(t); return Math.min(vmaxAt(this.path(t)!, x), (T.v * this.sky) / 3.6, this.aiguilles(t, T, T.b * this.env.grip, x), this.cond?.inc && this.cond.id === t.id ? limite(this.cond.inc, x) : 999); }
   /** Usure de la rame la plus fatiguée du train. */
   private worn(t: Train) { return t.um.reduce((a, i) => Math.max(a, this.byId.get(i)?.wear ?? 0), t.wear); }
   private fail(t: Train, l: Line) { t.brk = this.time + 300 + Math.random() * 900; const q = this.pos(t, 0); this.alert(tr`${l.name} : rame en panne, faute de révision. Dépannage en ${Math.round((t.brk - this.time) / 60)} min`, `fail${t.id}`, undefined, q?.x, q?.y); }
@@ -718,8 +673,6 @@ export class Sim {
 
   // ───────── Voyageurs ─────────
   stat(id: number): StStat { let s = this.stats.get(id); if (!s) this.stats.set(id, (s = { waiting: [], n: 0, day: 0, prev: 0, lost: 0 })); return s; }
-  /** Amène des voyageurs sur les quais d'une ligne, pour un service écrit d'avance : part = remplissage visé au départ. */
-  garnir(l: Line, part: number) { const n = l.stops.length, cap = TRAIN[l.type].cap; for (let i = 0; i < n - 1; i++) { const st = this.stat(l.stops[i]), ici = cap * part * (i ? 0.3 : 1), W = Array.from({ length: n - 1 - i }, (_, j) => (j === n - 2 - i ? 2 : 1)), tot = W.reduce((a, x) => a + x, 0); W.forEach((w, j) => { const q = Math.round((ici * w) / tot), to = l.stops[i + 1 + j]; if (q) { st.waiting.push({ to, fin: to, n: q, t: this.time, pr: 0, nx: TRAIN[l.type].nuit ? l.id : undefined }); st.n += q; } }); } }
   private enqueue(st: number, fin: number, n: number, pr = 0, ev?: number) {
     const A = this.asg; if (!A) return; let a = A.idx.get(st), b = A.idx.get(fin); if (a === undefined || b === undefined) return;
     let h = A.hop[a * A.n + b]; for (let k = 0; h <= -2 && k < 4; k++) { a = -2 - h; if (a === b) return; h = A.hop[a * A.n + b]; }

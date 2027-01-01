@@ -16,7 +16,7 @@ export async function dupliquer(m: SaveMeta) { const c = { ...m, id: neuf(), nam
 
 const FORMAT = 1; export const EXT = 'grandreseau';
 /** Contenu d'un fichier : une partie, ou une carrière si genre est indiqué (voir `transfert.tsx`). */
-export interface Lu { jeu: string; format: number; version: string; genre?: string; meta?: SaveMeta; partie?: string; region?: string; compagnie?: unknown; parties?: unknown; conducteur?: unknown }
+export interface Lu { jeu: string; format: number; version: string; genre?: string; meta?: SaveMeta; partie?: string; region?: string; compagnie?: unknown; parties?: unknown }
 const gz = (d: Blob, s: GenericTransformStream) => new Response(d.stream().pipeThrough(s as ReadableWritablePair<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>));
 /** Fait télécharger un fichier par l'application, qui demande où l'enregistrer. */
 export function telecharger(b: Blob, nom: string) { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = nom.replace(/[\\/:*?"<>|]/g, ' '); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }

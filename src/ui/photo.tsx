@@ -5,6 +5,8 @@ import type { Temps } from './draw';
 import type { Game } from './game';
 import { telecharger } from './parties';
 import { hm, Seg } from './parts';
+import { mentions } from '../core/photos';
+import { settings } from './settings';
 import { jouer } from './son';
 import { K } from './touches';
 
@@ -15,5 +17,6 @@ export function Photo({ g }: { g: Game }) {
   return <>{n > 0 && <i class="eclair" key={n} />}<section class="photo nocturne" aria-label={tr`Mode photo`}>
     <label class="heure-photo"><span>{trx`Heure${<b>{hm(F.heure * 3600)}</b>}`}</span><input type="range" min={0} max={23.75} step={0.25} value={String(F.heure)} aria-valuetext={hm(F.heure * 3600)} style={{ '--p': `${(F.heure / 23.75) * 100}%` }} onInput={(e) => up({ heure: +e.currentTarget.value })} /></label>
     <fieldset><legend>{tr`Temps qu’il fait`}</legend><Seg label={tr`Temps qu’il fait`} v={F.temps} o={TEMPS} set={(temps) => up({ temps })} /></fieldset><fieldset><legend>{tr`Noms`}</legend><Seg label={tr`Noms des lieux`} v={F.noms} o={[[false, tr`Cachés`], [true, tr`Visibles`]]} set={(noms) => up({ noms })} /></fieldset>
-    <div class="bouton"><button class="ok" data-muet disabled={mot === tr`Développement`} onClick={prendre}>{tr`Prendre la photo`}</button><button onClick={() => g.finPhoto()}>{tr`Terminer`}<K a="photo" /></button></div>{mot && <small role="status">{mot}</small>}</section></>;
+    <fieldset><legend>{tr`Fond de carte`}</legend><Seg label={tr`Fond de carte`} v={settings.satellite} o={[[false, tr`Dessiné`], [true, tr`Satellite`]]} set={(v) => g.satellite(v)} /></fieldset>
+    <div class="bouton"><button class="ok" data-muet disabled={mot === tr`Développement`} onClick={prendre}>{tr`Prendre la photo`}</button><button onClick={() => g.finPhoto()}>{tr`Terminer`}<K a="photo" /></button></div>{mot ? <small role="status">{mot}</small> : settings.satellite && <small>{tr`Photos : ${mentions(g.region)}`}</small>}</section></>;
 }

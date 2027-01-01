@@ -15,9 +15,9 @@ const recevoir = async (b: Blob) => importer(await lire(b));
 
 describe('touches', () => {
   beforeEach(() => remettre(['touches']));
-  it('chaque action a sa touche, sans doublon dans un même écran', () => { for (const ou of ['jeu', 'bord', 'conduite'] as const) { const T = ACTIONS.filter((a) => a.ou.includes(ou)).map((a) => touche(a.id)); expect(T.every(Boolean)).toBe(true); expect(new Set(T).size).toBe(T.length); } });
+  it('chaque action a sa touche, sans doublon dans un même écran', () => { for (const ou of ['jeu', 'bord'] as const) { const T = ACTIONS.filter((a) => a.ou.includes(ou)).map((a) => touche(a.id)); expect(T.every(Boolean)).toBe(true); expect(new Set(T).size).toBe(T.length); } });
   it('une touche donnée à une action est retirée à l’autre', () => { const t = touche('station'), b = donner('track', t); expect(b?.id).toBe('station'); expect(acte(t, 'jeu')).toBe('track'); expect(touche('station')).toBe(''); expect(ecrit(touche('station'))).toBe('aucune'); });
-  it('la même touche peut servir en conduite et sur la carte', () => { expect(acte(' ', 'jeu')).toBe('pause'); expect(acte(' ', 'conduite')).toBe('portes'); });
+  it('la même touche peut servir à bord et sur la carte', () => { expect(acte('ArrowLeft', 'jeu')).toBe('gauche'); expect(acte('ArrowLeft', 'bord')).toBe('avant'); });
   it('Entrée et Échap restent réservées', () => { expect(permise('enter')).toBe(false); expect(permise('escape')).toBe(false); expect(permise('w')).toBe(true); });
   it('les réglages gardent les touches choisies', () => { donner('track', 'w'); expect(JSON.parse(L.get('grand-reseau.reglages')!).touches.track).toBe('w'); expect(settings.touches.track).toBe('w'); });
 });

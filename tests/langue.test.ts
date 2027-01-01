@@ -48,7 +48,7 @@ describe.each(LANGUES as string[])('dictionnaire %s', (c) => {
 
 it('ne laisse aucun texte hors traduction', () => {
   // Affichés tels quels : noms de villes, de trains, de constructeurs, de logiciels et de licences, et les noms des langues.
-  const libre = /^(Grand|Réseau|Grand Réseau,?|Régiolis|Intercités de nuit|Genève|Chambéry|Français|Português \(Brasil\)|(Siemens|CAF|Bombardier|Alstom), \d{4}, .*|,? ?Kevin MacLeod|incompetech\.com|Joseph Sardin|BigSoundBank\.com|\(ODbL\)|\(CC BY\)|Overture Maps Foundation|Electron, MapLibre .*|km\/h)$/, L: string[] = [];
+  const libre = /^(Grand|Réseau|Grand Réseau,?|Régiolis|Intercités de nuit|Genève|Chambéry|Français|Português \(Brasil\)|(Siemens|CAF|Bombardier|Alstom), \d{4}, .*|,? ?Kevin MacLeod|incompetech\.com|Joseph Sardin|BigSoundBank\.com|\(ODbL\)|\(CC BY\)|Overture Maps Foundation|IGN|, BD ORTHO \(Licence Ouverte\)|swisstopo|LGL-BW \(|Datenlizenz Deutschland, .*|www\.lgl-bw\.de|EOxCloudless|, EOX IT Services GmbH \(|CC BY 4\.0|Electron, MapLibre .*|km\/h)$/, L: string[] = [];
   for (const f of fichiers() as string[]) parcourir(f, (n: any, P: any[], src: string) => {
     const dit = (s: string) => { const t = s.trim(); if (/[A-Za-zÀ-ÿ]{2}|\bà|n°/.test(t) && !libre.test(t)) L.push(`${f}:${src.slice(0, n.start).split('\n').length} ${t}`); };
     if (n.type === 'TaggedTemplateExpression') return /^trx?$/.test(n.tag.name) ? false : undefined;

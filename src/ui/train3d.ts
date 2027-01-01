@@ -155,10 +155,6 @@ function init(): WebGL2RenderingContext | null {
   U = Object.fromEntries(['M', 'R', 'I', 'T', 'S', 'U', 'F', 'E', 'K', 'B', 'L', 'V', 'night', 'al'].map((k) => [k, g.getUniformLocation(prog, k)])); ani = g.getExtension('EXT_texture_filter_anisotropic'); return g;
 }
 function upload(g: WebGL2RenderingContext, G: Geo): [WebGLVertexArrayObject, number] { const vao = g.createVertexArray()!, b = g.createBuffer(); g.bindVertexArray(vao); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, new Float32Array(G.v), g.STATIC_DRAW); for (const [i, n, o] of [[0, 3, 0], [1, 3, 12], [2, 4, 24]]) { g.enableVertexAttribArray(i); g.vertexAttribPointer(i, n, g.FLOAT, false, 40, o); } g.bindVertexArray(null); return [vao, G.v.length / 10]; }
-/** Maillages et peinture d'un modèle, prêts pour le décor en trois dimensions qui partage ce contexte. */
-export const planche = (T: TrainType, liv: Livery | null) => sheet(T, liv);
-/** Contexte commun aux trains et au décor ; `place` garantit la taille de l'image, `rendre` la reporte sur un canevas. */
-export function atelier() { const g = init(); return g ? { g, cv, place: fit, rendre: (c: CanvasRenderingContext2D, W: number, H: number, w: number, h: number) => c.drawImage(cv, 0, 0, W, H, 0, 0, w, h) } : null; }
 function sheet(T: TrainType, liv: Livery | null): Sheet {
   const key = T.id + (liv ? `|${liv.body}${liv.door}${liv.band}${liv.roof}` : ''), had = sheets.get(key); if (had) { had.at = ++clock; return had; }
   const g = GL!, uniq: { key: string; c: CarSpec; P: Part; f: [boolean, boolean] }[] = [], map = T.look.cars.map((c, i) => { const f = facing(T, i).f, k = JSON.stringify([c, f]); let j = uniq.findIndex((q) => q.key === k); if (j < 0) { uniq.push({ key: k, c, P: part(T.id, c), f }); j = uniq.length - 1; } return j; });

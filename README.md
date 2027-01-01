@@ -33,11 +33,11 @@ npm start
 - **Voyageurs** : population réelle, domicile-travail, heures de pointe, correspondances, choix entre train et voiture ; tarifs au kilomètre, par zones ou au forfait ; quartiers bien desservis qui grandissent.
 - **Fret** : ports, usines et entrepôts réels à relier par des terminaux, avec conteneurs, citernes, vrac, automobiles et acier.
 - **46 matériels**, du Citadis au TGV M, dont 10 pour le fret et 2 trains de nuit, dessinés en 2,5D d'après leurs vraies caisses, avec livrées à personnaliser. Leurs caractéristiques sont arrondies ; les prix et les coûts sont des valeurs de jeu.
-- **À bord** : suis un train en 3D depuis la cabine, l'extérieur ou le bord de la voie, regarde à l'intérieur, ou prends les commandes. Décor tiré de la vraie carte, cinq cabines aux commandes animées, clavier et souris, trois niveaux d'aide, météo, incidents et note à l'arrivée.
-- **Conducteur de train** : une école en cinq leçons, puis seize services sur de vraies lignes, du tramway au TGV, avec des étoiles et cinq grades.
-- **Carrières en fichier** : la compagnie avec toutes ses parties, ou les résultats du conducteur, s'exportent et s'importent depuis leur page du menu. Une compagnie importée remplace l'actuelle, après confirmation ; pour le conducteur, le meilleur résultat est gardé.
+- **À bord** : suis un train sur la carte, arrêt par arrêt, et regarde à l'intérieur.
+- **Fond satellite** : les vraies photos aériennes sous ton réseau, d'une touche (C), avec Internet. Précises en France, en Suisse et dans le Bade-Wurtemberg, plus floues ailleurs ; sans connexion, la carte dessinée reste là.
+- **Carrière en fichier** : la compagnie et toutes ses parties s'exportent et s'importent depuis la page Carrière. Une compagnie importée remplace l'actuelle, après confirmation.
 - **Gares** : foule visible sur les quais, bâtiments, commerces, parkings et escaliers à aménager.
-- **Musée et succès** : un album de tous les trains que tu as fait rouler, avec leurs records, et 35 succès à récompenser par 79 trophées de bronze, de fer et d'or, toutes parties réunies.
+- **Musée et succès** : un album de tous les trains que tu as fait rouler, avec leurs records, et 30 succès à récompenser par 68 trophées de bronze, de fer et d'or, toutes parties réunies.
 - **Marche réaliste** : accélération et freinage propres à chaque rame, ralentissement en courbe, en ville, aux aiguilles et à l'entrée des terminus.
 - **Dépôts** : obligatoires, reliés à la ligne et limités en places ; les rames en sortent le matin et y rentrent le soir.
 - **Exploitation** : omnibus et express, rames accouplées, quais attribués par ligne, tableau des départs, graphique de circulation, nuit et météo.
@@ -53,8 +53,7 @@ Tout se compte en jours de jeu. Dans les comptes, un jour en vaut trente.
 
 ## Limites connues
 
-- Le relief n'est pas pris en compte (ni pentes, ni coût associé) ; en 3D, le sol est plat.
-- En 3D, les voies, routes, gares, forêts et rivières viennent de la carte ; les bâtiments sont inventés d'après la densité du quartier.
+- Le relief n'est pas pris en compte (ni pentes, ni coût associé).
 - Dans les régions préparées, les données ne disent pas si une voie est électrifiée : le réseau importé est considéré comme électrifié.
 - Les emplois sont estimés à partir des commerces, services et zones d'activité.
 - Sur la carte de France, seules les voies principales et 451 gares sont reprises ; une ligne à grande vitesse existante n'accepte que les trains d'au moins 250 km/h.
@@ -66,9 +65,8 @@ Tout se compte en jours de jeu. Dans les comptes, un jour en vaut trente.
 
 | Dossier | Rôle |
 |---|---|
-| `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`), marchandises (`fret.ts`), chantiers, tarifs, défis (`defis.ts`), contrats, carrière (`carriere.ts`), conduite (`conduite.ts`, `incidents.ts`), école et services (`services.ts`), gares (`gares.ts`), succès (`succes.ts`) et plan schématique (`schema.ts`) |
+| `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`), marchandises (`fret.ts`), chantiers, tarifs, défis (`defis.ts`), contrats, carrière (`carriere.ts`), photos satellite (`photos.ts`), gares (`gares.ts`), succès (`succes.ts`) et plan schématique (`schema.ts`) |
 | `src/ui` | Menu (`accueil.tsx`, `nuit.tsx`), carte, dessin des trains, outils et panneaux, sons (`son.ts`, `ambiance.ts`), touches et réglages |
-| `src/ui/monde` | La conduite en 3D (WebGL2) : sol, ville, voies, gares, trains, cabines et instruments |
 | `src/langues` | Traductions, une par langue ; le moteur est dans `src/core/langue.ts` |
 | `public/sons` | Musique, ambiances, effets et voix des annonces, préparés par `tools/build_sons.py` |
 | `electron` | Application de bureau, sauvegardes et mise à jour (`maj.cjs`) |
@@ -93,6 +91,8 @@ Idée originale de corentindotb, réalisé avec l'aide de Claude Code.
 ## Données
 
 © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), [Overture Maps Foundation](https://overturemaps.org), et population [Meta High Resolution Settlement Layer](https://dataforgood.facebook.com) (CC BY).
+
+Photos satellite, chargées en jeu : [BD ORTHO, IGN](https://www.ign.fr) (Licence Ouverte), [swisstopo](https://www.swisstopo.admin.ch), [LGL-BW](https://www.lgl-bw.de) ([dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)) et [EOxCloudless](https://cloudless.eox.at) par EOX IT Services GmbH (CC BY 4.0, contient des données Copernicus Sentinel 2016 modifiées).
 
 Carte de France : tracés, vitesses, électrification, gares et fréquentation [SNCF Réseau et SNCF Gares & Connexions](https://ressources.data.sncf.com) (ODbL), populations communales [Insee](https://www.insee.fr) (Licence Ouverte), contours [IGN](https://www.ign.fr) Admin Express (Licence Ouverte).
 

@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, protocol, net, session, Menu, shell } = req
 const path = require('node:path'), fs = require('node:fs/promises'), { pathToFileURL } = require('node:url'), maj = require('./maj.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
-const HOSTS = ['nominatim.openstreetmap.org', 'overpass-api.de', 'overpass.kumi.systems', 'dataforgood-fb-data.s3.amazonaws.com'];
+const HOSTS = ['nominatim.openstreetmap.org', 'overpass-api.de', 'overpass.kumi.systems', 'dataforgood-fb-data.s3.amazonaws.com', 'data.geopf.fr', 'wmts.geo.admin.ch', 'owsproxy.lgl-bw.de', 'tiles.maps.eox.at'];
 protocol.registerSchemesAsPrivileged([{ scheme: 'jeu', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -16,7 +16,7 @@ function create() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?(openstreetmap\.org|overturemaps\.org|dataforgood\.facebook\.com|incompetech\.com|creativecommons\.org|bigsoundbank\.com|ressources\.data\.sncf\.com|insee\.fr|ign\.fr)(\/|$)/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?(openstreetmap\.org|overturemaps\.org|dataforgood\.facebook\.com|incompetech\.com|creativecommons\.org|bigsoundbank\.com|ressources\.data\.sncf\.com|insee\.fr|ign\.fr|swisstopo\.admin\.ch|lgl-bw\.de|govdata\.de|cloudless\.eox\.at)(\/|$)/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('before-input-event', (_, i) => { if (i.type === 'keyDown' && i.key === 'F11') win.setFullScreen(!win.isFullScreen()); });
   for (const [e, v] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(e, () => win.webContents.send('fullscreen', v));

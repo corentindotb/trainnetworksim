@@ -49,8 +49,3 @@ export function decalage(sim: Sim, t: Train, p: Path, x: number, i: number, pres
   const D = dep || t.dir > 1 ? sim.net.stations.get(sim.lines.get(t.line)!.dep) : undefined; if (D) { const [L, th] = garage(D, place), u = dep || t.dir < 4 ? x : p.L - x, f = 1 - smooth(0, 1, (u - L) / th); if (f > 0) { d += ((dep || t.dir < 4 ? place : -place) - d) * f; large = false; } }
   return { d, large };
 }
-/** Position au sol d'un point de la rame, dans le repère de la carte ; u : abscisse sur la section. */
-export function pointRame(sim: Sim, t: Train, p: Path, x: number, place: number) {
-  const q = sim.posOn(p, x), over = x < 0 ? x : x > p.L ? x - p.L : 0, { d } = decalage(sim, t, p, x, q.g, true, place), g = p.legs[q.g], s = Math.max(0, Math.min(p.L, x));
-  return { x: q.x + Math.cos(q.a) * over + Math.sin(q.a) * d, y: q.y + Math.sin(q.a) * over - Math.cos(q.a) * d, a: q.a, tun: q.tun, e: g.e, u: g.fwd ? s - g.s0 : g.s1 - s, d };
-}

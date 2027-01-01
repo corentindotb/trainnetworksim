@@ -19,7 +19,7 @@ BOUCLES = {
     'bord-train': ('2727', 2, 22, 45), 'bord-vitesse': ('0635', 5, 22, 45), 'bord-metro': ('3042', 2, 11, 45), 'bord-tram': ('3525', 107.2, 22, 45),
 }
 # nom : (enregistrement, début, durée, fondu de sortie)
-COUPS = {'portes': ('3343', 0, 7.1, .3), 'klaxon': ('0277', 0, 1.8, .15), 'klaxon-lourd': ('2846', 0, 3.2, 1.6), 'freinage': ('2723', 26, 15, 4), 'orage1': ('3115', 2, 14, 5), 'orage2': ('3113', 1.2, 3.9, .8), 'photo': ('0307', 0, .4, .05), 'piece': ('0339', 0, .9, .2), 'tampon': ('1588', 0, .33, .05), 'metal': ('3590', 5.5, .7, .4), 'gravier': ('0510', 0, .8, .3)}
+COUPS = {'portes': ('3343', 0, 7.1, .3), 'klaxon': ('0277', 0, 1.8, .15), 'klaxon-lourd': ('2846', 0, 3.2, 1.6), 'freinage': ('2723', 26, 15, 4), 'orage1': ('3115', 2, 14, 5), 'orage2': ('3113', 1.2, 3.9, .8), 'photo': ('0307', 0, .4, .05), 'piece': ('0339', 0, .9, .2), 'tampon': ('1588', 0, .33, .05), 'gravier': ('0510', 0, .8, .3)}
 
 def lire(f, ch=2):
     b = subprocess.run(['ffmpeg', '-v', 'error', '-i', f, '-ac', str(ch), '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True, check=True).stdout

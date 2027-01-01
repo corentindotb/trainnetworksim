@@ -70,11 +70,4 @@ export class Vie {
     if (a.esc) for (const [x, y] of Y.plats) for (const f of a.esc > 1 ? [0.2, 0.42, 0.62, 0.8] : [0.3, 0.7]) { const u = Y.u0 + (Y.u1 - Y.u0) * f, m = (x + y) / 2, w = Math.min(1.1, (y - x) * 0.22); this.o.poly(quad(u - 5, u + 5, m - w, m + w), c, 1.1 * c.k); g.fillStyle = '#3b4657'; g.fill(); if (c.k > 2) { g.strokeStyle = '#c9d2dc'; g.lineWidth = Math.max(0.6, 0.1 * c.k); for (let i = 0; i < 8; i++) { const A = P(u - 4.5 + i * 1.3, m - w), B = P(u - 4.5 + i * 1.3, m + w); g.beginPath(); g.moveTo(c.sx(A[0]), c.sy(A[1]) - 1.1 * c.k); g.lineTo(c.sx(B[0]), c.sy(B[1]) - 1.1 * c.k); g.stroke(); } } }
   }
 
-  /** Signaux et repère d'arrêt devant le train conduit. */
-  signaux(sim: Sim, c: Camera) {
-    const C = sim.cond, t = C && C.phase !== 'fin' && sim.trains.find((q) => q.id === C.id), p = t && sim.path(t); if (!C || !t || !p) return; const g = this.o.g, B = p.els.filter((e) => e.t === 'b' && e.s0 > t.s && e.s0 < t.s + 6000).map((e) => e.s0), F = C.ferme, side = sim.net.edges.size && sim.right([...sim.net.edges.values()][0]) ? 1 : -1;
-    if (F !== null && !B.some((x) => Math.abs(x - F) < 12)) B.push(F); B.sort((a, b) => a - b);
-    B.forEach((x, i) => { const red = F !== null && x > F - 12, far = F !== null && x > F + 12; if (far) return; const nx = B[i + 1], y = F !== null && nx !== undefined && Math.abs(nx - F) < 12, q = sim.posOn(p, x), o = 5.2 * side, X = c.sx(q.x + Math.sin(q.a) * o), Z = c.sy(q.y - Math.cos(q.a) * o), k = Math.max(1.3, 1.1 * c.k), feux = etats().feux, col = red ? feux[2] : y ? feux[1] : feux[0]; if (X < -60 || Z < -60 || X > c.w + 60 || Z > c.h + 60) return;
-      g.strokeStyle = '#2b3442'; g.lineWidth = Math.max(1, 0.35 * k); g.beginPath(); g.moveTo(X, Z); g.lineTo(X, Z - 4.4 * k); g.stroke(); g.fillStyle = '#151b26'; g.beginPath(); g.roundRect(X - 1.3 * k, Z - 8.4 * k, 2.6 * k, 4.6 * k, 0.9 * k); g.fill(); const z = g.createRadialGradient(X, Z - 6.2 * k, 0, X, Z - 6.2 * k, 7 * k); z.addColorStop(0, col); z.addColorStop(0.16, col); z.addColorStop(0.2, `${col}66`); z.addColorStop(1, `${col}00`); g.fillStyle = z; g.fillRect(X - 7 * k, Z - 13 * k, 14 * k, 14 * k); });
-  }
 }

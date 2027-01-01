@@ -8,7 +8,7 @@ import type { Sim } from './sim';
 import { trajet } from './defis';
 
 /** Ce que le joueur a fait dans toutes ses parties. */
-export interface Palmares { trains: Record<string, Record_>; etoiles: number; parfaits: number; carriere: number; licences: number; toutes: number; conduite: { services: number; parfaits: number; km: number; ecole: boolean; tgv: boolean } } // étoiles des défis, défis à trois étoiles, étoiles de carrière, licences acquises et existantes, carrière de conducteur
+export interface Palmares { trains: Record<string, Record_>; etoiles: number; parfaits: number; carriere: number; licences: number; toutes: number } // étoiles des défis, défis à trois étoiles, étoiles de carrière, licences acquises et existantes
 export type Theme = string;
 /** Métal d'un trophée, du plus facile au plus difficile : bronze, fer, or. */
 export type Metal = 0 | 1 | 2;
@@ -19,7 +19,7 @@ export interface Palier { id: string; m: Metal; but: number }
 export interface Succes { id: string; nom: string; theme: Theme; text: (n: number) => string; court: (n: number) => string; paliers: Palier[]; val: (s: Sim, p: Palmares) => number }
 const hier = (s: Sim) => s.hist[s.hist.length - 1], L = (s: Sim) => [...s.lines.values()].filter((l) => l.active && !l.error && l.tripsY > 0), E = (s: Sim) => [...s.net.edges.values()], mode = (s: Sim, m: Mode) => L(s).filter((l) => TRAIN[l.type].modes.includes(m) && !TRAIN[l.type].fret).length;
 const tous = (p: Palmares, k: 'km' | 'pax', fret = false) => Object.entries(p.trains).reduce((a, [t, r]) => a + (TRAIN[t] && !!TRAIN[t].fret === fret ? r[k] : 0), 0), vite = (p: Palmares) => Math.max(0, ...Object.values(p.trains).map((r) => r.v));
-const N = nombre, EX = tr`Exploitation`, RE = tr`Réseau`, MA = tr`Matériel`, BO = tr`À bord`, OB = tr`Objectifs`, jour = (n: number) => tr`${N(n)} voyageurs en une journée`;
+const N = nombre, EX = tr`Exploitation`, RE = tr`Réseau`, MA = tr`Matériel`, OB = tr`Objectifs`, jour = (n: number) => tr`${N(n)} voyageurs en une journée`;
 /** Succès en trois paliers : bronze, fer, or. */
 const trois = (id: string, theme: Theme, nom: string, text: Succes['text'], P: [string, number][], val: Succes['val'], court: Succes['court'] = (n) => N(n)): Succes => ({ id, nom, theme, text, court, val, paliers: P.map(([k, but], m) => ({ id: k, m: m as Metal, but })) });
 /** Succès d'un seul trophée, dont le métal dit la difficulté. */
@@ -50,11 +50,6 @@ export const SUCCES: Succes[] = [
   un('livree', MA, 0, tr`Haute couture`, tr`Dessiner sa propre livrée`, (s) => (s.liv || [...s.lines.values()].some((l) => l.liv) ? 1 : 0)),
   trois('musee', MA, tr`Conservateur`, (n) => tr`${n} modèles différents au musée`, [['musee10', 10], ['musee20', 20], ['musee30', 30]], (_, p) => roules(p).length),
   trois('lune', MA, tr`De la Terre à la Lune`, (n) => tr`${N(n)} km parcourus par tes trains, toutes parties réunies`, [['tour', 4e4], ['lune', 384000], ['million', 1e6]], (_, p) => tous(p, 'km') + tous(p, 'km', true)),
-  trois('commandes', BO, tr`Aux commandes`, (n) => tr`Conduire ${n} train${n > 1 ? 's' : ''} jusqu’au terminus`, [['conduite', 1], ['conduite10', 10], ['conduite25', 25]], (s, p) => s.carnet.conduites + p.conduite.services),
-  trois('velours', BO, tr`Main de velours`, (n) => tr`Finir ${n} service${n > 1 ? 's' : ''} avec trois étoiles, dans une partie ou en carrière`, [['parfait', 1], ['parfait5', 5], ['parfait16', 16]], (s, p) => Math.max(s.carnet.parfaites, p.conduite.parfaits)),
-  trois('appel', BO, tr`L’appel du rail`, (n) => tr`Conduire ${n} km, dans une partie ou en carrière`, [['km25', 25], ['km100', 100], ['km500', 500]], (s, p) => Math.max(s.carnet.kmConduits, p.conduite.km)),
-  un('ecole', BO, 0, tr`Permis en poche`, tr`Réussir les cinq leçons de l’école de conduite`, (_, p) => (p.conduite.ecole ? 1 : 0)),
-  un('tgv300', BO, 2, tr`À trois cents à l’heure`, tr`Terminer un service de TGV en carrière de conducteur`, (_, p) => (p.conduite.tgv ? 1 : 0)),
   trois('parole', OB, tr`Parole tenue`, (n) => tr`Tenir ${n} contrat${n > 1 ? 's' : ''} dans la même partie`, [['contrat', 1], ['contrat10', 10], ['contrat25', 25]], (s) => s.carnet.contrats),
   trois('pari', OB, tr`Pari gagné`, (n) => tr`Réussir ${n} défi${n > 1 ? 's' : ''} avec trois étoiles`, [['defi', 1], ['defi5', 5], ['defi12', 12]], (_, p) => p.parfaits),
   trois('constellation', OB, tr`Constellation`, (n) => tr`${n} étoiles de défis`, [['etoiles5', 5], ['defi15', 15], ['etoiles30', 30]], (_, p) => p.etoiles),
@@ -62,15 +57,15 @@ export const SUCCES: Succes[] = [
   un('licences', OB, 2, tr`Permis toutes catégories`, tr`Posséder toutes les licences de la carrière`, (_, p) => (p.toutes > 0 && p.licences >= p.toutes ? 1 : 0)),
   un('sud', OB, 2, tr`La Méditerranée en trois heures`, tr`Paris à Marseille en moins de 3 h 30, sur la carte de France`, (s) => { if (!s.region.grand) return 0; const m = trajet(s, 'Paris', 'Marseille'); return m !== null && m <= 210 ? 1 : 0; }),
 ];
-export const THEMES: Theme[] = [EX, RE, MA, BO, OB];
+export const THEMES: Theme[] = [EX, RE, MA, OB];
 export const TROPHEES = SUCCES.flatMap((q) => q.paliers);
 /** Date d'obtention de chaque trophée. */
 export type Faits = Record<string, number>;
 /** Un trophée en vaut d'autres : ceux des paliers inférieurs, même s'ils ont été créés après. */
 export function completer(F: Faits): Faits { for (const { paliers: P } of SUCCES) for (let i = P.length - 1; i > 0; i--) if (F[P[i].id] && !F[P[i - 1].id]) F[P[i - 1].id] = F[P[i].id]; return F; }
 /** Trophées gagnés depuis F : un par succès, le plus haut, avec tous ceux qu'il emporte. */
-export function gagnes(s: Sim, p: Palmares, F: Faits, seuls?: string[]): { q: Succes; p: Palier; ids: string[] }[] {
-  return SUCCES.flatMap((q) => { if ((seuls && !seuls.includes(q.id)) || q.paliers.every((x) => F[x.id])) return []; const v = q.val(s, p), R = q.paliers.filter((x) => !F[x.id] && v >= x.but); return R.length ? [{ q, p: R[R.length - 1], ids: R.map((x) => x.id) }] : []; });
+export function gagnes(s: Sim, p: Palmares, F: Faits): { q: Succes; p: Palier; ids: string[] }[] {
+  return SUCCES.flatMap((q) => { if (q.paliers.every((x) => F[x.id])) return []; const v = q.val(s, p), R = q.paliers.filter((x) => !F[x.id] && v >= x.but); return R.length ? [{ q, p: R[R.length - 1], ids: R.map((x) => x.id) }] : []; });
 }
 /** Modèles qui ont vraiment roulé. */
 export const roules = (p: Palmares) => TRAINS.filter((t) => (p.trains[t.id]?.km ?? 0) > 1);

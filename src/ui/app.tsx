@@ -3,7 +3,6 @@ import { tr } from '../core/langue';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { Accueil, type Open } from './accueil';
-import { monterCours } from './ecole';
 import { inscrire } from './compagnie';
 import type { Game } from './game';
 import { store } from './io';
@@ -23,10 +22,9 @@ function App() {
     setJob({ t: tr`Affichage de la carte`, f: 0.75 }); await wait(250); setG(x); for (const t0 = performance.now(); !x.shown && performance.now() - t0 < 3500; ) await new Promise((ok) => setTimeout(ok, 50)); await lift(tr`En voiture !`);
   };
   const quit = async (lose = false) => {
-    if (!g || job) return; g.setSpeed(0); if (g.cours) { setJob({ t: tr`Retour au menu`, f: 0.6 }); await wait(500); setG(null); await lift(tr`Retour au menu`); return; } inscrire(g.region.id, g.sim); if (lose && g.sim.car && g.sim.over) await store.remove(g.saveId).catch(() => 0); setJob({ t: lose ? tr`Fermeture de la partie` : tr`Enregistrement de la partie`, f: 0.45 }); await wait(700);
+    if (!g || job) return; g.setSpeed(0); inscrire(g.region.id, g.sim); if (lose && g.sim.car && g.sim.over) await store.remove(g.saveId).catch(() => 0); setJob({ t: lose ? tr`Fermeture de la partie` : tr`Enregistrement de la partie`, f: 0.45 }); await wait(700);
     if (!lose && !(await g.save(true))) { g.unsaved = true; g.menu = 'pause'; setJob(null); g.emit(); return; } setG(null); await lift(tr`Retour au menu`);
   };
-  if (g) g.sortir = (q, nom = '') => void (q ? open(nom, () => monterCours(q)).catch((e) => { setG(null); console.error(e); }) : quit());
   return <>{g ? <Play key={g.saveId} g={g} quit={quit} /> : <Accueil open={open} />}{job && <Loading text={job.t} f={job.f} out={job.out} />}</>;
 }
 export function demarrer() { startSettings(); startCouleurs(); startSon(); render(<App />, document.getElementById('app')!); }
