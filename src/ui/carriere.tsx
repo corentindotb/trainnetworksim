@@ -26,7 +26,7 @@ const Rang = ({ c }: { c: Compagnie }) => { const r = rang(c), n = gagnees(c); r
 /** Colonne de gauche : la compagnie et ses régions. */
 export function Regions({ regs, id, set, c, licences }: { regs: RegionMeta[]; id: string; set: (id: string) => void; c: Compagnie | null; licences: () => void }) {
   return <>{c ? <div class="cie"><b>{c.nom}</b><Rang c={c} /><button onClick={licences}>{tr`Licences`} <Reserve c={c} /></button></div> : <p class="note">{tr`Une petite ligne, un seul modèle de train. Les étoiles gagnées ouvrent du matériel, des voies plus rapides et de nouvelles régions.`}</p>}
-    <ol class="plan-ligne">{regs.filter((m) => c || m.id !== 'france').map((m, i) => { const f = c?.fiefs[m.id]; return <li key={m.id} class={m.id === id ? 'on' : ''} style={{ '--i': i }}><button aria-pressed={m.id === id} onClick={() => set(m.id)}><b>{m.name}</b><span>{f ? <em class="total">★ {etoilesDe(f)} / {maxi}</em> : c ? `${prixRegion(c, m.id)} ★` : mot(m.area)}</span></button></li>; })}</ol></>;
+    <ol class="plan-ligne">{regs.filter((m) => c || m.id !== 'france').map((m, i) => { const f = c?.fiefs[m.id]; return <li key={m.id} class={m.id === id ? 'on' : ''} style={{ '--i': i }}><button aria-pressed={m.id === id} onClick={() => set(m.id)}><b>{mot(m.name)}</b><span>{f ? <em class="total">★ {etoilesDe(f)} / {maxi}</em> : c ? `${prixRegion(c, m.id)} ★` : mot(m.area)}</span></button></li>; })}</ol></>;
 }
 /** Nom et couleurs en cours de saisie : ils survivent au choix d'une autre région, qui recrée le volet. */
 const brouillon: { nom: string; liv: Livery | null } = { nom: '', liv: null };

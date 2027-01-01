@@ -1,5 +1,5 @@
 // Gestion des parties : renommer, dupliquer, emporter dans un fichier et reprendre un fichier.
-import { tr } from '../core/langue';
+import { mot, tr } from '../core/langue';
 import { DIFFS } from '../core/catalog';
 import type { Region } from '../core/region';
 import { Sim } from '../core/sim';
@@ -30,6 +30,6 @@ export async function importer(f: Blob): Promise<SaveMeta> {
   if (o?.jeu !== 'grand-reseau' || !o.meta || typeof o.partie !== 'string') throw new Error(tr`ce n’est pas une partie de Grand Réseau`); if (!(o.format <= FORMAT)) throw new Error(tr`elle vient d’une version plus récente du jeu`); const m = o.meta, rid = txt(m.region, 80); if (m.car) throw new Error(tr`une carrière suit sa compagnie et ne se transporte pas`);
   let r: Region, ajout = false; if (rid.startsWith('osm-')) { if (!/^osm-[\w-]{1,70}$/.test(rid)) throw new Error(tr`lieu inconnu`); try { r = await loadRegion(rid); } catch { if (!o.region) throw new Error(tr`la carte du lieu manque dans le fichier`); r = JSON.parse(o.region); ajout = true; if (r.id !== rid || !r.real?.edges || !r.zones) throw new Error(tr`la carte du lieu est abîmée`); } } else { if (!(await regionIndex()).some((q) => q.id === rid)) throw new Error(tr`lieu inconnu`); r = await loadRegion(rid); }
   const diff = DIFFS.some((d) => d.id === m.diff) ? m.diff : 'realiste'; let s: Sim; try { s = new Sim(r, diff, false, JSON.parse(o.partie)); s.step(1); } catch { throw new Error(tr`le contenu de la partie est abîmé`); }
-  const n: SaveMeta = { id: neuf(), name: txt(m.name, 40) || r.name, region: r.id, regionName: r.name, diff, day: nb(m.day), money: nb(m.money), when: Date.now(), km: nb(m.km), lines: nb(m.lines), pax: nb(m.pax), defi: txt(m.defi, 60) || undefined, img: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,200000}$/.test(m.img ?? '') ? m.img : undefined };
+  const n: SaveMeta = { id: neuf(), name: txt(m.name, 40) || mot(r.name), region: r.id, regionName: r.name, diff, day: nb(m.day), money: nb(m.money), when: Date.now(), km: nb(m.km), lines: nb(m.lines), pax: nb(m.pax), defi: txt(m.defi, 60) || undefined, img: /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,200000}$/.test(m.img ?? '') ? m.img : undefined };
   if (ajout) { await store.write(r.id, null, o.region!); retenirLieu({ id: r.id, name: r.name, area: r.area }); } await store.write(n.id, JSON.stringify(n), o.partie); return n;
 }

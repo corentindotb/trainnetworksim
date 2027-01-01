@@ -2,6 +2,7 @@
 import * as maplibre from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { tr } from '../core/langue';
 import { Projection, type Flat } from '../core/geo';
 import type { Region } from '../core/region';
 import type { Camera } from './camera';
@@ -19,7 +20,7 @@ export class Basemap {
     const road = (id: string, casing: string, fill: string, ww: [number, number, number], min = 0) => [
       { id: id + 'c', type: 'line' as const, source: id, minzoom: Math.max(min, 9.5), layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': casing, 'line-width': w(ww[0] * 1.6, ww[1] * 1.45, ww[2] * 1.2) } },
       { id, type: 'line' as const, source: id, minzoom: min, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': fill, 'line-width': w(...ww) } }];
-    this.map = new maplibre.Map({
+    this.map = new maplibre.Map({ locale: { 'Map.Title': tr`Carte` },
       container: el, interactive: false, attributionControl: false, fadeDuration: 0, center: [r.lon, r.lat], zoom: 9, maxPitch: 0,
       style: {
         version: 8,

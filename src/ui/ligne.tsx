@@ -1,5 +1,5 @@
 // Fiche d'une ligne : service, arrêts et types de trains, voies suivies, résultats.
-import { PC, tr } from '../core/langue';
+import { PC, tr, trx } from '../core/langue';
 import { useState } from 'preact/hooks';
 import { canCouple, DEPOT, LINE_COLORS, slotsOf, TRAIN, depotMax } from '../core/catalog';
 import { MAX_TRACKS } from '../core/network';
@@ -45,7 +45,7 @@ function Tracks({ g, l, up }: { g: Game; l: Line; up: Up }) {
 /** Train de nuit : un seul départ par soir et par sens, dont l'heure fait tout. */
 function Nuitee({ g, l, up }: { g: Game; l: Line; up: Up }) {
   const s = g.sim, P = s.paths.get(l.id), N = s.nuits.filter((q) => q.line === l.id), h = (x: number) => hm(((x % 86400) + 86400) % 86400);
-  return <><h3>{tr`Départ du soir`}</h3><Slide label={tr`Heure`} v={l.start} min={18} max={23} show={(n) => `${n} h`} set={(start) => up({ start, end: start + 1 })} />
+  return <><h3>{tr`Départ du soir`}</h3><Slide label={tr`Heure`} v={l.start} min={18} max={23} show={(n) => tr`${n} h##heure`} set={(start) => up({ start, end: start + 1 })} />
     {P && <table class="nuit"><tbody>{([0, 1] as const).map((d) => { const p = P[d], n = N.filter((q) => q.dir === d).reduce((a, q) => a + q.n, 0), t0 = l.start * 3600 + l.min[d] * 60, fin = t0 + p.arr[p.arr.length - 1], tot = (fin % 86400) / 3600 < 6; return <tr key={d}><td>{stName(g, l.stops[d ? l.stops.length - 1 : 0])}</td><td>{h(t0)}</td><td>→ {h(fin)}{tot && <em class="bad"> {tr`trop tôt`}</em>}</td><td>{tr`${nf(n)} voy.`}</td></tr>; })}</tbody></table>}
     <p class="note">{tr`Un train par soir dans chaque sens. On le prend entre 20 h et minuit, et on veut arriver entre 6 h et 9 h 30 : règle l’heure, ou ajoute des arrêts.`}</p></>;
 }
@@ -65,8 +65,8 @@ export function LinePanel({ g, id }: { g: Game; id: number }) {
       <div class="ligne"><span>{tr`Rames`}</span><Step label={tr`rames`} v={l.fleet} min={0} max={99} set={buy} />{miss > 0 && D && lack <= 0 && <button class="ok petit" onClick={() => buy(need)}>{tr`Acheter ${miss} (${eur(miss * T.price * 1e6)})`}</button>}</div>
       {D && <div class="ligne"><span>{tr`Dépôt`}</span>{others.length > 1 ? <select aria-label={tr`Dépôt de la ligne`} value={l.dep} onChange={(e) => { up({ depot: +e.currentTarget.value }); if (l.dep !== +e.currentTarget.value) g.toast(tr`Ce dépôt n’est pas relié à la ligne`, true); }}>{others.map((q) => <option key={q.id} value={q.id}>{q.name}</option>)}</select> : <button class="lien" onClick={() => g.select({ t: 'station', id: D.id }, true)}>{D.name}</button>}<small class={U!.free < 0 ? 'bad' : ''}>{tr`${U!.used} / ${U!.slots} places`}</small></div>}
       {T.nuit ? <Nuitee g={g} l={l} up={up} /> : <><h3>{tr`Un train toutes les…`}</h3>{([['peak', tr`Pointe`], ['off', tr`Creuse`], ['eve', tr`Soir, matin`]] as const).map(([k, t]) => <Slide key={k} label={t} v={near(l[k], F)} min={0} max={F.length - 1} show={(i) => (F[i] > 90 ? `${F[i] / 60} h` : tr`${F[i]} min`)} set={(i) => up({ [k]: F[i] })} />)}
-      <div class="ligne"><span>{tr`Service de`}</span><Num label={tr`Heure de début`} v={l.start} min={0} max={23} set={(n) => up({ start: n })} /><span>h à</span><Num label={tr`Heure de fin`} v={l.end} min={1} max={24} set={(n) => up({ end: n })} /><span>h</span></div></>}
-      {s.opt.horaires && !T.nuit && <><h3>{tr`Minutes de départ`}</h3>{([0, 1] as const).map((d) => <div class="ligne" key={d}><span class="gare">{stName(g, l.stops[d ? l.stops.length - 1 : 0])}</span><span>h +</span><Num label={tr`Minute de départ, ${d ? tr`retour` : tr`aller`}`} v={l.min[d]} min={0} max={59} set={(n) => up({ min: d ? [l.min[0], n] : [n, l.min[1]] })} /><span>{tr`min`}</span></div>)}{s.bestMin(l) !== l.min[1] && <button class="lien" onClick={() => up({ min: [l.min[0], s.bestMin(l)] })}>{tr`Caler le retour à h + ${s.bestMin(l)} : attente la plus courte au terminus`}</button>}</>}
+      <div class="ligne">{trx`Service de ${<Num label={tr`Heure de début`} v={l.start} min={0} max={23} set={(n) => up({ start: n })} />} h à ${<Num label={tr`Heure de fin`} v={l.end} min={1} max={24} set={(n) => up({ end: n })} />} h`}</div></>}
+      {s.opt.horaires && !T.nuit && <><h3>{tr`Minutes de départ`}</h3>{([0, 1] as const).map((d) => <div class="ligne" key={d}><span class="gare">{stName(g, l.stops[d ? l.stops.length - 1 : 0])}</span>{trx`h + ${<Num label={tr`Minute de départ, ${d ? tr`retour` : tr`aller`}`} v={l.min[d]} min={0} max={59} set={(n) => up({ min: d ? [l.min[0], n] : [n, l.min[1]] })} />} min`}</div>)}{s.bestMin(l) !== l.min[1] && <button class="lien" onClick={() => up({ min: [l.min[0], s.bestMin(l)] })}>{tr`Caler le retour à h + ${s.bestMin(l)} : attente la plus courte au terminus`}</button>}</>}
       <Units g={g} l={l} up={up} />{T.fret && <Cargo g={g} l={l} />}</>}
     {tab === 'arrets' && <>{T.fret ? <Fretstop g={g} l={l} /> : <Services g={g} l={l} up={up} />}<button onClick={() => g.editLine(id)}>{tr`Modifier le parcours`}</button></>}
     {tab === 'voies' && <Tracks g={g} l={l} up={up} />}
