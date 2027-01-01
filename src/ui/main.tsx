@@ -22,7 +22,7 @@ function App() {
   };
   const quit = async (lose = false) => {
     if (!g || job) return; g.setSpeed(0); inscrire(g.region.id, g.sim); if (lose && g.sim.car && g.sim.over) await store.remove(g.saveId).catch(() => 0); setJob({ t: lose ? 'Fermeture de la partie' : 'Enregistrement de la partie', f: 0.45 }); await wait(700);
-    if (!lose && !(await g.save(true))) { g.unsaved = true; g.menu = 'pause'; setJob(null); g.emit(); return; } setG(null); await lift('Retour à l’accueil');
+    if (!lose && !(await g.save(true))) { g.unsaved = true; g.menu = 'pause'; setJob(null); g.emit(); return; } setG(null); await lift('Retour au menu');
   };
   return <>{g ? <Play key={g.saveId} g={g} quit={quit} /> : <Accueil open={open} />}{job && <Loading text={job.t} f={job.f} out={job.out} />}</>;
 }

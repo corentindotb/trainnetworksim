@@ -34,26 +34,30 @@ const same = async (a) => { const v = await a.run('window.bureau.version'); if (
 try {
   let a = await open(); await same(a);
   if (resume) { // partie d'une version précédente
-    await a.click('.parties button', resume); await loaded(a, 'reprise de l’ancienne partie'); await shot(a, 'essai-reprise.png');
+    await a.click('.entrees button', 'Charger une partie'); await a.until(`(() => { const e = document.querySelector('.galerie .image[aria-label="Ouvrir ${resume}"]'); e?.click(); return !!e; })()`, resume); await loaded(a, 'reprise de l’ancienne partie'); await shot(a, 'essai-reprise.png');
     const r = await a.run('(() => { const s = window.__jeu.sim, L = [...s.lines.values()]; for (let i = 0; i < 7200; i++) s.step(1); return { lignes: L.length, rames: s.trains.length, depots: [...s.net.stations.values()].filter((q) => q.depot).length, sansDepot: L.filter((l) => !l.dep && !l.error).length, roulent: s.trains.filter((t) => t.st !== "depot").length }; })()');
     console.log('Ancienne partie :', JSON.stringify(r)); if (!r.lignes || !r.rames || !r.depots || r.sansDepot || !r.roulent) throw new Error('ancienne partie mal reprise');
     // quitter partie ouverte : tout ce qui vient d'être joué doit être sur le disque
     const [id, time] = await a.run('[window.__jeu.saveId, window.__jeu.sim.time + window.__jeu.sim.day * 86400]'); await a.close(); const f = JSON.parse(readFileSync(path.join(process.env.APPDATA, 'Grand Réseau', 'parties', `${id}.json`), 'utf8')), saved = f.time + f.day * 86400;
     if (Math.abs(saved - time) > 60) throw new Error(`partie perdue en quittant : ${saved} au lieu de ${time}`); console.log('Partie enregistrée en quittant.'); process.exit(process.exitCode ?? 0);
   }
-  await a.click('.plan-ligne button', 'Strasbourg'); await a.click('.depart label', 'Réseau réel'); await a.click('button', 'Commencer');
+  await a.until("document.querySelector('.nuit.pret')", 'la carte de nuit du menu'); await pause(1500); await shot(a, 'essai-menu.png');
+  // son : le moteur démarre sans clic, la musique joue, et une annonce se compose à partir des fichiers de l'application
+  await a.until("window.__son.ctx?.state === 'running'", 'le moteur audio'); await a.until(`(async () => { const c = __son.ctx, n = (window.__ana ??= (() => { const x = c.createAnalyser(); __son.bus.musique.connect(x); return x; })()), d = new Float32Array(n.fftSize); n.getFloatTimeDomainData(d); return d.some((v) => Math.abs(v) > 0.001); })()`, 'la musique');
+  const voix = await a.run(`(async () => { const r = await fetch('sons/voix/phrases.bin'), s = await fetch('sons/voix/strasbourg.bin'); return [r.ok, s.ok, (await s.arrayBuffer()).byteLength]; })()`); if (!voix[0] || !voix[1] || voix[2] < 1e5) throw new Error(`voix absentes : ${voix}`);
+  await a.click('.entrees button', 'Nouvelle partie'); await a.click('.entrees button', 'Partie libre'); await a.click('.plan-ligne button', 'Strasbourg'); await a.click('.depart label', 'Réseau réel'); await a.click('button', 'Commencer');
   const edges = await loaded(a, 'ouverture de la partie');
   await a.run(`(() => { const g = window.__jeu, s = g.sim, f = (n) => [...s.net.stations.values()].find((q) => q.name === n && q.mode === 'rail').id; g.setTool('line'); g.line.picks = [f('Haguenau'), f('Strasbourg')]; g.refreshLine(); g.finishLine(); const l = [...s.lines.values()][0]; g.autoDepot(l.id); const e = s.setFleet(l, s.needed(l)); if (e) throw new Error(e); g.cam.goto(0, 9000, 0.03); })()`);
   await a.run('window.__jeu.setSpeed(4)'); await pause(9000); await a.run('window.__jeu.setSpeed(0)'); await pause(1500);
   const [time, out] = await a.run('[window.__jeu.sim.time, window.__jeu.sim.trains.filter((t) => t.st !== "depot").length]'); if (!(time > 0) || !out) throw new Error('aucun train ne circule');
   await a.run('window.bureau.zoom(1.15)'); await pause(400); await a.run('window.bureau.zoom(1)'); await a.run('window.bureau.fullscreen(true)'); await pause(900); await a.run('window.bureau.fullscreen(false)'); await pause(900); await shot(a, 'essai.png');
   await a.click('.top button', 'Menu'); await a.click('.pause button', 'Enregistrer et revenir'); await a.until("document.querySelector('.accueil') && !document.querySelector('.chargement')", 'retour à l’accueil'); await a.close();
-  a = await open(); await a.click('.parties button', 'Strasbourg'); await loaded(a, 'reprise');
+  a = await open(); await a.click('.entrees button', 'Continuer'); await loaded(a, 'reprise');
   const again = await a.run('[window.__jeu.sim.net.edges.size, window.__jeu.sim.time, window.__jeu.sim.trains.length]');
   if (again[0] <= edges || Math.abs(again[1] - time) > 1 || !again[2]) throw new Error(`reprise différente : ${again} au lieu de plus de ${edges},${time}`);
   // carrière : la compagnie vit hors des sauvegardes, elle doit survivre à la fermeture de l'application
-  await a.click('.top button', 'Menu'); await a.click('.pause button', 'Enregistrer et revenir'); await a.until("document.querySelector('.accueil') && !document.querySelector('.chargement')", 'retour à l’accueil'); await a.click('.onglets button', 'Carrière'); await a.click('.plan-ligne button', 'Brest'); await a.click('.depart button', 'Fonder la compagnie'); await loaded(a, 'première ligne de la carrière');
+  await a.click('.top button', 'Menu'); await a.click('.pause button', 'Enregistrer et revenir'); await a.until("document.querySelector('.accueil') && !document.querySelector('.chargement')", 'retour à l’accueil'); await a.click('.entrees button', 'Nouvelle partie'); await a.click('.entrees button', 'Carrière'); await a.click('.plan-ligne button', 'Brest'); await a.click('.depart button', 'Fonder la compagnie'); await loaded(a, 'première ligne de la carrière');
   await a.run('(() => { const s = window.__jeu.sim; for (let i = 0; i < 10800; i++) s.step(1); })()'); const [lignes, roulent] = await a.run('[window.__jeu.sim.lines.size, window.__jeu.sim.trains.filter((t) => t.st !== "depot").length]'); if (lignes !== 1 || !roulent) throw new Error('la première ligne de la carrière ne roule pas');
-  await pause(600); await shot(a, 'essai-carriere.png'); await a.close(); a = await open(); await a.click('.onglets button', 'Carrière'); await a.click('.depart button', 'Reprendre'); await loaded(a, 'reprise de la carrière'); if ((await a.run('window.__jeu.sim.lines.size')) !== 1) throw new Error('carrière mal reprise');
+  await pause(600); await shot(a, 'essai-carriere.png'); await a.close(); a = await open(); await a.click('.entrees button', 'Nouvelle partie'); await a.click('.entrees button', 'Carrière'); await a.click('.plan-ligne button', 'Brest'); await a.click('.depart button', 'Reprendre'); await loaded(a, 'reprise de la carrière'); if ((await a.run('window.__jeu.sim.lines.size')) !== 1) throw new Error('carrière mal reprise');
   await a.close(); console.log(`Application ${version} vérifiée : ${again[0]} voies, ${again[2]} rames, sauvegarde et reprise identiques.`); process.exit(process.exitCode ?? 0);
 } catch (e) { console.error(e); process.exit(1); }

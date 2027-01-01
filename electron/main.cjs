@@ -16,7 +16,7 @@ function create() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
-  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?(openstreetmap\.org|overturemaps\.org|dataforgood\.facebook\.com)\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?(openstreetmap\.org|overturemaps\.org|dataforgood\.facebook\.com|incompetech\.com|creativecommons\.org|bigsoundbank\.com|ressources\.data\.sncf\.com|insee\.fr|ign\.fr)(\/|$)/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.on('before-input-event', (_, i) => { if (i.type === 'keyDown' && i.key === 'F11') win.setFullScreen(!win.isFullScreen()); });
   for (const [e, v] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(e, () => win.webContents.send('fullscreen', v));

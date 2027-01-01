@@ -6,9 +6,9 @@ Jeu de construction et de gestion ferroviaire sur des lieux réels : trace des v
 
 **Windows** : télécharge la [dernière version](../../releases/latest), soit l'installateur (`GrandReseau-Installation`), soit la version portable, qui se lance sans installation. L'application n'est pas signée : au premier lancement, Windows affiche un avertissement (« Informations complémentaires », puis « Exécuter quand même »).
 
-**Débuter** : à la première ouverture, le jeu propose une partie guidée, de la première voie au premier retard. Elle reste accessible ensuite avec le bouton « Guide » de l'accueil.
+**Débuter** : à la première ouverture, le jeu propose une partie guidée, de la première voie au premier retard. Elle reste accessible ensuite dans « Nouvelle partie », puis « Partie guidée ».
 
-**Mettre à jour** : lance le nouvel installateur. S'il trouve le jeu, il remplace l'ancienne version au même endroit et garde les parties et les réglages. Le jeu sait aussi le faire lui-même (écran d'accueil ou Réglages), à condition que la page des versions soit publique.
+**Mettre à jour** : lance le nouvel installateur. S'il trouve le jeu, il remplace l'ancienne version au même endroit et garde les parties et les réglages. Le jeu sait aussi le faire lui-même (menu principal ou Réglages), à condition que la page des versions soit publique.
 
 **Depuis le code** (Node.js 22) :
 
@@ -38,6 +38,10 @@ npm start
 - **Dépôts** : obligatoires, reliés à la ligne et limités en places ; les rames en sortent le matin et y rentrent le soir.
 - **Exploitation** : omnibus et express, rames accouplées, quais attribués par ligne, tableau des départs, graphique de circulation, nuit et météo.
 - **Analyse** : cartes des voyageurs, de la saturation, de la desserte et des trajets en voiture ; plan schématique du réseau, dessiné tout seul et enregistrable en image.
+- **Menu principal** : la France de nuit, avec le vrai réseau et ses trains ; image de chaque partie, à renommer, dupliquer, exporter ou importer ; nouveautés et crédits.
+- **Sons** : huit morceaux de jazz, ambiances selon le lieu, l'heure et la météo, bruits des trains, annonces en gare et à bord avec le nom de chaque gare. Six volumes séparés.
+- **Mode photo** (F8) : interface cachée, heure et temps au choix, image en haute définition.
+- **Confort** : toutes les touches modifiables, couleurs adaptées aux daltoniens, contraste renforcé, textes agrandis, animations réduites.
 - **Options de partie**, modifiables à tout moment : horaires à la minute, usure et entretien, événements, chantiers, villes qui évoluent, contrats.
 
 Un jour simulé compte pour un mois dans les comptes.
@@ -56,13 +60,24 @@ Un jour simulé compte pour un mois dans les comptes.
 | Dossier | Rôle |
 |---|---|
 | `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`), marchandises (`fret.ts`), chantiers, tarifs, défis (`defis.ts`), contrats, carrière (`carriere.ts`), conduite (`conduite.ts`), gares (`gares.ts`), succès (`succes.ts`) et plan schématique (`schema.ts`) |
-| `src/ui` | Carte, dessin des trains, outils et panneaux |
+| `src/ui` | Menu (`accueil.tsx`, `nuit.tsx`), carte, dessin des trains, outils et panneaux, sons (`son.ts`, `ambiance.ts`), touches et réglages |
+| `public/sons` | Musique, ambiances, effets et voix des annonces, préparés par `tools/build_sons.py` |
 | `electron` | Application de bureau, sauvegardes et mise à jour (`maj.cjs`) |
 | `build` | Icône et réglages de l'installateur (`installer.nsh`) |
 | `tools` | Préparation des régions hors ligne, essais de l'application et de l'installateur Windows |
 | `tests` | Tests automatiques (`npm test`) |
 
 Ajouter une région : complète `tools/regions.json`, puis lance `tools/fetch_overture.py`, `tools/export_raw.py` et `npm run regions -- DOSSIER_BRUT`. La carte de France se refait à part, avec `tools/export_france.py` puis `tools/build_france.ts` ; l'en-tête du premier liste les fichiers à télécharger.
+
+## Crédits
+
+Idée originale de corentindotb, réalisé avec l'aide de Claude Code.
+
+**Musique** : Kevin MacLeod ([incompetech.com](https://incompetech.com)), « Just As Soon », « Night in Venice », « Backbay Lounge », « George Street Shuffle », « Long Stroll », « Airport Lounge », « Sidewalk Shade - slower » et « Shades of Spring », sous licence [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Volume ajusté et fichiers réencodés.
+
+**Sons** : Joseph Sardin ([BigSoundBank.com](https://bigsoundbank.com)), domaine public (CC0), coupés et mis en boucle. Carillon et sons d'interface créés pour le jeu.
+
+**Voix** : synthèse Piper, voix française tirée du corpus SIWIS (Honnet, Lazaridis, Garner et Yamagishi), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Données
 
