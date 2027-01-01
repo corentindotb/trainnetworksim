@@ -60,6 +60,9 @@ export class Ecoute {
     if (this.dit > 0 || !libre() || !settings.vol.annonces) return; const s = this.g.sim, av = this.g.speed > 1 ? 75 : 24, r = this.g.region.id;
     for (const t of s.trains) {
       if ((t.st !== 'run' && t.st !== 'dwell' && t.st !== 'term') || t.dir > 1) continue; const e = this.vus.get(t.id), T = s.typeOf(t), p = s.path(t); if (!e || !p || T.fret) continue; const but = p.stops[p.stops.length - 1].st, nom = s.net.stations.get(but)?.name ?? '', dit = (L: Parameters<typeof annoncer>[1]) => { e.dit = id * 4 + (t.st === 'run' ? 0 : 1); this.dit = 13 + Math.random() * 9; void annoncer(r, L, 'quai', v).then((ok) => { if (!ok) this.dit = Math.min(this.dit, 3); }); };
+      if (t.st === 'term') { // au terminus, le train attend l'heure de la ligne, puis part aussitôt
+        const l = s.lines.get(t.line), d = t.dir as 0 | 1, dep = l ? l.next[d] - s.time : -1; if (e.dit !== id * 4 + 1 && but !== id && l?.active && p.stops[0].st === id && t.t <= l.next[d] && dep > 0 && dep < (this.g.speed > 1 ? 80 : 13) && !s.trains.some((o) => o.id < t.id && o.st === 'term' && o.line === t.line && o.dir === d)) return dit(['destination', { gare: nom }, 'part']); continue;
+      }
       if (t.st === 'run') {
         if (e.dit === id * 4) continue; const i = p.stops[t.stop]?.st === id ? t.stop : -1; if (i > 0) { const d = stopFront(p, i, T.len) - t.s; if (d > 60 && d < t.v * av + 120 && but !== id) return dit(['destination', { gare: nom }, 'entre']); continue; }
         const k = p.els.findIndex((q, j) => q.t === 'p' && q.key === id && !p.stopEl.includes(j) && q.s0 > t.s && q.s0 - t.s < t.v * av); if (k >= 0 && t.v > 15) return dit(['passe']);
@@ -74,7 +77,7 @@ export class Ecoute {
     if (!T.elec && !T.bi) this.L.diesel.regler((C ? 0.35 : 0.18) * voile, 0.8 + 0.4 * r); const a = g.speed ? Math.max(0, C ? C.cran / 5 : t.a * 1.1) : 0; this.moteur.regler(v, v < 0.2 && !a ? 0 : (0.18 + a) * (C ? 1 : 0.55) * voile * (1 - 0.6 * r));
     const e = this.vu(t), ph = C ? C.phase : t.st, sur = 'trains' as const; if (ph !== this.phase) { if (this.phase && !T.fret) { if (C ? ph === 'echange' || (this.phase === 'pret' && ph === 'route') : (ph === 'dwell' || ph === 'term') && this.phase === 'run') jouer('portes', { v: 0.85, sur }); if (!C && ph === 'run' && lent && this.phase !== 'run') jouer('portes', { v: 0.7, sur }); } if (ph === 'run' || ph === 'route') e.dit = -1; this.phase = ph; }
     if (C && C.urg !== this.urg) { if (C.urg) { jouer('alerte', { v: 0.9 }); jouer('freinage', { v: 0.8, sur }); } this.urg = C.urg; } if (!T.fret && m === 'rail' && lent && !e.frein && t.st === 'run' && t.a < -0.3 && t.v < 8 && t.v > 2.5) { e.frein = true; jouer('freinage', { v: 0.4, sur }); } if (t.v > 12) e.frein = false;
-    if (T.fret || !lent || t.dir > 1 || voile < 1 || !libre()) return; const L = p.stops.length - 1, nom = s.net.stations.get(p.stops[t.stop]?.st)?.name ?? '', ici = (L0: Parameters<typeof annoncer>[1]) => { e.dit = t.stop; void annoncer(g.region.id, L0, 'bord', 1); };
+    if (T.fret || !lent || t.dir > 1 || voile < 1 || !libre()) return; const L = p.stops.length - 1, nom = s.net.stations.get(p.stops[t.stop]?.st)?.name ?? '', ici = (L0: Parameters<typeof annoncer>[1]) => { e.dit = t.stop; void annoncer(g.region.id, L0, 'bord', 1.3); };
     if (t.st === 'run' && e.dit !== t.stop) { const d = stopFront(p, t.stop, T.len) - t.s, tard = d < t.v * (g.speed > 1 && !C ? 90 : 38) + 60; if (tard && t.v > 4) ici(t.stop === L ? ['prochain', { gare: nom }, 'terminus'] : ['prochain', { gare: nom }]); else if (t.stop === 1 && t.s < 260 && t.v > 3 && m === 'rail' && this.dit < 0) { this.dit = 60; void annoncer(g.region.id, ['bienvenue'], 'bord', 1); } }
   }
 }

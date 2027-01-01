@@ -69,6 +69,7 @@ export class Game {
   get scale() { return this.paint?.extra.scale ?? null; }
   /** Vrai quand le fond de carte est dessiné. */
   get shown() { return !!this.base?.ready; }
+  private tinte = -1e9; // dernier son de recette du mois
   unmount() { cancelAnimationFrame(this.raf); this.ecoute.couper(); this.ro.disconnect(); this.off.forEach((f) => f()); this.base.destroy(); this.box.replaceChildren(); }
 
   guide = -1; cibles: { x: number; y: number; t: string }[] = []; // partie guidée : étape en cours, et points à montrer sur la carte
@@ -81,7 +82,7 @@ export class Game {
       // au-delà de 14 ms de calcul par image, on préfère ralentir le temps que saccader
       while (todo > 1e-4 && performance.now() - t0 < 14) { const s = Math.min(1, todo); this.sim.step(s); todo -= s; }
       this.played += dt; const every = settings.auto === 'jour' ? 0 : settings.auto === 'non' ? Infinity : +settings.auto * 60;
-      if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } if (this.sim.day !== this.lastDay) { noter(this.sim.defi, this.sim.day); this.gains.push(...inscrire(this.region.id, this.sim), ...consigner(this.saveId, this.saveName, this.sim)); } this.lastDay = this.sim.day;
+      if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } if (this.sim.day !== this.lastDay) { const mois = this.sim.hist[this.sim.hist.length - 1], now = performance.now(); if (mois && Object.values(mois.led).reduce((a, x) => a + x, 0) > 0 && now - this.tinte > 20000) { this.tinte = now; jouer('piece', { v: 0.5 }); } noter(this.sim.defi, this.sim.day); this.gains.push(...inscrire(this.region.id, this.sim), ...consigner(this.saveId, this.saveName, this.sim)); } this.lastDay = this.sim.day;
     }
     if (settings.anim) this.clock += dt; this.ecoute.tic(dt); if (this.gains.length !== this.annonces) { if (this.gains.length > this.annonces) jouer(this.gains[this.gains.length - 1].titre.startsWith('Succès') ? 'succes' : 'etoile', { v: 0.9 }); this.annonces = this.gains.length; }
     const v = 700 * dt; if (this.bord) this.accompagne(dt); else if (this.keys.size) { let x = 0, y = 0; for (const [a, b] of new Set(this.keys.values())) { x += a; y += b; } this.cam.pan(x * v, y * v); }
