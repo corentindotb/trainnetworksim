@@ -21,6 +21,9 @@ import { setSetting, settings } from './settings';
 import { Ecoute } from './ambiance';
 import { jouer, morceau, musique, suivante } from './son';
 import { acte, clef, ecrit, touche, type Acte } from './touches';
+import { tenir, VEILLE, type Niveau } from '../core/conduite';
+import { CAMERAS, Poste, type Camera3 } from './monde/poste';
+import type { Geste } from './monde/instruments';
 
 export type Tool = 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'reshape';
 export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | 'objectifs' | 'plan' | 'carriere' | 'musee' | null;
@@ -43,8 +46,8 @@ export class Game {
   depot = { mode: 'rail' as Mode, slots: 6, bays: 1 }; depotPlan: DepotPlan | null = null; shift = false; ctrl = false; private turn = 0;
   edit: { id: number; own: Map<number, [number, number]>; moves: Map<number, [number, number]>; r: Reshape | null; on: number } | null = null; private played = 0; private clock = 0;
   toasts: { id: number; text: string; bad: boolean }[] = []; saveId: string; saveName: string; savedAt = 0; unsaved = false; fps = 0;
-  bord = 0; regard = 1; dedans = true; allure = 1; saute = false; conseil = true; private avant: { x: number; y: number; k: number; speed: number } | null = null; // train à bord duquel on est, zoom choisi, vue d'avant
-  private subs = new Set<() => void>(); private base!: Basemap; private paint!: Painter; private raf = 0; private last = 0; private lastDay = 0; private box!: HTMLElement; private cv!: HTMLCanvasElement; private ro!: ResizeObserver; private moveDirty = false; private mouse = { x: 0, y: 0, in: false }; private keys = new Map<string, [number, number]>(); private off: (() => void)[] = []; private acc = 0;
+  bord = 0; regard = 1; dedans = true; allure = 1; saute = false; conseil = true; poste: Poste | null = null; choix = 0; cours: null | { nom: string } = null; private tenue = new Map<string, 1 | -1>(); private bip = 0; private avant: { x: number; y: number; k: number; speed: number } | null = null; // train à bord duquel on est, zoom choisi, vue d'avant
+  private subs = new Set<() => void>(); private base!: Basemap; private paint!: Painter; private raf = 0; private last = 0; private lastDay = 0; private box!: HTMLElement; private cv!: HTMLCanvasElement; private ro!: ResizeObserver; private moveDirty = false; mouse = { x: 0, y: 0, in: false }; private keys = new Map<string, [number, number]>(); private off: (() => void)[] = []; private acc = 0;
 
   constructor(readonly region: Region, readonly sim: Sim, save?: SaveMeta) {
     this.img = save?.img; this.saveId = save?.id ?? `p-${Date.now()}`; this.saveName = save?.name ?? mot(region.name); this.lastDay = sim.day; if (save) this.panel = null;
@@ -71,7 +74,7 @@ export class Game {
   /** Vrai quand le fond de carte est dessiné. */
   get shown() { return !!this.base?.ready; }
   private tinte = -1e9; // dernier son de recette du mois
-  unmount() { cancelAnimationFrame(this.raf); this.ecoute.couper(); this.ro.disconnect(); this.off.forEach((f) => f()); this.base.destroy(); this.box.replaceChildren(); }
+  unmount() { cancelAnimationFrame(this.raf); this.poste?.fermer(); this.poste = null; this.ecoute.couper(); this.ro.disconnect(); this.off.forEach((f) => f()); this.base.destroy(); this.box.replaceChildren(); }
 
   guide = -1; cibles: { x: number; y: number; t: string }[] = []; // partie guidée : étape en cours, et points à montrer sur la carte
   private ecoute = new Ecoute(this); private annonces = 0; gains: Gain[] = []; // étoiles et succès à annoncer, l'un après l'autre
@@ -79,6 +82,7 @@ export class Game {
     this.raf = requestAnimationFrame(this.loop); const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now; if (dt > 0) this.fps = this.fps * 0.95 + (1 / dt) * 0.05;
     if (this.speed && !this.sim.over) {
       const C = this.sim.cond, tient = C && C.phase !== 'fin'; if (this.saute && (!tient || (C.phase !== 'attente' && C.phase !== 'echange'))) this.saute = false;
+      if (tient) { C.rythme = this.allure; const d = [...this.tenue.values()].pop(); if (d) tenir(C, d, dt); if (C.niveau === 'expert' && C.veille > VEILLE && !C.urg && this.clock - this.bip > 0.7) { this.bip = this.clock; jouer('clic', { v: 1 }); } }
       let todo = dt * (tient ? (this.saute ? 60 : this.allure) : SPEEDS[this.speed]); const t0 = performance.now();
       // au-delà de 14 ms de calcul par image, on préfère ralentir le temps que saccader
       while (todo > 1e-4 && performance.now() - t0 < 14) { const s = Math.min(1, todo); this.sim.step(s); todo -= s; }
@@ -90,7 +94,7 @@ export class Game {
     if (this.follow && this.sel?.t === 'train') { const f = this.sim.trains.find((q) => q.id === this.sel!.id), t = f && this.sim.leader(f), p = t && t.st !== 'depot' && this.sim.pos(t, 0); if (p) this.cam.follow(p.x, p.y); }
     if (!this.bord) this.cam.tick(dt); if (this.moveDirty) { this.moveDirty = false; this.point(); }
     if (!this.photo && !this.bord && (this.vers += dt) > 90 && this.base.ready) { this.vers = 0; void this.vignette().then((i) => { if (i) this.img = i; }); }
-    this.base.sync(this.cam); this.paint.frame(this.sim, this.cam, this.view());
+    if (!this.decor(dt)) { this.base.sync(this.cam); this.paint.frame(this.sim, this.cam, this.view()); }
     this.acc += dt; if (this.acc > (this.bord ? 0.07 : 0.25)) { this.acc = 0; this.emit(); }
   };
   private view(): View {
@@ -104,16 +108,32 @@ export class Game {
   }
 
   // ───────── À bord ─────────
+  /** Point de vue en cours : gardé d'un trajet à l'autre, à part pour la conduite et pour le voyage. */
+  get vue(): Camera3 { return !this.bord ? 'carte' : this.sim.cond ? settings.vue : settings.vueBord; }
+  voir(v: Camera3) { setSetting(this.sim.cond ? 'vue' : 'vueBord', v); if (v !== 'carte' && !this.sim.cond && this.speed > 2) this.setSpeed(2); this.poste?.recentrer(); this.emit(); }
+  /** Image en trois dimensions quand on est à bord ; faux s'il faut montrer la carte. */
+  private decor(dt: number): boolean {
+    const v = this.vue; if (!this.bord || (v === 'carte' && !this.sim.cond)) return false; const s = this.sim, q = s.trains.find((x) => x.id === this.bord), t = q && s.leader(q); if (!t || t.st === 'depot' || !s.path(t)) return false;
+    if (this.poste?.perdu) { this.poste = null; setSetting(s.cond ? 'vue' : 'vueBord', 'carte'); this.toast(tr`La carte graphique ne répond plus : retour à la carte`, true); return false; }
+    try { const P = (this.poste ??= new Poste(s)); P.cam = v; return P.image(this.paint.g, this.cam.w, this.cam.h, this.cv.width / this.cam.w, t, s.cond?.id === t.id && s.cond.phase !== 'fin' ? s.cond : null, dt, this.clock, this.speed ? (s.cond ? this.allure : SPEEDS[this.speed]) : 0); } catch (e) { console.error(e); this.poste = null; setSetting(s.cond ? 'vue' : 'vueBord', 'carte'); this.toast(tr`Le décor en 3D n’a pas pu s’afficher : retour à la carte`, true); return false; }
+  }
+  /** Geste sur le pupitre, à la souris ou au clavier. */
+  geste(g: Geste) {
+    const s = this.sim, C = s.cond; if (!C) return; if (g === 'portes') return this.portes(); if (g === 'klaxon') { jouer(s.typeOf(s.trains.find((t) => t.id === C.id)!).fret ? 'klaxon-lourd' : 'klaxon', { sur: 'trains', v: 0.9 }); s.klaxonner(); } else jouer('clic', { v: 0.7 });
+    if (g === 'radio') { const e = s.radio(); this.toast(e ?? tr`Régulateur : je vérifie, attends mon autorisation`, false); } else if (g === 'urgence') s.urgence(); else if (g === 'veille') s.acquitter(); else if (g === 'essuie' && this.poste) this.poste.essuie = !this.poste.T?.essuie; this.emit();
+  }
   /** La caméra reste un peu en avant du train, et recule quand il va vite. */
   private accompagne(dt: number) {
     const q = this.sim.trains.find((x) => x.id === this.bord), t = q && this.sim.leader(q), p = t && t.st !== 'depot' ? this.sim.pos(t, 0) : null; if (!t || !p) return; const c = this.cam, bas = c.h * 0.11, k1 = Math.max(0.35, Math.min(9, (Math.min(c.w * 0.6, c.h) * 0.5 * this.regard) / (62 + t.v * (this.sim.cond ? 5.5 : 4.5)))), f = settings.anim ? 1 - Math.exp(-dt * 2.2) : 1, k = c.k * Math.pow(k1 / c.k, f), ah = Math.min(t.v * 4 + 12, (Math.min(c.w, c.h) * 0.22) / k) - 30;
     const X = p.x + Math.cos(p.a) * ah, Y = p.y + Math.sin(p.a) * ah - bas / k, z = settings.anim ? 1 - Math.exp(-dt * 6) : 1; c.k = k; const far = Math.hypot(X - c.x, Y - c.y) * k > c.w * 1.5, vx = Math.cos(p.a) * t.v, vy = Math.sin(p.a) * t.v, m = this.speed && !this.sim.over ? dt * (this.sim.cond ? this.allure : SPEEDS[this.speed]) : 0; c.follow(far ? X : c.x + vx * m + (X - c.x - vx * m) * z, far ? Y : c.y + vy * m + (Y - c.y - vy * m) * z); c.goto(c.x, c.y, k);
   }
   monter(id: number) { if (!this.bord) this.avant = { x: this.cam.x, y: this.cam.y, k: this.cam.k, speed: this.speed }; this.bord = id; this.regard = 1; this.follow = false; this.setTool('select'); this.sel = null; this.panel = null; this.carte = null; if (this.speed === 0 || this.speed > 2) this.setSpeed(this.speed ? 2 : 1); this.emit(); }
-  descendre() { this.sim.lacher(); this.bord = 0; this.saute = false; this.keys.clear(); const a = this.avant; this.avant = null; if (a) this.cam.goto(this.cam.x, this.cam.y, Math.max(a.k, 0.02)); this.emit(); }
+  descendre() { this.sim.lacher(); this.bord = 0; this.choix = 0; this.tenue.clear(); this.poste?.fermer(); this.poste = null; this.cv.style.cursor = ''; this.saute = false; this.keys.clear(); const a = this.avant; this.avant = null; if (a) this.cam.goto(this.cam.x, this.cam.y, Math.max(a.k, 0.02)); this.emit(); }
   /** Passe au train en service suivant, sur tout le réseau. */
   suivant(d: 1 | -1) { const T = this.sim.trains.filter((t) => t.st !== 'depot' && t.st !== 'um' && t.dir < 2), i = T.findIndex((t) => t.id === this.bord); if (!T.length) return this.toast(tr`Aucun train en service`, true); this.monter(T[(i + d + T.length) % T.length].id); }
-  conduire(id: number) { const e = this.sim.conduire(id); if (e) return this.toast(e, true); if (this.bord !== this.sim.cond!.id) this.monter(this.sim.cond!.id); this.allure = 1; if (!this.speed || this.speed > 1) this.setSpeed(1); this.emit(); }
+  /** Demande le niveau, puis donne les commandes. */
+  demander(id: number) { this.choix = id; this.emit(); }
+  conduire(id: number, niveau: Niveau = settings.niveau, incidents = settings.incidents) { this.choix = 0; const e = this.sim.conduire(id, niveau, incidents); if (e) return this.toast(e, true); if (this.bord !== this.sim.cond!.id) this.monter(this.sim.cond!.id); this.allure = 1; if (!this.speed || this.speed > 1) this.setSpeed(1); this.emit(); }
   portes() { const e = this.sim.portes(); if (e) this.toast(e, true); this.emit(); }
 
   // ───────── Outils ─────────
@@ -203,43 +223,44 @@ export class Game {
     const cv = this.cv, on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Window, k: K | string, f: (e: any) => void, o?: any) => { el.addEventListener(k, f, o); this.off.push(() => el.removeEventListener(k, f, o)); };
     let down: { x: number; y: number; b: number; moved: boolean; grip: boolean } | null = null;
     const mods = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) => { const c = e.ctrlKey || e.metaKey; if (e.shiftKey !== this.shift || c !== this.ctrl) { this.shift = e.shiftKey; this.ctrl = c; this.moveDirty = true; } };
-    on(cv, 'pointerdown', (e: PointerEvent) => { cv.focus({ preventScroll: true }); cv.setPointerCapture(e.pointerId); mods(e); this.point(); down = { x: e.clientX, y: e.clientY, b: e.button, moved: false, grip: this.tool === 'reshape' && !!this.edit && this.edit.on >= 0 }; });
+    on(cv, 'pointerdown', (e: PointerEvent) => { cv.focus({ preventScroll: true }); cv.setPointerCapture(e.pointerId); mods(e); this.point(); if (this.vue !== 'carte' && this.poste) { const r = cv.getBoundingClientRect(), q = this.poste.appuyer(e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.button === 2); if (q) this.geste(q); return; } down = { x: e.clientX, y: e.clientY, b: e.button, moved: false, grip: this.tool === 'reshape' && !!this.edit && this.edit.on >= 0 }; });
     on(cv, 'pointermove', (e: PointerEvent) => {
-      const r = cv.getBoundingClientRect(); mods(e); if (down?.grip) { this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; cv.style.cursor = 'grabbing'; this.drag(this.mouse.x, this.mouse.y); return; } if (down) { if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) down.moved = true; if (this.bord) return; if (down.moved) { this.cam.pan(e.clientX - r.left - this.mouse.x, e.clientY - r.top - this.mouse.y); this.follow = false; cv.style.cursor = 'grabbing'; } }
+      const r = cv.getBoundingClientRect(); mods(e); if (this.vue !== 'carte' && this.poste) { const P = this.poste, a = P.vise; cv.style.cursor = P.bouger(e.clientX - r.left, e.clientY - r.top, r.width, r.height); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; if (a !== P.vise) this.emit(); return; } if (down?.grip) { this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; cv.style.cursor = 'grabbing'; this.drag(this.mouse.x, this.mouse.y); return; } if (down) { if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) down.moved = true; if (this.bord) return; if (down.moved) { this.cam.pan(e.clientX - r.left - this.mouse.x, e.clientY - r.top - this.mouse.y); this.follow = false; cv.style.cursor = 'grabbing'; } }
       this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; if (!down?.moved) this.moveDirty = true;
     });
-    on(cv, 'pointerup', (e: PointerEvent) => { const r = cv.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; const d = down; down = null; if (!d) return; mods(e); this.moveDirty = true; if (d.grip) { this.emit(); return; } if (d.moved) return; if (d.b === 0) this.click(); else if (d.b === 2) { if (this.tool === 'track') this.anchors.length > 1 ? this.build() : this.setTool('select'); else if (this.tool === 'line') this.finishLine(); else if (this.tool === 'reshape') this.endEdit(true); else this.setTool('select'); } });
+    on(cv, 'pointerup', (e: PointerEvent) => { this.poste?.lacher(); const r = cv.getBoundingClientRect(); this.mouse = { x: e.clientX - r.left, y: e.clientY - r.top, in: true }; const d = down; down = null; if (!d) return; mods(e); this.moveDirty = true; if (d.grip) { this.emit(); return; } if (d.moved) return; if (d.b === 0) this.click(); else if (d.b === 2) { if (this.tool === 'track') this.anchors.length > 1 ? this.build() : this.setTool('select'); else if (this.tool === 'line') this.finishLine(); else if (this.tool === 'reshape') this.endEdit(true); else this.setTool('select'); } });
     on(cv, 'pointerleave', () => { this.mouse.in = false; this.hover = null; this.tip = null; if (this.tool === 'track') this.replan(); });
     on(cv, 'contextmenu', (e: Event) => e.preventDefault());
-    on(cv, 'wheel', (e: WheelEvent) => { e.preventDefault(); const r = cv.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; if (this.bord) { this.regard = Math.max(0.15, Math.min(4, this.regard * Math.exp(-dy * 0.0015))); return; } this.cam.zoom(Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 50 ? 0.01 : 0.0022)), e.clientX - r.left, e.clientY - r.top); this.moveDirty = true; }, { passive: false });
+    on(cv, 'wheel', (e: WheelEvent) => { e.preventDefault(); const r = cv.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; if (this.vue !== 'carte' && this.poste) { this.poste.molette(dy); return; } if (this.bord) { this.regard = Math.max(0.15, Math.min(4, this.regard * Math.exp(-dy * 0.0015))); return; } this.cam.zoom(Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 50 ? 0.01 : 0.0022)), e.clientX - r.left, e.clientY - r.top); this.moveDirty = true; }, { passive: false });
     on(window, 'keydown', (e: KeyboardEvent) => {
       mods(e); if ((e.target as HTMLElement).closest?.('input,select,textarea')) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; } const k = e.key, c = clef(e);
       if (this.photo) { const a = acte(c, 'jeu'); if (k === 'Escape' || a === 'photo') this.finPhoto(); else if (a && a in PAN) { this.keys.set(e.code, PAN[a]!); e.preventDefault(); } else if (a === 'plus' || a === 'moins') this.cam.zoom(a === 'plus' ? 1.25 : 0.8, this.cam.w / 2, this.cam.h / 2); return; }
       const plein = this.panel === 'fleet' || this.panel === 'plan' || this.panel === 'musee'; if (this.menu || this.graph || this.gare || plein) { if (k === 'Escape') { if (plein) this.panel = null; else if (this.gare) this.gare = 0; else if (this.graph) this.graph = 0; else if (this.menu === 'pause') this.closeMenu(); else this.menu = 'pause'; this.emit(); } return; }
       const C = this.bord && this.sim.cond?.phase !== 'fin' ? this.sim.cond : null, a = e.altKey ? null : acte(c, C ? 'conduite' : this.bord ? 'bord' : 'jeu'); if (a) e.preventDefault(); const neuf = !e.repeat;
-      if (this.bord && k === 'Escape') { this.descendre(); return; }
+      if (this.choix) { if (k === 'Escape') { this.choix = 0; this.emit(); } return; } if (this.bord && k === 'Escape') { this.descendre(); return; }
       switch (a) {
         case 'muet': if (neuf) { setSetting('muet', !settings.muet); this.toast(settings.muet ? tr`Son coupé` : tr`Son remis`); } return;
         case 'morceau': if (neuf) { suivante(); const m = morceau(); if (m) this.toast(tr`Musique : ${m}`); } return;
         case 'photo': if (neuf) this.debutPhoto(); return;
         case 'pause': case 'halte': if (neuf) this.setSpeed(this.speed ? 0 : this.lastSpeed); return;
-        case 'tirer': case 'freiner': this.sim.manier(C!.cran + (a === 'tirer' ? 1 : -1)); this.emit(); return;
-        case 'neutre': case 'urgence': this.sim.manier(a === 'neutre' ? 0 : -6); this.emit(); return;
-        case 'portes': if (neuf) this.portes(); return;
-        case 'klaxon': if (neuf) jouer(this.sim.typeOf(this.sim.trains.find((t) => t.id === C!.id)!).fret ? 'klaxon-lourd' : 'klaxon', { sur: 'trains', v: 0.9 }); return;
+        case 'tirer': case 'freiner': if (neuf) this.tenue.set(e.code, a === 'tirer' ? 1 : -1); return;
+        case 'neutre': this.sim.manier(0); this.emit(); return;
+        case 'portes': case 'klaxon': case 'radio': case 'urgence': case 'veille': case 'essuie': if (neuf) this.geste(a); return;
+        case 'camera': if (neuf) { const i = CAMERAS.findIndex((q) => q.id === this.vue); this.voir(CAMERAS[(i + 1) % CAMERAS.length].id); } return;
+        case 'centrer': this.poste?.recentrer(); return;
         case 'avant': case 'apres': this.suivant(a === 'avant' ? -1 : 1); return;
         case 'annuler': this.undo(); return;
         case 'enregistrer': if (neuf) void this.save(); return;
         case 'plus': case 'moins': this.cam.zoom(a === 'plus' ? 1.5 : 1 / 1.5, this.cam.w / 2, this.cam.h / 2); return;
         case 'haut': case 'bas': case 'gauche': case 'droite': this.keys.set(e.code, PAN[a]!); return;
-        case 'v1': case 'v2': case 'v3': case 'v4': case 'v5': { const n = +a[1]; if (C) { this.allure = ALLURES[n - 1]; this.emit(); } else if (!this.bord || n < 4) this.setSpeed(n); return; }
+        case 'v1': case 'v2': case 'v3': case 'v4': case 'v5': { const n = +a[1]; if (C) { this.allure = ALLURES[n - 1]; this.emit(); } else if (!this.bord || n < 4) { if (this.vue !== 'carte' && n > 2) setSetting('vueBord', 'carte'); this.setSpeed(n); } return; }
         case 'select': case 'track': case 'station': case 'depot': case 'line': case 'demolish': if (neuf) this.setTool(a); return;
       }
       if (this.bord) return;
       if (k === 'Escape') { if (this.tool === 'track' && this.anchors.length) { this.anchors = []; this.plan = null; this.emit(); } else if (this.tool === 'reshape') this.endEdit(false); else if (this.tool !== 'select') this.setTool('select'); else if (this.panel || this.sel) { this.panel = null; this.select(null); } else this.openMenu(); }
       else if (k === 'Enter' && !(e.target as HTMLElement).closest?.('button')) this.tool === 'track' ? this.build() : this.tool === 'reshape' ? this.endEdit(true) : this.tool === 'line' && this.finishLine(); else if (k === 'Backspace' && this.tool === 'track') this.undo();
     });
-    on(window, 'keyup', (e: KeyboardEvent) => { mods(e); this.keys.delete(e.code); }); on(window, 'blur', () => { this.keys.clear(); this.shift = this.ctrl = false; this.moveDirty = true; });
+    on(window, 'keyup', (e: KeyboardEvent) => { mods(e); this.keys.delete(e.code); this.tenue.delete(e.code); }); on(window, 'blur', () => { this.keys.clear(); this.tenue.clear(); this.shift = this.ctrl = false; this.moveDirty = true; });
   }
 
   // ───────── Mode photo ─────────

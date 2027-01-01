@@ -3,7 +3,7 @@ import { tr } from '../core/langue';
 import { setSetting, settings } from './settings';
 
 export type Lieu = 'jeu' | 'bord' | 'conduite';
-export type Acte = 'pause' | 'v1' | 'v2' | 'v3' | 'v4' | 'v5' | 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'annuler' | 'enregistrer' | 'plus' | 'moins' | 'haut' | 'bas' | 'gauche' | 'droite' | 'photo' | 'muet' | 'morceau' | 'avant' | 'apres' | 'tirer' | 'freiner' | 'neutre' | 'urgence' | 'portes' | 'klaxon' | 'halte';
+export type Acte = 'pause' | 'v1' | 'v2' | 'v3' | 'v4' | 'v5' | 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'annuler' | 'enregistrer' | 'plus' | 'moins' | 'haut' | 'bas' | 'gauche' | 'droite' | 'photo' | 'muet' | 'morceau' | 'avant' | 'apres' | 'tirer' | 'freiner' | 'neutre' | 'urgence' | 'portes' | 'klaxon' | 'halte' | 'radio' | 'veille' | 'essuie' | 'camera' | 'centrer';
 export interface Action { id: Acte; nom: string; groupe: string; ou: Lieu[]; base: string }
 const T: Lieu[] = ['jeu', 'bord', 'conduite'], J: Lieu[] = ['jeu'], C: Lieu[] = ['conduite'], B: Lieu[] = ['bord'];
 const A = (groupe: string, ou: Lieu[], L: [Acte, string, string][]): Action[] => L.map(([id, nom, base]) => ({ id, nom, groupe, ou, base }));
@@ -11,8 +11,8 @@ export const ACTIONS: Action[] = [
   ...A(tr`Temps`, ['jeu', 'bord'], [['pause', tr`Pause ou reprise`, ' ']]), ...A(tr`Temps`, T, [['v1', tr`Vitesse ×1`, '1'], ['v2', tr`Vitesse ×10 (×2 aux commandes)`, '2'], ['v3', tr`Vitesse ×60 (×4 aux commandes)`, '3'], ['v4', tr`Vitesse ×400 (×8 aux commandes)`, '4']]), ...A(tr`Temps`, J, [['v5', tr`Vitesse ×2000`, '5']]),
   ...A(tr`Outils`, J, [['select', tr`Choisir`, 's'], ['track', tr`Voie`, 'v'], ['station', tr`Gare`, 'g'], ['depot', tr`Dépôt`, 'd'], ['line', tr`Ligne`, 'l'], ['demolish', tr`Démolir`, 'x'], ['annuler', tr`Annuler##défaire`, 'ctrl+z']]),
   ...A(tr`Carte`, J, [['haut', tr`Aller vers le haut`, 'ArrowUp'], ['bas', tr`Aller vers le bas`, 'ArrowDown'], ['gauche', tr`Aller à gauche`, 'ArrowLeft'], ['droite', tr`Aller à droite`, 'ArrowRight'], ['plus', tr`Zoomer`, '+'], ['moins', tr`Dézoomer`, '-']]),
-  ...A(tr`À bord`, B, [['avant', tr`Train précédent`, 'ArrowLeft'], ['apres', tr`Train suivant`, 'ArrowRight']]),
-  ...A(tr`Conduite`, C, [['tirer', tr`Manipulateur vers la traction`, 'ArrowUp'], ['freiner', tr`Manipulateur vers le frein`, 'ArrowDown'], ['neutre', tr`Neutre`, 'n'], ['urgence', tr`Freinage d’urgence`, 'Backspace'], ['portes', tr`Ouvrir ou fermer les portes`, ' '], ['klaxon', tr`Avertisseur`, 'k'], ['halte', tr`Pause aux commandes`, 'p']]),
+  ...A(tr`À bord`, B, [['avant', tr`Train précédent`, 'ArrowLeft'], ['apres', tr`Train suivant`, 'ArrowRight']]), ...A(tr`À bord`, ['bord', 'conduite'], [['camera', tr`Changer de point de vue`, 'c'], ['centrer', tr`Regarder droit devant`, 'x']]),
+  ...A(tr`Conduite`, C, [['tirer', tr`Accélérer (maintenir)`, 'ArrowUp'], ['freiner', tr`Freiner (maintenir)`, 'ArrowDown'], ['neutre', tr`Neutre`, 'n'], ['urgence', tr`Freinage d’urgence`, 'Backspace'], ['portes', tr`Ouvrir ou fermer les portes`, ' '], ['klaxon', tr`Avertisseur`, 'k'], ['radio', tr`Appeler le régulateur`, 'r'], ['veille', tr`Confirmer la veille`, 'v'], ['essuie', tr`Essuie-glaces`, 'e'], ['halte', tr`Pause aux commandes`, 'p']]),
   ...A(tr`Partie`, J, [['enregistrer', tr`Enregistrer`, 'ctrl+s']]), ...A(tr`Partie`, ['jeu', 'bord'], [['photo', tr`Mode photo`, 'f8']]), ...A(tr`Partie`, T, [['muet', tr`Couper ou remettre le son`, 'm'], ['morceau', tr`Morceau suivant`, 'j']]),
 ];
 const PAR = new Map(ACTIONS.map((a) => [a.id, a]));

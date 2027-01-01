@@ -1,17 +1,19 @@
 // Réglages de l'application, communs à toutes les parties.
 import type { Code } from '../core/langue';
+import type { Niveau } from '../core/conduite';
 export type Bus = 'musique' | 'ambiance' | 'trains' | 'annonces' | 'interface';
 export type Couleurs = 'normal' | 'rougevert' | 'bleujaune';
 export interface Settings {
   scale: number; anim: boolean; night: boolean; filet: boolean; auto: 'jour' | '5' | '15' | 'non'; full: boolean; update: boolean;
   vol: Record<Bus | 'general', number>; muet: boolean; fond: boolean;   // volumes de 0 à 1 ; fond : continuer en arrière-plan
   couleurs: Couleurs; contraste: boolean; texte: number; touches: Record<string, string>; // touches : raccourcis changés par le joueur
+  rendu: 'auto' | 'beau' | 'leger'; niveau: Niveau; incidents: boolean; vue: 'cabine' | 'dehors' | 'voie' | 'carte'; vueBord: 'cabine' | 'dehors' | 'voie' | 'carte'; // conduite : qualité du décor, niveau, incidents, points de vue préférés
   langue: 'auto' | Code; // auto : celle de l'ordinateur
 }
 const KEY = 'grand-reseau.reglages';
 export const BASE: Settings = {
   scale: 1, anim: !matchMedia('(prefers-reduced-motion: reduce)').matches, night: true, filet: false, auto: 'jour', full: false, update: true,
-  vol: { general: 0.8, musique: 0.5, ambiance: 0.7, trains: 0.7, annonces: 0.7, interface: 0.6 }, muet: false, fond: false, couleurs: 'normal', contraste: matchMedia('(prefers-contrast: more)').matches, texte: 1, touches: {}, langue: 'auto',
+  vol: { general: 0.8, musique: 0.5, ambiance: 0.7, trains: 0.7, annonces: 0.7, interface: 0.6 }, muet: false, fond: false, couleurs: 'normal', contraste: matchMedia('(prefers-contrast: more)').matches, texte: 1, touches: {}, rendu: 'auto', niveau: 'facile', incidents: true, vue: 'cabine', vueBord: 'carte', langue: 'auto',
 };
 const lu = (): Partial<Settings> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } }, L = lu();
 export const settings: Settings = { ...BASE, ...L, vol: { ...BASE.vol, ...L.vol }, touches: { ...L.touches } };

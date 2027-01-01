@@ -46,6 +46,10 @@ float net(vec2 g){vec2 w=fwidth(T)/g;return clamp(1.15-max(w.x,w.y)*1.9,0.,1.);}
 float boite(vec2 f,vec2 a,vec2 b,vec2 w){vec2 s=smoothstep(a-w,a+w,f)*(1.-smoothstep(b-w,b+w,f));return s.x*s.y;}
 void main(){
   vec3 n=normalize(N),b=C.rgb,em=vec3(0.);if(!gl_FrontFacing)n=-n;float al=1.,br=0.,nuit=solC.a,d=length(R);
+#ifdef SEMIS
+  // vue extérieure : les arbres entre la caméra et le train s'effacent en pointillé
+  if(oeil.w>0.&&d<oeil.w&&smoothstep(.8,.93,dot(R,vec3(VP[0].w,VP[1].w,VP[2].w))/d)*smoothstep(oeil.w,oeil.w*.8,d)>h1(floor(gl_FragCoord.xy)))discard;
+#endif
   if(M==1||M==2){ // façades : fenêtres, volets, commerces
     bool ville=M==2;vec2 g=ville?vec2(2.7,3.1):vec2(3.3,2.9),u=T/g,i=floor(u),f=fract(u),w=fwidth(u)*.7;float k=net(g),s=h1(i+floor(b.rg*97.)),etage=i.y;
     b*=.93+.1*vn(T*.7)*k+.05*smoothstep(0.,1.5,T.y);
@@ -66,7 +70,7 @@ void main(){
   else if(M==9){b=mix(b,reflet(R,n),.55);em=vec3(1.,.9,.7)*(nuit*.35+oeil.z*.15);br=.6;}
   else if(M==10){al=clamp(1.25-d/C.a/420.,0.,1.);}
   else if(M==11){ // paroi de tunnel, avec une lampe tous les vingt mètres
-    float k=net(vec2(1.2));b*=.85+.25*vn(T*vec2(.3,1.1));b*=1.-.25*k*step(.965,fract(T.x/1.5));float l=abs(fract(T.x/20.)-.5)*20.;float lam=step(l,.45)*step(abs(abs(T.y)-3.15),.14);em=vec3(1.,.93,.78)*lam;b*=.34+1.05*exp(-l*l*.05)*(.55+.45*smoothstep(0.,3.,abs(T.y)));em+=b*.5*exp(-l*l*.035);}
+    float k=net(vec2(1.2));b*=.85+.25*vn(T*vec2(.3,1.1));b*=1.-.25*k*step(.965,fract(T.x/1.5));float l=abs(fract(T.x/20.)-.5)*20.;float lam=step(l,.45)*step(abs(abs(T.y)-3.15),.14);em=vec3(1.,.93,.78)*lam;b*=.24+.5*exp(-l*l*.05)*(.55+.45*smoothstep(0.,3.,abs(T.y)));em+=b*.28*exp(-l*l*.035);}
   else if(M==12){vec2 g=vec2(.34,.42);float k=net(g);vec2 f=fract(vec2(T.x/g.x+.5*floor(T.y/g.y),T.y/g.y));b*=(1.-.28*k*smoothstep(.75,1.,f.y))*(.85+.3*mix(.5,h1(floor(vec2(T.x/g.x+.5*floor(T.y/g.y),T.y/g.y))),k*.7));b*=.92+.16*vn(T*.5);}
   else if(M==13){vec4 t=texture(X,T);b=t.rgb;em=t.rgb*(nuit*.5+oeil.z*.45)*C.a;if(t.a<.4)discard;}
   else if(M==14){float x=abs(T.y);float p=fbm(T*3.);if(C.a>.5){b=mix(vec3(.36,.48,.22),vec3(.5,.58,.3),p);b*=.82+.3*vn(T*11.);float l=smoothstep(.16,.1,abs(x-.75));b=mix(b,vec3(.52,.5,.47),l);}else{b*=1.-.35*smoothstep(.1,.06,abs(x-.75));float k=net(vec2(.5));vec2 f=fract(T/vec2(.5,.25)+vec2(.5*floor(T.y/.25),0.));b*=(1.-.13*k*max(step(.94,f.x),step(.9,f.y)))*(.9+.16*p);}br=.1;}
@@ -75,8 +79,12 @@ void main(){
   else if(M==16){b*=.85+.3*T.y;}
   else if(M==18){float k=net(vec2(.5));b*=1.-.14*k*smoothstep(.3,.5,abs(fract(T.x*2.)-.5));float v=boite(fract(T/vec2(9.,20.)),vec2(.3,.0),vec2(.7,.21),fwidth(T)/vec2(9.,20.));b=mix(b,vec3(.55,.58,.6),v*.7);em=vec3(1.,.9,.7)*boite(fract(T/vec2(6.,40.)),vec2(.1,.13),vec2(.9,.155),fwidth(T)/vec2(6.,40.))*nuit*.5;}
   else if(M==19){vec4 t=texture(E,T);b=t.rgb*.25;em=t.rgb*(C.a>.5?1.:.75);}
-  float nei=bas.a*smoothstep(.35,.8,n.z)*(M==5||M==6||M==10||M==11||M==13||M==19?0.:M==4?.15:.86);if(nei>0.){b=mix(b,vec3(.93,.95,.99),nei*(.7+.3*vn(R.xy*.5+zen.a)));}
-  float mo=ciel.a;if(mo>0.&&M!=11){b*=1.-.25*mo*smoothstep(-.1,.6,n.z);if(br>0.&&n.z>.5){float f=pow(1.-max(dot(n,-normalize(R)),0.),3.);b=mix(b,reflet(R,n),mo*br*3.*f);}}
+  else if(M==21){ // touffe : feuilles découpées dans la carte
+    if(!gl_FrontFacing)n=-n;vec2 t=fract(T+.00001);float ca=floor(T.x),bo=length(t-.5)*2.,ok=0.,q=0.;for(int k=0;k<2;k++){vec2 u=t*(d<70.?8.:5.)+float(k)*3.7,i=floor(u),f=fract(u)-.5;float z=h1(i+ca*3.1+floor(G*41.)+float(k)*19.);f-=(vec2(h1(i+ca+3.),h1(i+ca+8.))-.5)*.4;float an=z*6.28;f=mat2(cos(an),-sin(an),sin(an),cos(an))*f;if(length(f*vec2(1.,1.75))<.5&&bo<.62+.42*z){ok=1.;q=z;}}if(ok<.5)discard;
+    b*=(.6+.6*q)*(.72+.28*n.z);n=normalize(n+(vec3(q,fract(q*7.),fract(q*13.))-.5)*.5);}
+  else if(M==20){b*=T.x*(.94+.1*vn(B.xy*210.+B.z*170.));float f=pow(1.-abs(dot(n,normalize(R))),3.);b=mix(b,reflet(R,n)*.8,clamp(T.y*(.12+.9*f),0.,.6)*(1.-nuit*.8));em=C.rgb*vec3(.3,.36,.42)*T.x*.13*max(nuit,oeil.z);}
+  float nei=bas.a*smoothstep(.35,.8,n.z)*(M==5||M==6||M==10||M==11||M==13||M>=19?0.:M==4?.15:.86);if(nei>0.){b=mix(b,vec3(.93,.95,.99),nei*(.7+.3*vn(R.xy*.5+zen.a)));}
+  float mo=ciel.a;if(mo>0.&&M!=11&&M<19){b*=1.-.25*mo*smoothstep(-.1,.6,n.z);if(br>0.&&n.z>.5){float f=pow(1.-max(dot(n,-normalize(R)),0.),3.);b=mix(b,reflet(R,n),mo*br*3.*f);}}
   vec3 q=b*recu(R,n,C.a*float(M!=3&&M!=10&&M!=13&&M!=14&&M!=15&&M!=19))+em;if(M==11)q=b+em;o=vec4(dansBrume(q,R),al);}`;
 /** Sol : image peinte d'après la carte, grain ajouté de près, reflets sur l'eau. */
 export const SOL_V = `${COMMUN}layout(location=0) in vec2 p;uniform vec4 D;out vec3 R;out vec2 T,Q;void main(){T=p;Q=p*D.w;R=vec3(p*D.w,0.)+D.xyz;gl_Position=VP*vec4(R,1.);}`;
@@ -87,6 +95,10 @@ void main(){vec3 b=plein>.5?vec3(.46,.5,.34):texture(X,T).rgb;float d=length(R),
   if(eau>0.){float t=phareD.w;vec2 v=vec2(vn(Q*.35+t*.25)+vn(Q*.9-t*.4)*.5,vn(Q*.35+40.-t*.2)+vn(Q*.9+17.+t*.35)*.5)-.75;n=normalize(vec3(v*.09*eau,1.));float f=pow(1.-max(dot(n,-normalize(R)),0.),3.);vec3 r=reflet(R,n);float s=pow(max(dot(reflect(normalize(R),n),sol.xyz),0.),90.)*sol.w;b=mix(b,mix(b*.8,r/max(ciel.rgb,vec3(.05)),.2+.65*f),eau);b+=solC.rgb*s*eau;}
   b=mix(b,vec3(.93,.95,.99)*(.9+.1*g),bas.a*.9*(1.-eau*.9));float mo=ciel.a*(1.-eau);b*=1.-.22*mo;if(mo>0.&&vert<.4){float f=pow(1.-max(-normalize(R).z,0.),4.);b=mix(b,reflet(R,n),mo*.4*f*smoothstep(.45,.7,vn(Q*.5)));}
   o=vec4(dansBrume(b*recu(R,n,0.),R),1.);}`;
+/** Profondeur seule : le bord du sol autour d'une trémie, puis l'ouverture remise à l'infini. */
+export const TROU_V = `${COMMUN}layout(location=0) in vec3 p;uniform vec3 D;uniform float loin;void main(){gl_Position=VP*vec4(p+D,1.);if(loin>.5)gl_Position.z=gl_Position.w;}`;
+export const TROU_F = `#version 300 es
+precision mediump float;out vec4 o;void main(){o=vec4(0.);}`;
 /** Trains : mêmes planches peintes que dans le reste du jeu, sous la lumière du décor. */
 export const TRAIN_V = `${COMMUN}layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec4 c;uniform vec3 D;uniform mat3 A;out vec3 P,N,R,W;out vec4 C;void main(){P=p;N=n;C=c;R=A*p+D;W=A*n;gl_Position=VP*vec4(R,1.);}`;
 export const TRAIN_F = `${COMMUN}${BRUIT}${ECLAIRAGE}in vec3 P,N,R,W;in vec4 C;uniform sampler2D X;uniform vec4 S,U,F,I;uniform float feu;out vec4 o;

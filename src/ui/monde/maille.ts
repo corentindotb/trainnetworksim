@@ -16,7 +16,7 @@ export const vue = ({ d, h, a }: { d: V3; h: V3; a: V3 }): M4 => new Float32Arra
 export const hasard = (a: number, b = 0, c = 0) => { let h = (Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647 - 1274126177)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 
 /** Matières du décor ; leur aspect est dans les programmes de `lumiere.ts`. */
-export const MAT = { uni: 0, maison: 1, immeuble: 2, ballast: 3, acier: 4, emet: 5, lampe: 6, vert: 7, quai: 8, verre: 9, fil: 10, tunnel: 11, tuile: 12, texte: 13, tram: 14, route: 15, habit: 16, reflet: 17, hangar: 18, ecran: 19 } as const;
+export const MAT = { uni: 0, maison: 1, immeuble: 2, ballast: 3, acier: 4, emet: 5, lampe: 6, vert: 7, quai: 8, verre: 9, fil: 10, tunnel: 11, tuile: 12, texte: 13, tram: 14, route: 15, habit: 16, reflet: 17, hangar: 18, ecran: 19, cabine: 20, feuilles: 21 } as const;
 /** Octets par sommet : position (3 réels), normale et matière (4 octets), couleur et éclairage de nuit (4 octets), coordonnées de surface (2 réels). */
 export const PAS = 28;
 export class Maille {
@@ -46,7 +46,11 @@ export class Maille {
     for (; plis; plis--) { const M = new Map<number, number>(), mid = (a: number, b: number) => { const k = Math.min(a, b) * 4096 + Math.max(a, b); let i = M.get(k); if (i === undefined) { i = S.push(norm(add(S[a], S[b]))) - 1; M.set(k, i); } return i; }; F = F.flatMap(([a, b, c0]) => { const x = mid(a, b), y = mid(b, c0), z = mid(c0, a); return [[a, x, z], [b, y, x], [c0, z, y], [x, y, z]]; }); }
     const P = S.map((q, i): V3 => { const k = 1 + bosse * (hasard(i, graine) - 0.5); return [c[0] + q[0] * r[0] * k, c[1] + q[1] * r[1] * k, c[2] + q[2] * r[2] * k]; }); for (const [a, b, e] of F) { this.place(3); for (const i of [a, b, e]) this.som(P[i], norm([S[i][0] / r[0], S[i][1] / r[1], S[i][2] / r[2]]), m, col, 0, (S[i][2] + 1) / 2); }
   }
+  /** Touffes de feuilles : n cartes autour d'un centre, éclairées comme une masse ronde. */
+  touffes(c: V3, r: V3, n: number, t: number, m: number, col: number, graine: number) { for (let i = 0; i < n; i++) { const z = 1 - (2 * (i + 0.5)) / n, a = i * 2.39996 + graine, q = Math.sqrt(1 - z * z), d: V3 = [q * Math.cos(a), q * Math.sin(a), z], k = 0.62 + 0.3 * hasard(i, graine, 5), p: V3 = [c[0] + d[0] * r[0] * k, c[1] + d[1] * r[1] * k, c[2] + d[2] * r[2] * k], { d: u, h: v } = axes(norm([d[0] + hasard(i, graine, 1) - 0.5, d[1] + hasard(i, graine, 2) - 0.5, d[2] * 0.6 + hasard(i, graine, 3) - 0.5]), a), w = t * (0.8 + 0.5 * hasard(i, graine, 4)); this.place(6); const P = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([x, y]) => add(p, add(fois(u, x * w), fois(v, y * w)))), N = norm([d[0], d[1], d[2] + 0.35]); for (const [j, x, y] of [[0, 0, 0], [1, 1, 0], [2, 1, 1], [0, 0, 0], [2, 1, 1], [3, 0, 1]]) this.som(P[j], N, m, col, x + i, y); } }
   /** Change la première coordonnée de surface d'un sommet déjà posé : balancement des voyageurs. */
   balance(i: number, v: number) { this.f[(i * PAS) / 4 + 5] = v; }
+  /** Change les coordonnées de surface d'un sommet déjà posé. */
+  surface(i: number, u: number, v: number) { const k = (i * PAS) / 4 + 5; this.f[k] = u; this.f[k + 1] = v; }
   get octets() { return new Uint8Array(this.b, 0, this.n * PAS); }
 }
