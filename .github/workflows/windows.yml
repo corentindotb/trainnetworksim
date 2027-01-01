@@ -21,37 +21,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      - run: npm run dist
-      - name: Lancer l'application et y jouer
-        shell: bash
-        timeout-minutes: 6
-        run: node tools/essai_app.mjs "release/win-unpacked/Grand Réseau.exe"
-      - name: Mettre à jour la version 0.2.0 déjà installée
-        shell: pwsh
-        timeout-minutes: 10
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v0.2.0 --pattern "*Installation*" --dir ancienne
-          $v = (Get-Content package.json | ConvertFrom-Json).version
-          ./tools/essai_installation.ps1 -Ancien (Get-Item ancienne/*.exe).FullName -Nouveau "release/GrandReseau-Installation-$v.exe" -Version $v
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GrandReseau-Windows
-          path: release/*.exe
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: capture-essai
-          path: essai*.png
-      - name: Publier la version
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # La version existe déjà si elle a été créée depuis le site de GitHub : on y joint alors les fichiers.
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" release/*.exe --clobber
+      - run: npm run build
+      - run: node node_modules/electron/install.js
+      - shell: bash
+        timeout-minutes: 20
+        run: node tools/diag_fermeture.mjs 9500 24
