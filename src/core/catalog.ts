@@ -155,3 +155,5 @@ export const DIFFS: Difficulty[] = [
   { id: 'confort', label: 'Budget confortable', desc: '3 Md€ au départ, 60 % des travaux subventionnés, dette sans faillite.', money: 3e9, grant: 0.6, subsidy: 0.14, loan: 3e9, fail: false, infinite: false },
   { id: 'realiste', label: 'Budget réaliste', desc: '900 M€ au départ, 50 % des travaux subventionnés, faillite possible.', money: 9e8, grant: 0.5, subsidy: 0.1, loan: 1.5e9, fail: true, infinite: false },
 ];
+/** Budget de départ d'une région en carrière : peu d'argent, mais des primes à chaque étape. */
+export const DEBUT: Difficulty = { id: 'carriere', label: 'Carrière', desc: 'Petit budget, primes à chaque étape, faillite possible.', money: 6e7, grant: 0.5, subsidy: 0.14, loan: 2e8, fail: true, infinite: false };

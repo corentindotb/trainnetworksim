@@ -35,7 +35,7 @@ export interface Reshape { id: number; pts: Flat; cum: number[]; len: number; sp
 export interface TrackOpts { kind: TrackKind; tracks: number; elec: boolean; level: Level }
 export interface Plan {
   runs: { pts: Flat; cum: number[]; len: number; speeds: Seg<number>[]; struct: Seg<Struct>[]; from: Anchor; to: Anchor }[];
-  opts: TrackOpts; len: number; cost: number; land: number; vmin: number; vavg: number; rmin: number; bridge: number; tunnel: number; error: string | null;
+  opts: TrackOpts; len: number; cost: number; land: number; vmin: number; vavg: number; rmin: number; bridge: number; tunnel: number; error: string | null; rachat?: boolean; // tout ou partie du tracé reprend une ligne existante
 }
 
 export const blockLen = (e: TEdge) => KINDS[e.kind].block / (e.sig === 2 ? 2.5 : 1);
@@ -47,8 +47,10 @@ function cut<T>(segs: Seg<T>[], a: number, b: number): Seg<T>[] {
   return o;
 }
 
+/** Part du prix du neuf à payer pour reprendre une voie ou une gare qui existe. */
+export const RACHAT = 0.2;
 export class Terrain {
-  readonly cell: number; readonly n: number; readonly water: Uint8Array;
+  readonly cell: number; readonly n: number; readonly water: Uint8Array; rachat = false; // carrière : reprendre une ligne ou une gare existante coûte moins cher
   constructor(readonly r: Region) {
     this.cell = r.grand ? 250 : 25; this.n = Math.ceil((2 * r.half) / this.cell); this.water = new Uint8Array(this.n * this.n);
     for (const p of r.water) this.fill(p);
@@ -192,7 +194,7 @@ export class Network {
     runs.forEach((run, ri) => {
       if (guides[ri]) {
         const pts = guides[ri]!.slice(), n = pts.length, F = run[0], T = run[run.length - 1]; pts[0] = F.x; pts[1] = F.y; pts[n - 2] = T.x; pts[n - 1] = T.y;
-        const cum = cumul(pts), len = cum[cum.length - 1], speeds = this.softSpeeds(pts, cum, opts.kind); this.close(plan, pts, cum, len, speeds, F, T); for (const q of speeds) time += (q[1] - q[0]) / q[2]; return;
+        const cum = cumul(pts), len = cum[cum.length - 1], speeds = this.softSpeeds(pts, cum, opts.kind), c0 = plan.cost; this.close(plan, pts, cum, len, speeds, F, T); if (this.terrain.rachat) { plan.cost = c0 + (plan.cost - c0) * RACHAT; plan.rachat = true; } for (const q of speeds) time += (q[1] - q[0]) / q[2]; return;
       }
       const V: [number, number][] = run.map((a) => [a.x, a.y]);
       const lead = (end: 0 | 1) => {
@@ -385,8 +387,10 @@ export class Network {
     return n.id;
   }
 
-  stationName(x: number, y: number) {
-    const base = nameAt(this.terrain.r.places, x, y), used = new Set([...this.stations.values()].map((s) => s.name));
+  /** Nom proposé : celui de la vraie gare s'il y en a une à cet endroit, sinon celui du quartier. */
+  stationName(x: number, y: number, mode?: Mode) {
+    const r = this.terrain.r; let real = '', bd = r.grand ? 1500 : mode === 'tram' ? 80 : 250; if (mode) for (const s of r.real.stations) { const q = r.real.nodes[s.node], d = hyp(q[0] - x, q[1] - y); if (s.mode === mode && d < bd) { bd = d; real = s.name; } }
+    const base = real || nameAt(r.places, x, y), used = new Set([...this.stations.values()].map((s) => s.name));
     if (!used.has(base)) return base;
     for (const s of ['Centre', 'Nord', 'Sud', 'Est', 'Ouest']) if (!used.has(`${base} ${s}`) ) {
       const o = [...this.stations.values()].find((q) => q.name === base)!, dx = x - o.x, dy = y - o.y;
@@ -395,8 +399,10 @@ export class Network {
     }
     let i = 2; while (used.has(`${base} ${i}`)) i++; return `${base} ${i}`;
   }
+  /** En carrière : y a-t-il une vraie gare à cet endroit ? */
+  repris(mode: Mode, x: number, y: number) { const r = this.terrain.r, R = r.grand ? 2500 : 300; return this.terrain.rachat && r.real.stations.some((s) => s.mode === mode && hyp(r.real.nodes[s.node][0] - x, r.real.nodes[s.node][1] - y) < R); }
   stationCost(mode: Mode, platforms: number, len: number, x: number, y: number, under = false) {
-    const S = STATION[mode], [base, plat] = under ? S.under : [S.base, S.plat]; return (base + plat * platforms * (len / S.len) + this.terrain.dens(x, y) * (mode === 'tram' || under ? 0.00003 : 0.0009)) * 1e6;
+    const S = STATION[mode], [base, plat] = under ? S.under : [S.base, S.plat], f = this.repris(mode, x, y) ? RACHAT : 1; return f * (base + plat * platforms * (len / S.len) + this.terrain.dens(x, y) * (mode === 'tram' || under ? 0.00003 : 0.0009)) * 1e6;
   }
   /** La voie est-elle en tunnel au point visé ? null hors de toute voie. */
   deepAt(a: Anchor): boolean | null {
@@ -413,7 +419,7 @@ export class Network {
   linkCost(a: number, b: number) { const d = this.gap(a, b), deep = [a, b].some((i) => this.layout(this.stations.get(i)!).under), rail = [a, b].some((i) => this.stations.get(i)!.mode === 'rail'); return ((deep ? 5 : rail ? 2.5 : 0.6) + d * (deep ? 0.045 : rail ? 0.02 : 0.006)) * 1e6; }
   addStation(a: Anchor, mode: Mode, platforms: number, len: number, under = false): Station {
     const n = a.snap?.t === 'node' ? a.snap.id : a.snap ? this.splitAt(a.x, a.y, a.snap.id) : this.node(a.x, a.y).id;
-    const N = this.nodes.get(n)!, s = this.mkStation(n, this.stationName(N.x, N.y), mode, platforms, len); if (under) s.under = true; this.touch(); return s;
+    const N = this.nodes.get(n)!, s = this.mkStation(n, this.stationName(N.x, N.y, mode), mode, platforms, len); if (under) s.under = true; this.touch(); return s;
   }
   removeEdge(id: number) {
     const e = this.edges.get(id); if (!e) return; this.edges.delete(id); this.touch();

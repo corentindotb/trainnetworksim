@@ -1,4 +1,5 @@
 // Contrats : une ville ou un industriel demande un service, avec une prime à la clé et une pénalité si l'on échoue.
+import { manque } from './carriere';
 import { garesDe, trajet } from './defis';
 import type { Sim } from './sim';
 
@@ -21,7 +22,7 @@ export const etat = (c: Contrat, v: number | null) => v === null ? 'pas encore r
 export function proposer(s: Sim, id: number, rnd = Math.random): Contrat | null {
   const P = s.region.places, hub = P.filter((p) => p[3] === 0).sort((a, b) => b[4] - a[4])[0]; if (!hub || !s.net.nodes.size) return null; const busy = new Set(s.contrats.filter((c) => c.etat === 'offre' || c.etat === 'signe' || s.day - c.fin < 40).map((c) => c.who)), pick = <T,>(L: T[]) => L[Math.floor(rnd() * L.length)];
   const c = (k: Demande, p: (typeof P)[number], n: number, mois: number, prime: number, more: Partial<Contrat> = {}): Contrat => ({ id, k, who: p[0], x: p[1], y: p[2], n, mois, prime: M(prime), peine: M(prime * 0.25), etat: 'offre', fin: s.day + 8, ...more });
-  if (s.sites.length && rnd() < 0.22) { const q = pick(s.sites), t = s.cargo.reduce((a, f) => a + (f.a === q.id || f.b === q.id ? f.t * f.k : 0), 0); if (t > 900 && !busy.has(q.name)) { const n = round(Math.min(4000, t * 0.3), 100), on = s.terminals(q.id).length > 0; return c('fret', [q.name, q.x, q.y, 0, 0], n, on ? 10 : 16, 6 + n / 180 + (on ? 0 : 8), { site: q.id }); } }
+  if (s.sites.length && !manque(s.car, { fret: true }) && rnd() < 0.22) { const q = pick(s.sites), t = s.cargo.reduce((a, f) => a + (f.a === q.id || f.b === q.id ? f.t * f.k : 0), 0); if (t > 900 && !busy.has(q.name)) { const n = round(Math.min(4000, t * 0.3), 100), on = s.terminals(q.id).length > 0; return c('fret', [q.name, q.x, q.y, 0, 0], n, on ? 10 : 16, 6 + n / 180 + (on ? 0 : 8), { site: q.id }); } }
   // une ville assez grande, pas trop loin du réseau ferré
   const far = (p: (typeof P)[number]) => { let b = Infinity; for (const e of s.net.edges.values()) for (let i = 0; i < e.pts.length; i += 6) b = Math.min(b, Math.hypot(e.pts[i] - p[1], e.pts[i + 1] - p[2])); return b / 1000; };
   const V = P.filter((p) => p !== hub && p[3] > 0 && p[3] < 3 && p[4] > 3500 && !busy.has(p[0]) && Math.abs(p[1]) < s.region.half * 0.94 && Math.abs(p[2]) < s.region.half * 0.94); if (!V.length) return null; const W = V.map((p) => Math.sqrt(p[4])), sum = W.reduce((a, w) => a + w, 0);
