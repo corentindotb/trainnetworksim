@@ -11,6 +11,7 @@ import { shut } from '../core/chantier';
 import type { Tarif } from '../core/tarif';
 import type { Camera } from './camera';
 import { Couches } from './couches';
+import { attitrees, axes, decalage, garage, parcours, smooth, surGare, travee, voieGare, voiesGare } from './emplacement';
 import { drawCars, drawFar, pose, type Car } from './train3d';
 
 export type Sel = { t: 'station' | 'edge' | 'train' | 'line' | 'site'; id: number } | null;
@@ -28,7 +29,6 @@ import { tx } from './couleurs';
 import { settings } from './settings';
 const FONT = '"Overpass Variable", sans-serif';
 const INK = '#17233b';
-const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /** Obscurité de 0 à 1 selon l'heure. */
 export const nightAt = (h: number) => Math.max(smooth(19.6, 21.6, h), 1 - smooth(4.2, 5.8, h));
 interface Geo { plats: Flat[]; edges: Flat[]; roofs: Flat[]; tracks: Flat[]; stops: [number, number, number][]; mouths: [number, number, number][] }
@@ -101,18 +101,6 @@ export class Painter {
     }
     g.lineCap = 'round';
   }
-  private strips = new WeakMap<TEdge, { key: Layout[]; g: { p: Flat; off: number[] }[] }>();
-  /** Voies d'une section vue de près. Aux gares où les quais écartent certaines voies, celles-ci s'arrêtent à l'aiguillage et le plan de la gare prend le relais. */
-  private axes(net: Network, e: TEdge) {
-    const key = [e.a, e.b].map((n) => { const s = net.nodes.get(n)!.st, S = s ? net.stations.get(s) : undefined; return S && !S.depot ? net.layout(S) : null; }), old = this.strips.get(e); if (old && old.key.length === 2 && old.key[0] === key[0] && old.key[1] === key[1]) return old.g;
-    const n = e.tracks, all = Array.from({ length: n }, (_, i) => laneAt(i, n)), cut = (Y: Layout | null, end: boolean): [number, Set<number>] => {
-      const out = new Set<number>(), sd = Y ? Y.ids.indexOf(e.id) : -1; if (!Y || sd < 0) return [0, out]; const sg = (sd === 0) !== end ? 1 : -1; // repère de la section par rapport à l'axe de la gare
-      all.forEach((v, i) => { const k = Y.ends[sd].findIndex((q) => Math.abs(q - v * sg) < 0.1); if (k < 0 || Math.abs(Y.tracks[k] - v * sg) > 0.1) out.add(i); }); return [out.size ? (sd ? -Y.u0 : Y.u1) + Y.throat : 0, out];
-    };
-    const [a, A] = cut(key[0], false), [b, B] = cut(key[1], true), g: { p: Flat; off: number[] }[] = [], part = (off: number[], s0: number, s1: number) => { if (off.length && s1 > s0 + 1) g.push({ p: s0 < 0.5 && s1 > e.len - 0.5 ? e.pts : slice(e.pts, e.cum, s0, s1), off }); };
-    if (!A.size && !B.size) part(all, 0, e.len); else { const s1 = Math.max(a, e.len - b); part(all.filter((_, i) => !A.has(i)), 0, a); part(all.filter((_, i) => !B.has(i)), s1, e.len); part(all, a, s1); }
-    this.strips.set(e, { key: key as Layout[], g }); return g;
-  }
   private tracks(sim: Sim, c: Camera, v: View) {
     const g = this.g, used = new Map<number, string[]>(), halo = this.n > 0.5 ? 'rgba(18,26,48,.8)' : 'rgba(255,255,255,.75)';
     if (v.layers.lines && !v.carte) for (const l of sim.lines.values()) { const p = sim.paths.get(l.id); if (p) for (const e of new Set(p[0].legs.map((q) => q.e))) { const a = used.get(e); a ? a.push(l.color) : used.set(e, [l.color]); } }
@@ -123,7 +111,7 @@ export class Painter {
       const sel = v.sel?.t === 'edge' && v.sel.id === e.id, hov = v.hover?.t === 'edge' && v.hover.id === e.id;
       if (sel || hov) { this.trace(p, c); g.lineWidth = near ? 12 * c.k + 6 : 10; g.strokeStyle = sel ? 'rgba(255,194,51,.95)' : 'rgba(255,194,51,.55)'; g.stroke(); }
       if (shut(e)) { this.extra.work(e, c, sim.time, v.t); continue; }
-      if (near) for (const q of this.axes(sim.net, e)) this.rails(q.p, c, q.off, e.kind, tun);
+      if (near) for (const q of axes(sim.net, e)) this.rails(q.p, c, q.off, e.kind, tun);
       else {
         const w = (e.kind === 'hsl' ? 3.4 : city ? 2.2 : 2.8) * (e.spur ? 0.5 : e.tracks > 1 ? 1 + 0.38 * (e.tracks - 2) : 0.65) * Math.min(1.5, 0.75 + c.k * 3) * (this.r.grand ? Math.min(1, 0.5 + c.k * 25) : 1); if (e.spur && c.k < 0.03) continue;
         if (!tun) { this.trace(p, c); g.lineWidth = w + 2; g.strokeStyle = halo; g.stroke(); }
@@ -160,15 +148,11 @@ export class Painter {
 
   // ───────── Gares et dépôts vus de près ─────────
   /** Point situé à u mètres le long de l'axe de la gare et v mètres à droite, en suivant la voie réelle. */
-  private along(sim: Sim, s: Station, Y: Layout, u: number, v: number): [number, number, number] {
-    const e = sim.net.edges.get(u >= 0 ? Y.ids[0] : Y.ids[1]); let x = s.x + Math.cos(Y.a) * u, y = s.y + Math.sin(Y.a) * u, a = Y.a;
-    if (e) { const f = e.a === s.node, d = Math.min(Math.abs(u), e.len), q = at(e.pts, e.cum, f ? d : e.len - d); x = q.x; y = q.y; a = f === u >= 0 ? q.a : q.a + Math.PI; }
-    return [x + Math.sin(a) * v, y - Math.cos(a) * v, a];
-  }
+  private along(sim: Sim, s: Station, Y: Layout, u: number, v: number) { return surGare(sim.net, s, Y, u, v); }
   private build(sim: Sim, s: Station): Geo {
     const Y = sim.net.layout(s), old = this.geo.get(Y); if (old) return old; const G: Geo = { plats: [], edges: [], roofs: [], tracks: [], stops: [], mouths: [] }, P = (u: number, v: number) => this.along(sim, s, Y, u, v);
     const strip = (u0: number, u1: number, v0: number, v1: number): Flat => { const o: Flat = [], n = Math.max(1, Math.ceil((u1 - u0) / 14)); for (let i = 0; i <= n; i++) { const q = P(u0 + ((u1 - u0) * i) / n, v0); o.push(q[0], q[1]); } for (let i = n; i >= 0; i--) { const q = P(u0 + ((u1 - u0) * i) / n, v1); o.push(q[0], q[1]); } return o; }, line = (u0: number, u1: number, f: (u: number) => number): Flat => { const o: Flat = [], n = Math.max(2, Math.ceil((u1 - u0) / 8)); for (let i = 0; i <= n; i++) { const u = u0 + ((u1 - u0) * i) / n, q = P(u, f(u)); o.push(q[0], q[1]); } return o; };
-    Y.tracks.forEach((v, k) => { const m = Y.ends[0][k], l = Y.ends[1][k]; if (Math.abs(v - m) < 0.1 && (Y.dead || Math.abs(v - l) < 0.1)) return; G.tracks.push(line(Y.dead ? 0 : Y.u0 - Y.throat, Y.u1 + Y.throat, (u) => { const d = u > Y.u1 ? u - Y.u1 : u < Y.u0 ? Y.u0 - u : 0; return v + ((u > 0 ? m : l) - v) * smooth(0, 1, d / Y.throat); })); });
+    for (const k of voiesGare(Y)) G.tracks.push(line(Y.dead ? 0 : Y.u0 - Y.throat, Y.u1 + Y.throat, (u) => voieGare(Y, k, u)));
     if (Y.dead) for (const v of Y.tracks) G.stops.push(P(0.5, v)); const m = Math.min((Y.u1 - Y.u0) * 0.24, 55), mid = (Y.u0 + Y.u1) / 2;
     for (const [a, b] of Y.plats) {
       G.plats.push(strip(Y.u0, Y.u1, a, b)); G.roofs.push(strip(mid - m, mid + m, a + (b - a) * 0.18, b - (b - a) * 0.18)); for (const [v, w] of [[a, a - 1.7], [b, b + 1.7]]) if (Y.tracks.some((t) => Math.abs(t - w) < 0.4)) G.edges.push(line(Y.u0, Y.u1, () => v));
@@ -202,17 +186,15 @@ export class Painter {
     g.beginPath(); for (const [x, y] of S) g.lineTo(x, y - h); g.closePath(); g.fillStyle = roof; g.fill(); g.lineWidth = Math.max(1, 0.25 * c.k); g.strokeStyle = 'rgba(255,255,255,.35)'; g.stroke();
   }
   /** Position latérale de chaque voie d'un dépôt. */
-  private slot(s: Station, i: number) { return (i - ((s.depot ?? 1) - 1) / 2) * (s.mode === 'tram' ? 4.4 : 5.4); }
-  private yardU(s: Station, off: number) { const L = DEPOT[s.mode].len * 0.85; return [L, Math.max(30, Math.abs(off) * 1.7)]; }
   private yard(sim: Sim, s: Station, c: Camera) {
-    const g = this.g, Y = sim.net.layout(s), e = sim.net.edges.get(Y.ids[0]); if (!e) return; const n = s.depot!, L = DEPOT[s.mode].len * 0.85, W = Math.abs(this.slot(s, 0)) + 4, P = (u: number, v: number) => this.along(sim, s, Y, u, v);
+    const g = this.g, Y = sim.net.layout(s), e = sim.net.edges.get(Y.ids[0]); if (!e) return; const n = s.depot!, L = DEPOT[s.mode].len * 0.85, W = Math.abs(travee(s, 0)) + 4, P = (u: number, v: number) => this.along(sim, s, Y, u, v);
     const quad = (u0: number, u1: number, v0: number, v1: number): Flat => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].flatMap(([u, v]) => P(u, v).slice(0, 2)); this.poly(quad(-6, L + 6, -W - 3, W + 3), c); g.fillStyle = '#c4bcab'; g.fill(); g.lineWidth = Math.max(1, 0.25 * c.k); g.strokeStyle = '#8f897b'; g.stroke();
-    for (let i = 0; i < n; i++) { const v = this.slot(s, i), [u1, th] = this.yardU(s, v), end = Math.min(e.len, u1 + th), o: Flat = []; for (let k = 0; k <= 16; k++) { const u = k < 2 ? k * u1 : u1 + ((end - u1) * (k - 1)) / 15, q = P(u, v * (1 - smooth(0, 1, (u - u1) / Math.max(1, end - u1)))); o.push(q[0], q[1]); } this.rails(o, c, [0], s.mode === 'tram' ? 'tram' : 'rail'); }
+    for (let i = 0; i < n; i++) { const v = travee(s, i), [u1, th] = garage(s, v), end = Math.min(e.len, u1 + th), o: Flat = []; for (let k = 0; k <= 16; k++) { const u = k < 2 ? k * u1 : u1 + ((end - u1) * (k - 1)) / 15, q = P(u, v * (1 - smooth(0, 1, (u - u1) / Math.max(1, end - u1)))); o.push(q[0], q[1]); } this.rails(o, c, [0], s.mode === 'tram' ? 'tram' : 'rail'); }
   }
   /** Halles d'un dépôt, dessinées après les rames garées pour qu'elles y disparaissent en partie. */
   private sheds(sim: Sim, c: Camera) {
     if (c.k <= 0.9) return; for (const s of sim.net.stations.values()) {
-      if (!s.depot) continue; const m = 600 * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue; const Y = sim.net.layout(s), D = DEPOT[s.mode].len * 0.85, w = s.mode === 'tram' ? 2.2 : 2.7, a = this.slot(s, 0) - w, b = this.slot(s, Math.min(s.depot, Math.max(2, (s.bays ?? 0) * 2)) - 1) + w, q = (u: number, v: number) => this.along(sim, s, Y, u, v).slice(0, 2); this.block([...q(0, a), ...q(D * 0.34, a), ...q(D * 0.34, b), ...q(0, b)], c, 7.5, '#b9c0c4', '#6d7f8c', true);
+      if (!s.depot) continue; const m = 600 * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x < -m || y < -m || x > c.w + m || y > c.h + m) continue; const Y = sim.net.layout(s), D = DEPOT[s.mode].len * 0.85, w = s.mode === 'tram' ? 2.2 : 2.7, a = travee(s, 0) - w, b = travee(s, Math.min(s.depot, Math.max(2, (s.bays ?? 0) * 2)) - 1) + w, q = (u: number, v: number) => this.along(sim, s, Y, u, v).slice(0, 2); this.block([...q(0, a), ...q(D * 0.34, a), ...q(D * 0.34, b), ...q(0, b)], c, 7.5, '#b9c0c4', '#6d7f8c', true);
     }
   }
   private lamps(sim: Sim, c: Camera, n: number) {
@@ -259,25 +241,13 @@ export class Painter {
   }
 
   // ───────── Trains ─────────
-  /** Décalage d'une rame au dépôt : chacune garde sa place attitrée. */
-  private berths(sim: Sim) {
-    this.yards.clear(); const next = new Map<number, number>(); for (const t of sim.trains) { const l = sim.lines.get(t.line); if (!l?.dep) continue; const s = sim.net.stations.get(l.dep)!, i = next.get(s.id) ?? 0, k = slotsOf(TRAIN[l.type]); this.yards.set(t.id, this.slot(s, Math.min(i, s.depot! - 1))); next.set(s.id, i + k); }
-  }
   /** Position à l'écran d'un point de la rame, voie à quai et place au dépôt comprises. */
   private spot(sim: Sim, t: Train, x: number, c: Camera, w: number) {
-    const dep = t.st === 'depot', P = sim.paths.get(t.line), p = dep ? P?.[2] ?? P?.[3] : sim.path(t); if (!p) return null; const q = sim.posOn(p, x), over = x < 0 ? x : x > p.L ? x - p.L : 0, e = sim.net.edges.get(Math.abs(q.e))!;
-    // voie suivie, avec un passage en douceur d'une section à la suivante
-    const L = p.legs, lat = (i: number) => { const g = L[i], E = sim.net.edges.get(g.e)!, k = t.ln.find((z) => z.g === i)?.k ?? lanesOf(E.tracks, g.fwd, sim.right(E))[0]; return laneAt(k, E.tracks) * (g.fwd ? 1 : -1); }, i = q.g, z0 = x - L[i].s0, z1 = L[i].s1 - x;
-    let d = lat(i); for (const [z, j] of [[z0, i - 1], [z1, i + 1]]) { const R = Math.min(45, (L[i].s1 - L[i].s0) / 2); if (z < R && L[j]) d += ((lat(j) - d) / 2) * (1 - smooth(0, 1, Math.max(0, z) / R)); }
-    let wide = e.tracks > 1 && Math.abs(d) > 0;
-    if (c.k > 0.5) {
-      for (const z of t.vq) { const s = sim.net.stations.get(z.st); if (!s) continue; const Y = sim.net.layout(s), u = z.g * (x - z.s), o = u > Y.u1 ? u - Y.u1 : u < Y.u0 && !Y.dead ? Y.u0 - u : 0; if (o >= Y.throat) continue; const f = 1 - smooth(0, 1, o / Y.throat), n = z.g * Y.tracks[Math.min(z.k, Y.tracks.length - 1)]; d += (n - d) * f; if (f > 0.05) wide = Math.abs(d) > 0 && Math.abs(d) < 2.2 && Y.main === 2; }
-      const D = dep || t.dir > 1 ? sim.net.stations.get(sim.lines.get(t.line)!.dep) : undefined; if (D) { const v = this.yards.get(t.id) ?? 0, [L, th] = this.yardU(D, v), u = dep || t.dir < 4 ? x : p.L - x, f = 1 - smooth(0, 1, (u - L) / th); if (f > 0) { d += ((dep || t.dir < 4 ? v : -v) - d) * f; wide = false; } }
-    }
-    const o = wide ? Math.sign(d) * Math.max(Math.abs(d) * c.k, w * 0.55) : d * c.k, X = c.sx(q.x) + Math.cos(q.a) * over * c.k, Y = c.sy(q.y) - Math.sin(q.a) * over * c.k; return { x: X + Math.sin(q.a) * o, y: Y + Math.cos(q.a) * o, tun: q.tun };
+    const p = parcours(sim, t); if (!p) return null; const q = sim.posOn(p, x), over = x < 0 ? x : x > p.L ? x - p.L : 0, { d, large } = decalage(sim, t, p, x, q.g, c.k > 0.5, this.yards.get(t.id) ?? 0);
+    const o = large ? Math.sign(d) * Math.max(Math.abs(d) * c.k, w * 0.55) : d * c.k, X = c.sx(q.x) + Math.cos(q.a) * over * c.k, Y = c.sy(q.y) - Math.sin(q.a) * over * c.k; return { x: X + Math.sin(q.a) * o, y: Y + Math.cos(q.a) * o, tun: q.tun };
   }
   private trains(sim: Sim, c: Camera, v: View) {
-    const g = this.g, cars: { c: Car; col: string; id: number }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; this.berths(sim);
+    const g = this.g, cars: { c: Car; col: string; id: number }[] = [], n = this.n, beams: { x: number; y: number; a: number; w: number }[] = []; attitrees(sim, this.yards);
     for (const t of sim.trains) {
       if ((t.st === 'depot' && c.k < 0.9) || t.st === 'um') continue; const l = sim.lines.get(t.line)!; if (t.st === 'depot' && shut(sim.net.stations.get(l.dep) ?? {})) continue; const T = TRAIN[l.type], s0 = t.st === 'depot' ? T.len + 4 : t.s, z = pose(T, c.k), h = this.spot(sim, t, s0, c, z.w); if (!h) continue; const m = sim.typeOf(t).len * c.k + 200; if (h.x < -m || h.y < -m || h.x > c.w + m || h.y > c.h + m) continue;
       const sel = (v.sel?.t === 'train' && v.sel.id === t.id) || (v.hover?.t === 'train' && v.hover.id === t.id); let u = 0;
