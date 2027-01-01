@@ -39,10 +39,12 @@ export class Basemap {
         ],
       },
     });
+    this.map.once('style.load', () => { this.pret = true; this.suite?.(); this.suite = null; });
   }
+  private pret = false; private suite: (() => void) | null = null;
   /** Montre les photos satellite, ou revient à la carte dessinée ; `ko` prévient si elles n'arrivent pas. */
   satellite(oui: boolean, ko: () => void) {
-    const m = this.map, f = () => { poser(m, this.r, oui, 'frame', ko); m.setPaintProperty('frame', 'fill-color', oui ? '#232b38' : '#d5d8cd'); m.setPaintProperty('frame', 'fill-opacity', oui ? 0.8 : 0.92); this.last = ''; }; if (m.isStyleLoaded()) f(); else m.once('load', f);
+    const m = this.map, f = () => { poser(m, this.r, oui, 'frame', ko); m.setPaintProperty('frame', 'fill-color', oui ? '#232b38' : '#d5d8cd'); m.setPaintProperty('frame', 'fill-opacity', oui ? 0.8 : 0.92); this.last = ''; }; if (this.pret) f(); else this.suite = f; // isStyleLoaded() est faux dès qu'une source charge : ne pas s'y fier
   }
   get ready() { return this.map.loaded(); }
   resize() { this.map.resize(); this.last = ''; }
