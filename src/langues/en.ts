@@ -1691,11 +1691,9 @@ const d: Dico = {
   "La plaine d’Alsace": "The plain of Alsace",
   "De Sélestat à Erstein le matin, toutes les gares, au milieu des champs.": "From Sélestat to Erstein in the morning, every station, in the middle of the fields.",
   "La Côte Bleue": "The Côte Bleue",
-  "De L’Estaque à Carry, entre falaises et calanques, au coucher du soleil.": "From L’Estaque to Carry, between cliffs and coves, at sunset.",
   "Tempête sur le Finistère": "Storm over Finistère",
   "De Landerneau à Morlaix sous la tempête. Attention aux animaux échappés sur la voie.": "From Landerneau to Morlaix in a storm. Watch out for animals loose on the line.",
   "Le train des neiges": "The snow train",
-  "D’Albertville à Moûtiers, au petit matin, dans la vallée enneigée.": "From Albertville to Moûtiers, in the early morning, through the snowy valley.",
   "Conducteur de grandes lignes": "Main line driver",
   "Une locomotive, des centaines de tonnes derrière, et des freins qui prennent leur temps.": "One locomotive, hundreds of tonnes behind it, and brakes that take their time.",
   "Corail pour Saint-Nazaire": "Corail to Saint-Nazaire",
@@ -1931,5 +1929,8 @@ const d: Dico = {
   "Radio du régulateur": "Radio to the dispatcher",
   "Arrêt d’urgence": "Emergency stop",
   "essuie-glaces": "wipers",
+  "Retour arr.": "Backspace",
+  "De L’Estaque à Carry, le long de la Méditerranée, au coucher du soleil.": "From L’Estaque to Carry, along the Mediterranean, at sunset.",
+  "D’Albertville à Moûtiers, au petit matin, sous les flocons.": "From Albertville to Moûtiers, in the early morning, through falling snow.",
 };
 export default d;

@@ -92,7 +92,7 @@ export const SOL_F = `${COMMUN}${BRUIT}${ECLAIRAGE}in vec3 R;in vec2 T,Q;uniform
 void main(){vec3 b=plein>.5?vec3(.46,.5,.34):texture(X,T).rgb;float d=length(R),pr=clamp(1.-d/160.,0.,1.),eau=smoothstep(.1,.17,b.b-b.r);vec3 n=vec3(0,0,1);
   float g=fbm(Q*.55),h=vn(Q*6.3)*.5+vn(Q*17.)*.5,vert=smoothstep(.0,.1,b.g-b.b);
   b*=mix(1.,.86+.28*g,1.-eau);b*=mix(1.,mix(.9+.2*h,.62+.7*h,vert),pr*(1.-eau));b=mix(b,b*vec3(.84,.98,.8),vert*pr*.7*vn(Q*1.7));
-  if(eau>0.){float t=phareD.w;vec2 v=vec2(vn(Q*.35+t*.25)+vn(Q*.9-t*.4)*.5,vn(Q*.35+40.-t*.2)+vn(Q*.9+17.+t*.35)*.5)-.75;n=normalize(vec3(v*.09*eau,1.));float f=pow(1.-max(dot(n,-normalize(R)),0.),3.);vec3 r=reflet(R,n);float s=pow(max(dot(reflect(normalize(R),n),sol.xyz),0.),90.)*sol.w;b=mix(b,mix(b*.8,r/max(ciel.rgb,vec3(.05)),.2+.65*f),eau);b+=solC.rgb*s*eau;}
+  if(eau>0.){float t=phareD.w;vec2 v=vec2(vn(Q*.35+t*.25)+vn(Q*.9-t*.4)*.5,vn(Q*.35+40.-t*.2)+vn(Q*.9+17.+t*.35)*.5)-.75;n=normalize(vec3(v*.09*eau,1.));float f=pow(1.-max(dot(n,-normalize(R)),0.),3.);vec3 r=reflet(R,n);float s=pow(max(dot(reflect(normalize(R),n),sol.xyz),0.),90.)*sol.w;b=mix(b,mix(b*.8,r*vec3(.78,.88,.95)/max(recu(R,n,0.),vec3(.05)),.2+.65*f),eau);b+=solC.rgb*s*eau;}
   b=mix(b,vec3(.93,.95,.99)*(.9+.1*g),bas.a*.9*(1.-eau*.9));float mo=ciel.a*(1.-eau);b*=1.-.22*mo;if(mo>0.&&vert<.4){float f=pow(1.-max(-normalize(R).z,0.),4.);b=mix(b,reflet(R,n),mo*.4*f*smoothstep(.45,.7,vn(Q*.5)));}
   o=vec4(dansBrume(b*recu(R,n,0.),R),1.);}`;
 /** Profondeur seule : le bord du sol autour d'une trémie, puis l'ouverture remise à l'infini. */

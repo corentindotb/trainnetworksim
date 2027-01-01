@@ -29,9 +29,9 @@ export const GRADES: Grade[] = [
   ] },
   { id: 'regional', nom: tr`Conducteur de train régional`, texte: tr`140 km/h entre deux villages : il faut freiner un kilomètre avant la gare.`, pts: 11, services: [
     { id: 'regio1', km: 23, min: 21, nom: tr`La plaine d’Alsace`, texte: tr`De Sélestat à Erstein le matin, toutes les gares, au milieu des champs.`, region: 'strasbourg', type: 'regio', gares: ['Sélestat', 'Erstein'], h: 8.2, pas: 15, temps: CLAIR },
-    { id: 'regio2', km: 15, min: 14, nom: tr`La Côte Bleue`, texte: tr`De L’Estaque à Carry, entre falaises et calanques, au coucher du soleil.`, region: 'marseille', type: 'diesel', gares: ['L\'Estaque', 'Carry-le-Rouet'], h: 19.6, pas: 30, temps: CLAIR },
+    { id: 'regio2', km: 15, min: 14, nom: tr`La Côte Bleue`, texte: tr`De L’Estaque à Carry, le long de la Méditerranée, au coucher du soleil.`, region: 'marseille', type: 'diesel', gares: ['L\'Estaque', 'Carry-le-Rouet'], h: 19.6, pas: 30, temps: CLAIR },
     { id: 'regio3', km: 41, min: 36, nom: tr`Tempête sur le Finistère`, texte: tr`De Landerneau à Morlaix sous la tempête. Attention aux animaux échappés sur la voie.`, region: 'brest', type: 'diesel', gares: ['Landerneau', 'Morlaix'], h: 16.5, pas: 30, temps: TEMPETE, prevus: [{ k: 'animal', km: 3.5 }] },
-    { id: 'regio4', km: 28, min: 18, nom: tr`Le train des neiges`, texte: tr`D’Albertville à Moûtiers, au petit matin, dans la vallée enneigée.`, region: 'annecy', type: 'agc', gares: ['Albertville', 'Moûtiers'], h: 7.4, pas: 30, temps: NEIGE },
+    { id: 'regio4', km: 28, min: 18, nom: tr`Le train des neiges`, texte: tr`D’Albertville à Moûtiers, au petit matin, sous les flocons.`, region: 'annecy', type: 'agc', gares: ['Albertville', 'Moûtiers'], h: 7.4, pas: 30, temps: NEIGE },
   ] },
   { id: 'loco', nom: tr`Conducteur de grandes lignes`, texte: tr`Une locomotive, des centaines de tonnes derrière, et des freins qui prennent leur temps.`, pts: 20, services: [
     { id: 'loco1', km: 63, min: 37, nom: tr`Corail pour Saint-Nazaire`, texte: tr`Huit voitures Corail de Nantes à Saint-Nazaire, sous la pluie de l’Atlantique.`, region: 'nantes', type: 'tercorail', gares: ['Nantes', 'Savenay', 'Saint-Nazaire'], direct: true, h: 11, pas: 30, temps: PLUIE },

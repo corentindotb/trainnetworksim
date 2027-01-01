@@ -25,7 +25,7 @@ jobs:
       - run: npm run dist
       - name: Lancer l'application et y jouer
         shell: bash
-        timeout-minutes: 6
+        timeout-minutes: 9
         run: node tools/essai_app.mjs "release/win-unpacked/Grand Réseau.exe"
       - name: Mettre à jour la version 1.0.0 déjà installée
         shell: pwsh

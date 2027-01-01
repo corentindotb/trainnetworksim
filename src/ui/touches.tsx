@@ -28,7 +28,7 @@ export function clef(e: KeyboardEvent): string {
 export const touche = (id: Acte) => settings.touches[id] ?? PAR.get(id)!.base;
 /** Action demandée par une touche, là où se trouve le joueur. */
 export function acte(k: string, ou: Lieu): Acte | null { for (const a of ACTIONS) if (a.ou.includes(ou) && touche(a.id) === k) return a.id; return AUSSI.find(([q, , o]) => q === k && o === ou)?.[1] ?? null; }
-const NOMS: Record<string, string> = { ' ': tr`Espace`, ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: '⌫', delete: tr`Suppr`, insert: tr`Inser`, home: tr`Début`, end: tr`Fin`, pageup: tr`Page ↑`, pagedown: tr`Page ↓`, '': tr`aucune`, enter: tr`Entrée`, escape: tr`Échap`, tab: tr`Tab`, shift: tr`Maj` };
+const NOMS: Record<string, string> = { ' ': tr`Espace`, ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: tr`Retour arr.`, delete: tr`Suppr`, insert: tr`Inser`, home: tr`Début`, end: tr`Fin`, pageup: tr`Page ↑`, pagedown: tr`Page ↓`, '': tr`aucune`, enter: tr`Entrée`, escape: tr`Échap`, tab: tr`Tab`, shift: tr`Maj` };
 export const ecrit = (k: string): string => (k.startsWith('ctrl+') ? tr`Ctrl ${ecrit(k.slice(5))}` : NOMS[k] ?? (k.length === 1 || /^f\d+$/.test(k) ? k.toUpperCase() : k));
 export const permise = (k: string) => !GARDE.includes(k.replace('ctrl+', ''));
 /** Donne une touche à une action ; l'action qui la portait au même endroit la perd. Renvoie cette action. */

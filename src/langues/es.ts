@@ -1691,11 +1691,9 @@ const d: Dico = {
   "La plaine d’Alsace": "La llanura de Alsacia",
   "De Sélestat à Erstein le matin, toutes les gares, au milieu des champs.": "De Sélestat a Erstein por la mañana, todas las estaciones, entre campos.",
   "La Côte Bleue": "La Côte Bleue",
-  "De L’Estaque à Carry, entre falaises et calanques, au coucher du soleil.": "De L’Estaque a Carry, entre acantilados y calas, al atardecer.",
   "Tempête sur le Finistère": "Temporal en Finisterre",
   "De Landerneau à Morlaix sous la tempête. Attention aux animaux échappés sur la voie.": "De Landerneau a Morlaix en pleno temporal. Cuidado con los animales sueltos en la vía.",
   "Le train des neiges": "El tren de la nieve",
-  "D’Albertville à Moûtiers, au petit matin, dans la vallée enneigée.": "De Albertville a Moûtiers, de madrugada, por el valle nevado.",
   "Conducteur de grandes lignes": "Maquinista de grandes líneas",
   "Une locomotive, des centaines de tonnes derrière, et des freins qui prennent leur temps.": "Una locomotora, cientos de toneladas detrás y unos frenos que se toman su tiempo.",
   "Corail pour Saint-Nazaire": "Corail a Saint-Nazaire",
@@ -1931,5 +1929,8 @@ const d: Dico = {
   "Radio du régulateur": "Radio del regulador",
   "Arrêt d’urgence": "Parada de emergencia",
   "essuie-glaces": "limpiaparabrisas",
+  "Retour arr.": "Retroceso",
+  "De L’Estaque à Carry, le long de la Méditerranée, au coucher du soleil.": "De L’Estaque a Carry, a orillas del Mediterráneo, al atardecer.",
+  "D’Albertville à Moûtiers, au petit matin, sous les flocons.": "De Albertville a Moûtiers, de madrugada, bajo los copos.",
 };
 export default d;
