@@ -1,5 +1,7 @@
 :root{--nuit:#17233b;--nuit2:#223253;--ambre:#ffc233;--papier:#fbfaf5;--trait:#dcdccf;--encre:#17233b;--gris:#5d6776;--bleu:#1c5f9e;--rouge:#b93226;--blanc:#fff;--bon:#2f8f5b;--moyen:#d99a1c;--texte:1;font:calc(15px*var(--texte))/1.4 "Overpass Variable",sans-serif;color:var(--encre)}
 *{box-sizing:border-box}html,body,#app{height:100%;margin:0;overflow:hidden;background:var(--nuit)}
+/* Glisser la souris tourne la vue ou déplace la carte : aucun texte ne doit se sélectionner. */
+body{-webkit-user-select:none;user-select:none}input,textarea{-webkit-user-select:text;user-select:text}
 button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--trait);background:var(--blanc);border-radius:4px;padding:5px 11px 3px}button:hover:not(:disabled){border-color:var(--gris)}button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--ambre);outline-offset:1px}canvas:focus-visible{outline:none}
 .ok{background:var(--bleu);border-color:var(--bleu);color:#fff;font-weight:650}.ok:hover:not(:disabled){background:#164f86}
