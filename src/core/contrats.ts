@@ -1,4 +1,5 @@
 // Contrats : une ville ou un industriel demande un service, avec une prime à la clé et une pénalité si l'on échoue.
+import { nombre, tr } from './langue';
 import { manque } from './carriere';
 import { garesDe, trajet } from './defis';
 import type { Sim } from './sim';
@@ -14,9 +15,9 @@ export function suivi(s: Sim, c: Contrat): number | null {
   return c.k === 'desserte' ? [...s.lines.values()].reduce((a, l) => a + (l.active && !l.error && l.eff.some((q) => G.has(q)) ? l.tripsY : 0), 0) : [...G].reduce((a, g) => a + (s.stats.get(g)?.prev ?? 0), 0);
 }
 export const rempli = (s: Sim, c: Contrat) => { const v = suivi(s, c); return v !== null && (c.k === 'liaison' ? v <= c.n + 0.5 : v >= c.n); };
-const nf = (n: number) => Math.round(n).toLocaleString('fr-FR');
-export const demande = (c: Contrat) => c.k === 'desserte' ? `Une gare desservie par ${nf(c.n)} trains par jour` : c.k === 'liaison' ? `${c.hub} en ${c.n} min, attente comprise` : c.k === 'affluence' ? `${nf(c.n)} voyageurs par jour au départ` : `${nf(c.n)} tonnes par jour sur le rail`;
-export const etat = (c: Contrat, v: number | null) => v === null ? 'pas encore relié' : !v ? (c.k === 'desserte' ? 'aucun train hier' : c.k === 'fret' ? 'rien de livré hier' : 'aucun voyageur hier') : c.k === 'desserte' ? `${nf(v)} trains hier` : c.k === 'liaison' ? `${nf(v)} min aujourd’hui` : c.k === 'affluence' ? `${nf(v)} voyageurs hier` : `${nf(v)} tonnes hier`;
+const nf = (n: number) => nombre(n);
+export const demande = (c: Contrat) => c.k === 'desserte' ? tr`Une gare desservie par ${nf(c.n)} trains par jour` : c.k === 'liaison' ? tr`${c.hub!} en ${c.n} min, attente comprise` : c.k === 'affluence' ? tr`${nf(c.n)} voyageurs par jour au départ` : tr`${nf(c.n)} tonnes par jour sur le rail`;
+export const etat = (c: Contrat, v: number | null) => v === null ? tr`pas encore relié` : !v ? (c.k === 'desserte' ? tr`aucun train hier` : c.k === 'fret' ? tr`rien de livré hier` : tr`aucun voyageur hier`) : c.k === 'desserte' ? tr`${nf(v)} trains hier` : c.k === 'liaison' ? tr`${nf(v)} min aujourd’hui` : c.k === 'affluence' ? tr`${nf(v)} voyageurs hier` : tr`${nf(v)} tonnes hier`;
 
 /** Une nouvelle demande, adaptée au réseau existant : villes oubliées à desservir, villes desservies à servir mieux. */
 export function proposer(s: Sim, id: number, rnd = Math.random): Contrat | null {
@@ -43,8 +44,8 @@ export function proposer(s: Sim, id: number, rnd = Math.random): Contrat | null 
 /** Chaque nuit : contrats tenus, manqués, offres périmées et nouvelle proposition. Rend les messages à afficher. */
 export function clore(s: Sim, pay: (v: number) => void, newId: () => number): { t: string; x: number; y: number }[] {
   const o: { t: string; x: number; y: number }[] = [], say = (c: Contrat, t: string) => o.push({ t, x: c.x, y: c.y });
-  for (const c of s.contrats) { if (c.etat !== 'signe') continue; if (rempli(s, c)) { c.etat = 'tenu'; s.carnet.contrats++; c.fin = s.day; pay(c.prime); say(c, `Contrat tenu avec ${c.who} : prime de ${nf(c.prime / 1e6)} M€`); } else if (s.day >= c.fin) { c.etat = 'rate'; pay(-c.peine); say(c, `Contrat manqué avec ${c.who} : pénalité de ${nf(c.peine / 1e6)} M€`); } }
+  for (const c of s.contrats) { if (c.etat !== 'signe') continue; if (rempli(s, c)) { c.etat = 'tenu'; s.carnet.contrats++; c.fin = s.day; pay(c.prime); say(c, tr`Contrat tenu avec ${c.who} : prime de ${nf(c.prime / 1e6)} M€`); } else if (s.day >= c.fin) { c.etat = 'rate'; pay(-c.peine); say(c, tr`Contrat manqué avec ${c.who} : pénalité de ${nf(c.peine / 1e6)} M€`); } }
   s.contrats = s.contrats.filter((c) => c.etat !== 'offre' || s.day < c.fin); const done = s.contrats.filter((c) => c.etat === 'tenu' || c.etat === 'rate'); if (done.length > 30) s.contrats = s.contrats.filter((c) => c !== done[0]);
-  if (s.lines.size && s.contrats.filter((c) => c.etat === 'offre').length < OFFRES && s.contrats.filter((c) => c.etat === 'signe').length < 5 && Math.random() < 0.55) { const c = proposer(s, newId()); if (c) { s.contrats.push(c); say(c, `Contrat proposé par ${c.who} : ${demande(c)}`); } }
+  if (s.lines.size && s.contrats.filter((c) => c.etat === 'offre').length < OFFRES && s.contrats.filter((c) => c.etat === 'signe').length < 5 && Math.random() < 0.55) { const c = proposer(s, newId()); if (c) { s.contrats.push(c); say(c, tr`Contrat proposé par ${c.who} : ${demande(c)}`); } }
   return o;
 }

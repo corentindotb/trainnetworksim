@@ -1,4 +1,5 @@
 // Couches de la carte : analyses, chantiers et leurs engins, immeubles nés autour des gares, zones tarifaires.
+import { PC, nombre, tr } from '../core/langue';
 import { charge, flux, gains, voitures, type Carte, type Charge, type Trafic } from '../core/analyse';
 import { progress, type Work } from '../core/chantier';
 import { at, hyp, slice, type Flat } from '../core/geo';
@@ -8,7 +9,7 @@ import type { Tarif } from '../core/tarif';
 import type { Camera } from './camera';
 import { ramp, stateOf } from './teintes';
 
-const nf = (n: number, d = 0) => n.toLocaleString('fr-FR', { maximumFractionDigits: d });
+const nf = (n: number, d = 0) => nombre(n, d);
 /** Ce que les couches empruntent au peintre : tracé, volumes et étiquettes. */
 export interface Brush { g: CanvasRenderingContext2D; trace(p: Flat, c: Camera, off?: number): void; block(p: Flat, c: Camera, h: number, wall: string, roof: string, windows: boolean): void; tag(s: string, x: number, y: number, col: string): void; rails(p: Flat, c: Camera, axes: number[], kind: string, tun?: boolean): void; lodOf(e: TEdge, k: number): Flat; seen(e: TEdge, c: Camera): boolean }
 interface Bit { t: 'box' | 'vat' | 'heap'; x: number; y: number; p?: Flat; r?: number; h: number; a: string; b: string; w?: number }
@@ -39,7 +40,7 @@ export class Couches {
     if (m === 'flux' || m === 'charge') {
       const M = this.scale?.[1] ?? 1, E = [...(m === 'flux' ? this.fx : this.ch).keys()].map((i) => s.net.edges.get(i)!).filter((e) => e && this.b.seen(e, c)), val = (e: TEdge) => (m === 'flux' ? this.fx.get(e.id)! / M : this.ch.get(e.id)!.r); E.sort((a, b) => val(a) - val(b));
       for (const halo of [true, false]) for (const e of E) { const v = val(e), w = m === 'flux' ? 3 + 11 * Math.sqrt(v) : v < 0.6 ? 4 : v < 0.9 ? 6.5 : 9; this.b.trace(this.b.lodOf(e, c.k), c); g.lineWidth = halo ? w + 3 : w; g.strokeStyle = halo ? 'rgba(255,255,255,.9)' : m === 'flux' ? ramp('flux', Math.sqrt(v)) : stateOf(v)[1]; g.stroke(); }
-      const done: [number, number][] = []; for (const e of E.reverse()) { if (done.length > 9) break; if (m === 'charge' && val(e) < 0.6) break; const q = at(e.pts, e.cum, e.len / 2), x = c.sx(q.x), y = c.sy(q.y); if (x < 40 || y < 30 || x > c.w - 40 || y > c.h - 30 || done.some((d) => Math.hypot(d[0] - x, d[1] - y) < 90)) continue; done.push([x, y]); this.b.tag(m === 'flux' ? nf(this.fx.get(e.id)!) : `${nf(val(e) * 100)} %`, x - 14, y + 4, '#17233b'); }
+      const done: [number, number][] = []; for (const e of E.reverse()) { if (done.length > 9) break; if (m === 'charge' && val(e) < 0.6) break; const q = at(e.pts, e.cum, e.len / 2), x = c.sx(q.x), y = c.sy(q.y); if (x < 40 || y < 30 || x > c.w - 40 || y > c.h - 30 || done.some((d) => Math.hypot(d[0] - x, d[1] - y) < 90)) continue; done.push([x, y]); this.b.tag(m === 'flux' ? nf(this.fx.get(e.id)!) : `${nf(val(e) * 100)}${PC}`, x - 14, y + 4, '#17233b'); }
     }
     if (m === 'voiture') { const M = this.scale?.[1] ?? 1; [...this.tr].reverse().forEach((q) => { const [x, y] = this.bow(q, c); g.beginPath(); g.moveTo(c.sx(q.x0), c.sy(q.y0)); g.quadraticCurveTo(x, y, c.sx(q.x1), c.sy(q.y1)); g.lineWidth = 1.5 + 11 * (q.n / M); g.strokeStyle = ramp('voiture', Math.sqrt(q.n / M), 0.72); g.stroke(); }); const done: [number, number][] = []; this.tr.forEach((q) => { const [x, y] = this.mid(q, c); if (done.length > 7 || done.some((d) => Math.abs(d[0] - x) < 62 && Math.abs(d[1] - y) < 26)) return; done.push([x, y]); this.b.tag(nf(Math.round(q.n / 10) * 10), x - 14, y + 4, '#46194f'); }); }
   }
@@ -48,13 +49,13 @@ export class Couches {
   /** Valeur sous la souris. */
   probe(s: Sim, c: Camera, m: Carte, px: number, py: number): string[] | null {
     const x = c.wx(px), y = c.wy(py);
-    if (m === 'voiture') { let b: Trafic | null = null, d = 22; for (const q of this.tr) { const [a, z] = this.mid(q, c), k = Math.hypot(a - px, z - py); if (k < d) { d = k; b = q; } } return b && [`${b.from} – ${b.to}`, `${nf(Math.round(b.n / 10) * 10)} trajets en voiture par jour`]; }
-    if (m === 'desserte') { let b = -1; s.region.zones.forEach((z, i) => { if (Math.abs(z.x - x) < z.size / 2 && Math.abs(z.y - y) < z.size / 2 && (b < 0 || z.size < s.region.zones[b].size)) b = i; }); if (b < 0) return null; const z = s.demand.z[b], v = s.asg?.zoneShare[b] ?? 0, up = s.grow[b] - 1; return [v > 0.001 ? `${nf(v * 100)} % des trajets` : 'Pas de gare à portée', `${nf(z.pop)} habitants, ${nf(z.jobs)} emplois${up > 0.005 ? ` (+${nf(up * 100)} %)` : ''}`]; }
+    if (m === 'voiture') { let b: Trafic | null = null, d = 22; for (const q of this.tr) { const [a, z] = this.mid(q, c), k = Math.hypot(a - px, z - py); if (k < d) { d = k; b = q; } } return b && [`${b.from} – ${b.to}`, tr`${nf(Math.round(b.n / 10) * 10)} trajets en voiture par jour`]; }
+    if (m === 'desserte') { let b = -1; s.region.zones.forEach((z, i) => { if (Math.abs(z.x - x) < z.size / 2 && Math.abs(z.y - y) < z.size / 2 && (b < 0 || z.size < s.region.zones[b].size)) b = i; }); if (b < 0) return null; const z = s.demand.z[b], v = s.asg?.zoneShare[b] ?? 0, up = s.grow[b] - 1; return [v > 0.001 ? tr`${nf(v * 100)} % des trajets` : tr`Pas de gare à portée`, tr`${nf(z.pop)} habitants, ${nf(z.jobs)} emplois${up > 0.005 ? ` (+${nf(up * 100)}${PC})` : ''}`]; }
     const a = s.net.snap(x, y, 12 / c.k), e = a.snap?.t === 'edge' ? s.net.edges.get(a.snap.id) : undefined; if (!e) return null;
-    if (m === 'flux') return [`${nf(this.fx.get(e.id) ?? 0)} voyageurs par jour`]; const q = this.ch.get(e.id); return q ? [`${nf(q.r * 100)} % de la capacité`, `${nf(q.n, 1)} trains par heure et par sens, ${nf(q.cap)} possibles`] : ['Aucun train prévu'];
+    if (m === 'flux') return [tr`${nf(this.fx.get(e.id) ?? 0)} voyageurs par jour`]; const q = this.ch.get(e.id); return q ? [tr`${nf(q.r * 100)} % de la capacité`, tr`${nf(q.n, 1)} trains par heure et par sens, ${nf(q.cap)} possibles`] : [tr`Aucun train prévu`];
   }
   /** Cercles des zones tarifaires. */
-  zones(t: Tarif, c: Camera) { const g = this.b.g, x = c.sx(t.cx), y = c.sy(t.cy); [...t.r].reverse().forEach((r, i) => { g.beginPath(); g.arc(x, y, r * c.k, 0, 7); g.fillStyle = 'rgba(28,95,158,.09)'; g.fill(); g.lineWidth = 2; g.setLineDash([8, 6]); g.strokeStyle = 'rgba(28,95,158,.85)'; g.stroke(); g.setLineDash([]); this.b.tag(`Zone ${t.r.length - i}`, x - 22, y - r * c.k + 5, '#1c5f9e'); }); this.b.tag(`Zone ${t.r.length + 1}`, x - 22, y - (t.r[t.r.length - 1] ?? 0) * c.k - 20, '#1c5f9e'); }
+  zones(t: Tarif, c: Camera) { const g = this.b.g, x = c.sx(t.cx), y = c.sy(t.cy); [...t.r].reverse().forEach((r, i) => { g.beginPath(); g.arc(x, y, r * c.k, 0, 7); g.fillStyle = 'rgba(28,95,158,.09)'; g.fill(); g.lineWidth = 2; g.setLineDash([8, 6]); g.strokeStyle = 'rgba(28,95,158,.85)'; g.stroke(); g.setLineDash([]); this.b.tag(tr`Zone ${t.r.length - i}`, x - 22, y - r * c.k + 5, '#1c5f9e'); }); this.b.tag(tr`Zone ${t.r.length + 1}`, x - 22, y - (t.r[t.r.length - 1] ?? 0) * c.k - 20, '#1c5f9e'); }
 
   // ───────── Immeubles ─────────
   /** Immeubles construits autour des gares depuis le début : un pour 70 habitants ou emplois gagnés. */

@@ -1,4 +1,5 @@
 // Simulation : trains, dépôts, réservations, horaires, voyageurs, finances.
+import { tr } from './langue';
 import { avancer, manque, PREMIER, refus, type Carriere, type Etape } from './carriere';
 import { clore, type Contrat } from './contrats';
 import { APRES, AVANT, bilan, CRANS, piloter, prendre, type Conduite } from './conduite';
@@ -20,7 +21,7 @@ import { buildPath, depotPath, drive, retime, reversePath, stopFront, vmaxAt, ty
 export const MONTH = 30; // un jour simulé compte pour un mois dans les comptes
 /** Service d'une ligne : le premier dessert tout, les suivants sautent des arrêts. n : départs par cycle. */
 export interface Svc { name: string; skip: number[]; n: number }
-export const OMNIBUS = (): Svc => ({ name: 'Omnibus', skip: [], n: 1 });
+export const OMNIBUS = (): Svc => ({ name: tr`Omnibus`, skip: [], n: 1 });
 /** Ordre des départs : les services sont mêlés aussi régulièrement que possible. */
 export function pattern(sv: Svc[]): number[] { const N = sv.reduce((a, q) => a + q.n, 0), c = sv.map(() => 0), o: number[] = []; for (let i = 0; i < N; i++) { let b = 0; sv.forEach((q, k) => { c[k] += q.n; if (c[k] > c[b]) b = k; }); c[b] -= N; o.push(b); } return o.length ? o : [0]; }
 /** Voies suivies quand il y en a plusieurs par sens : au choix du régulateur, au milieu, ou à l'extérieur. */
@@ -68,7 +69,7 @@ export interface DayStat { day: number; pax: number; money: number; led: Ledger;
 
 /** Portique, grues et voies de cour d'un terminal de fret (€). */
 export const GANTRY = 5e6;
-const CROSS = 'croisement sur voie unique';
+const CROSS = tr`croisement sur voie unique`, PLEIN = '\u2060', quai = (n: string) => PLEIN + tr`quai occupé à ${n}`; // PLEIN : marque invisible, le même motif dans toutes les langues
 /** Sens de circulation : l'Alsace roule à droite, le reste du réseau ferré à gauche ; tramways et métros à droite. */
 export const runsRight = (region: string, mode: Mode) => mode !== 'rail' || region === 'strasbourg' || region === 'mulhouse';
 const poisson = (l: number) => { if (l > 30) { const u = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2832 * Math.random()); return Math.max(0, Math.round(l + Math.sqrt(l) * u)); } let k = 0, p = Math.random(); const e = Math.exp(-l); while (p > e) { k++; p *= Math.random(); } return k; };
@@ -117,42 +118,42 @@ export class Sim {
     for (const l of this.lines.values()) l.stops = l.stops.filter((s) => this.net.stations.has(s)); this.changed(); return u.label;
   }
   buildTrack(p: Plan): string | null {
-    if (p.error || !p.runs.length) return p.error ?? 'Tracé vide'; const non = refus(manque(this.car, { voie: p.opts.kind })); if (non) return non; const c = this.net_(p.cost); if (!this.afford(c)) return 'Fonds insuffisants';
-    this.snapshot('voie'); const E = this.net.build(p); if (this.opt.chantiers) { const w = this.site('neuf', trackDays(E)); for (const e of E) e.wip = { ...w }; } this.commit(c); return null;
+    if (p.error || !p.runs.length) return p.error ?? tr`Tracé vide`; const non = refus(manque(this.car, { voie: p.opts.kind })); if (non) return non; const c = this.net_(p.cost); if (!this.afford(c)) return tr`Fonds insuffisants`;
+    this.snapshot(tr`voie##annulé`); const E = this.net.build(p); if (this.opt.chantiers) { const w = this.site('neuf', trackDays(E)); for (const e of E) e.wip = { ...w }; } this.commit(c); return null;
   }
   reshape(r: Reshape): string | null {
-    if (r.error) return r.error; const c = this.net_(r.cost); if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('retouche de voie'); this.net.applyReshape(r); const e = this.net.edges.get(r.id)!; if (this.opt.chantiers && !e.wip) e.wip = this.site('trace', upgradeDays([e], 'trace')); this.commit(c); return null;
+    if (r.error) return r.error; const c = this.net_(r.cost); if (!this.afford(c)) return tr`Fonds insuffisants`; this.snapshot(tr`retouche de voie`); this.net.applyReshape(r); const e = this.net.edges.get(r.id)!; if (this.opt.chantiers && !e.wip) e.wip = this.site('trace', upgradeDays([e], 'trace')); this.commit(c); return null;
   }
   buildStation(a: import('./network').Anchor, mode: Station['mode'], platforms: number, len: number, deep = false, site?: number): Station | string {
-    if (a.snap?.t === 'node' && this.net.nodes.get(a.snap.id)!.st) return 'Il y a déjà une gare ici'; const non = refus(manque(this.car, { mode, fret: site !== undefined })); if (non) return non;
-    const S = site === undefined ? null : this.sites[site]; if (!a.snap && !deep && this.terrain.isWater(a.x, a.y)) return 'Impossible de construire sur l’eau'; if (S && hyp(S.x - a.x, S.y - a.y) > reach(S)) return `Trop loin de ${S.name}`; const under = !S && (this.net.deepAt(a) ?? deep), c = this.net_(this.net.stationCost(mode, platforms, len, a.x, a.y, under) + (S ? GANTRY : 0)); if (!this.afford(c)) return 'Fonds insuffisants';
-    this.snapshot('gare'); const s = this.net.addStation(a, mode, platforms, len, under); if (S) { s.site = S.id; const N = new Set([...this.net.stations.values()].map((q) => q.name)), n0 = `Terminal ${S.name}`.slice(0, 40); let n = n0; for (let i = 2; N.has(n); i++) n = `${n0.slice(0, 37)} ${i}`; s.name = n; } if (this.opt.chantiers) s.wip = this.site('neuf', stationDays(mode, platforms, under)); this.commit(c); return s;
+    if (a.snap?.t === 'node' && this.net.nodes.get(a.snap.id)!.st) return tr`Il y a déjà une gare ici`; const non = refus(manque(this.car, { mode, fret: site !== undefined })); if (non) return non;
+    const S = site === undefined ? null : this.sites[site]; if (!a.snap && !deep && this.terrain.isWater(a.x, a.y)) return tr`Impossible de construire sur l’eau`; if (S && hyp(S.x - a.x, S.y - a.y) > reach(S)) return tr`Trop loin de ${S.name}`; const under = !S && (this.net.deepAt(a) ?? deep), c = this.net_(this.net.stationCost(mode, platforms, len, a.x, a.y, under) + (S ? GANTRY : 0)); if (!this.afford(c)) return tr`Fonds insuffisants`;
+    this.snapshot(tr`gare##annulé`); const s = this.net.addStation(a, mode, platforms, len, under); if (S) { s.site = S.id; const N = new Set([...this.net.stations.values()].map((q) => q.name)), n0 = tr`Terminal ${S.name}`.slice(0, 40); let n = n0; for (let i = 2; N.has(n); i++) n = `${n0.slice(0, 37)} ${i}`; s.name = n; } if (this.opt.chantiers) s.wip = this.site('neuf', stationDays(mode, platforms, under)); this.commit(c); return s;
   }
   /** Aménage un passage à pied entre deux gares voisines, ou le retire. */
   link(a: number, b: number): string | null {
-    if (this.net.linked(a, b)) { this.snapshot('passage'); this.net.links = this.net.links.filter((l) => !((l.a === a && l.b === b) || (l.a === b && l.b === a))); this.commit(0); return null; }
-    if (this.net.gap(a, b) > LINK_MAX) return 'Ces gares sont trop loin l’une de l’autre'; const c = this.net_(this.net.linkCost(a, b)); if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('passage'); this.net.links.push({ a, b }); this.commit(c); return null;
+    if (this.net.linked(a, b)) { this.snapshot(tr`passage##annulé`); this.net.links = this.net.links.filter((l) => !((l.a === a && l.b === b) || (l.a === b && l.b === a))); this.commit(0); return null; }
+    if (this.net.gap(a, b) > LINK_MAX) return tr`Ces gares sont trop loin l’une de l’autre`; const c = this.net_(this.net.linkCost(a, b)); if (!this.afford(c)) return tr`Fonds insuffisants`; this.snapshot(tr`passage##annulé`); this.net.links.push({ a, b }); this.commit(c); return null;
   }
   buildDepot(p: DepotPlan, slots: number, bays: number, free = false): Station | string {
-    if (p.error) return p.error; const non = refus(manque(this.car, { mode: p.mode })); if (non) return non; const c = free ? 0 : this.net_(p.cost); if (!this.afford(c)) return 'Fonds insuffisants';
-    this.snapshot('dépôt'); const s = this.net.addDepot(p, slots, bays); if (this.opt.chantiers && !free) { s.wip = this.site('neuf', depotDays(slots)); for (const i of this.net.adj.get(s.node)!) for (const j of [i, ...(this.net.adj.get(this.net.edges.get(i)!.a) ?? [])]) { const e = this.net.edges.get(j)!; if (e.spur) e.wip = { ...s.wip }; } } this.commit(c); return s;
+    if (p.error) return p.error; const non = refus(manque(this.car, { mode: p.mode })); if (non) return non; const c = free ? 0 : this.net_(p.cost); if (!this.afford(c)) return tr`Fonds insuffisants`;
+    this.snapshot(tr`dépôt`); const s = this.net.addDepot(p, slots, bays); if (this.opt.chantiers && !free) { s.wip = this.site('neuf', depotDays(slots)); for (const i of this.net.adj.get(s.node)!) for (const j of [i, ...(this.net.adj.get(this.net.edges.get(i)!.a) ?? [])]) { const e = this.net.edges.get(j)!; if (e.spur) e.wip = { ...s.wip }; } } this.commit(c); return s;
   }
   upgradeStation(id: number, platforms: number, len: number): string | null {
     const s = this.net.stations.get(id)!, S = STATION[s.mode], d = this.platCost(id) * (platforms * len - s.platforms * s.len) / S.len, c = this.net_(Math.max(0, d) * 1e6);
-    if (s.wip) return 'Un chantier est déjà en cours ici'; if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('gare');
+    if (s.wip) return tr`Un chantier est déjà en cours ici`; if (!this.afford(c)) return tr`Fonds insuffisants`; this.snapshot(tr`gare##annulé`);
     if (this.opt.chantiers && d > 0) s.wip = { ...this.site('quais', stationDays(s.mode, Math.max(1, platforms - s.platforms), this.net.layout(s).under) * 0.8), p: platforms, len }; else { s.platforms = platforms; s.len = len; } this.net.touch(); this.commit(c); return null;
   }
   /** Prix d'une voie à quai de plus, en M€ pour la longueur de base. */
   platCost(id: number) { const s = this.net.stations.get(id)!, S = STATION[s.mode]; return this.net.layout(s).under ? S.under[1] : S.plat; }
   upgradeDepot(id: number, slots: number, bays: number): string | null {
-    const s = this.net.stations.get(id)!, D = DEPOT[s.mode], used = this.depotUse(id).used; if (slots < used) return `${used} places sont occupées`;
-    const c = this.net_(Math.max(0, (slots - s.depot!) * D.slot + (bays - (s.bays ?? 0)) * D.bay) * 1e6); if (s.wip) return 'Un chantier est déjà en cours ici'; if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('dépôt'); if (this.opt.chantiers && c > 0) s.wip = { ...this.site('quais', depotDays(Math.max(0, slots - s.depot!)) * 0.8), p: slots, bays }; else { s.depot = slots; s.platforms = Math.max(2, slots); s.bays = bays; } this.net.touch(); this.commit(c); return null;
+    const s = this.net.stations.get(id)!, D = DEPOT[s.mode], used = this.depotUse(id).used; if (slots < used) return tr`${used} places sont occupées`;
+    const c = this.net_(Math.max(0, (slots - s.depot!) * D.slot + (bays - (s.bays ?? 0)) * D.bay) * 1e6); if (s.wip) return tr`Un chantier est déjà en cours ici`; if (!this.afford(c)) return tr`Fonds insuffisants`; this.snapshot(tr`dépôt`); if (this.opt.chantiers && c > 0) s.wip = { ...this.site('quais', depotDays(Math.max(0, slots - s.depot!)) * 0.8), p: slots, bays }; else { s.depot = slots; s.platforms = Math.max(2, slots); s.bays = bays; } this.net.touch(); this.commit(c); return null;
   }
   upgradeCost(id: number, what: Upgrade) { const e = this.net.edges.get(id)!, km = e.len / 1000; return this.net_(what === 'voie' ? (this.net.edgeCost(e, e.tracks + 1) - this.net.edgeCost(e)) * 1.25 : what === 'elec' ? km * KINDS[e.kind].elec * e.tracks * 1.3e6 : km * e.tracks * 0.9e6); }
   /** Améliore une ou plusieurs sections d'un coup : une voie de plus, caténaire ou signalisation. */
   upgradeEdge(ids: number | number[], what: Upgrade): string | null {
-    const E = [ids].flat().map((i) => this.net.edges.get(i)!).filter((e) => !e.wip && (what === 'voie' ? e.tracks < MAX_TRACKS : what === 'elec' ? !e.elec : e.sig < 2)); if (!E.length) return [ids].flat().some((i) => this.net.edges.get(i)!.wip) ? 'Un chantier est déjà en cours ici' : 'Rien à améliorer';
-    const c = E.reduce((a, e) => a + this.upgradeCost(e.id, what), 0); if (!this.afford(c)) return 'Fonds insuffisants'; this.snapshot('voie');
+    const E = [ids].flat().map((i) => this.net.edges.get(i)!).filter((e) => !e.wip && (what === 'voie' ? e.tracks < MAX_TRACKS : what === 'elec' ? !e.elec : e.sig < 2)); if (!E.length) return [ids].flat().some((i) => this.net.edges.get(i)!.wip) ? tr`Un chantier est déjà en cours ici` : tr`Rien à améliorer`;
+    const c = E.reduce((a, e) => a + this.upgradeCost(e.id, what), 0); if (!this.afford(c)) return tr`Fonds insuffisants`; this.snapshot(tr`voie##annulé`);
     if (this.opt.chantiers) { const w = this.site(what, upgradeDays(E, what)); for (const e of E) e.wip = { ...w }; } else for (const e of E) this.improve(e, what); this.net.touch(); this.commit(c); return null;
   }
   private improve(e: TEdge, what: Work['k']) { if (what === 'voie') e.tracks++; else if (what === 'elec') e.elec = true; else if (what === 'sig') e.sig = 2; }
@@ -162,7 +163,7 @@ export class Sim {
     const o = new Map<string, { w: Work; name: string; x: number; y: number; edges: number[]; st: number }>();
     for (const s of this.net.stations.values()) if (s.wip) o.set(`s${s.id}`, { w: s.wip, name: s.name, x: s.x, y: s.y, edges: [], st: s.id });
     for (const e of this.net.edges.values()) { if (!e.wip || e.spur) continue; const k = `${e.wip.k}${e.wip.t0}${e.wip.t1}`, q = o.get(k); if (q) { q.edges.push(e.id); continue; } const m = atEdge(e.pts, e.cum, e.len / 2); o.set(k, { w: e.wip, name: '', x: m.x, y: m.y, edges: [e.id], st: 0 }); }
-    for (const q of o.values()) if (!q.name) { const S = [...new Set(q.edges.flatMap((i) => { const e = this.net.edges.get(i)!; return [e.a, e.b].map((n) => this.net.nodes.get(n)!.st); }))].filter((i) => i && !this.net.stations.get(i)!.depot).map((i) => this.net.stations.get(i)!.name); q.name = S.length > 1 ? `${S[0]} – ${last(S)}` : S.length ? `Voie vers ${S[0]}` : 'Voie nouvelle'; }
+    for (const q of o.values()) if (!q.name) { const S = [...new Set(q.edges.flatMap((i) => { const e = this.net.edges.get(i)!; return [e.a, e.b].map((n) => this.net.nodes.get(n)!.st); }))].filter((i) => i && !this.net.stations.get(i)!.depot).map((i) => this.net.stations.get(i)!.name); q.name = S.length > 1 ? `${S[0]} – ${last(S)}` : S.length ? tr`Voie vers ${S[0]}` : tr`Voie nouvelle`; }
     return [...o.values()].sort((a, b) => a.w.t1 - b.w.t1);
   }
   /** Livre les chantiers terminés. `all` : tous, quand l'option est coupée. */
@@ -171,14 +172,14 @@ export class Sim {
     const W = this.works().filter((q) => all || this.time >= q.w.t1); if (!W.length) return;
     for (const e of this.net.edges.values()) if (e.wip && (all || this.time >= e.wip.t1)) { this.improve(e, e.wip.k); delete e.wip; }
     for (const s of this.net.stations.values()) if (s.wip && (all || this.time >= s.wip.t1)) { const w = s.wip; delete s.wip; if (w.k === 'quais') { if (s.depot) { s.depot = w.p!; s.bays = w.bays; s.platforms = Math.max(2, w.p!); } else { s.platforms = w.p!; s.len = w.len!; } } }
-    this.net.touch(); this.changed(); if (!all) for (const q of W) this.alert(`${q.w.k === 'neuf' ? 'Mise en service' : 'Travaux terminés'} : ${q.name}`, `site${q.w.t0}${q.name}`, undefined, q.x, q.y);
+    this.net.touch(); this.changed(); if (!all) for (const q of W) this.alert(`${q.w.k === 'neuf' ? tr`Mise en service` : tr`Travaux terminés`} : ${q.name}`, `site${q.w.t0}${q.name}`, undefined, q.x, q.y);
   }
-  demolish(t: 'edge' | 'station', id: number) { this.snapshot(t === 'edge' ? 'démolition de voie' : 'démolition de gare'); if (t === 'edge') this.net.removeEdge(id); else { this.net.removeStation(id); for (const l of this.lines.values()) l.stops = l.stops.filter((s) => s !== id); } this.commit(0); }
+  demolish(t: 'edge' | 'station', id: number) { this.snapshot(t === 'edge' ? tr`démolition de voie` : tr`démolition de gare`); if (t === 'edge') this.net.removeEdge(id); else { this.net.removeStation(id); for (const l of this.lines.values()) l.stops = l.stops.filter((s) => s !== id); } this.commit(0); }
   rename(id: number, name: string) { const s = this.net.stations.get(id); if (s && name.trim()) s.name = name.trim(); }
 
   // ───────── Lignes ─────────
   addLine(stops: number[], type: string, color: string, name?: string): Line {
-    const used = new Set([...this.lines.values()].map((q) => q.name)); const F = !!TRAIN[type].fret, w = F ? 'Fret' : 'Ligne'; let n = F ? 1 : this.lines.size + 1; while (used.has(`${w} ${n}`)) n++;
+    const used = new Set([...this.lines.values()].map((q) => q.name)); const F = !!TRAIN[type].fret, w = F ? tr`Fret` : tr`Ligne##nom`; let n = F ? 1 : this.lines.size + 1; while (used.has(`${w} ${n}`)) n++;
     const l: Line = { id: this.id++, name: name ?? `${w} ${n}`, color, stops, type, fleet: 0, peak: 15, off: 30, eve: 60, start: 5, end: 23, min: [0, 0], depot: 0, dep: 0, sv: [OMNIBUS()], k: [0, 0], um: [1, 1], voie: 'auto', quais: {}, eff: stops, soon: 0, shut: false, tar: 1, active: true, next: [0, 0], error: null, delay: 0, trips: 0, late: 0, cancelled: 0, pax: 0, paxY: 0, load: 0, rev: 0, revY: 0, cost: 0, costY: 0, tripsY: 0, lateY: 0 };
     if (this.region.grand) { l.peak = l.off = 60; l.eve = 120; l.start = 6; l.end = 21; } if (TRAIN[type].modes[0] !== 'rail') { l.peak = 6; l.off = 10; l.eve = 20; } if (F) { l.peak = l.off = l.eve = this.beat(stops, type); l.start = 0; l.end = 24; }
     this.lines.set(l.id, l); this.changed(); if (TRAIN[type].nuit) this.nocturne(l); l.min[1] = this.bestMin(l); this.schedule(l); return l;
@@ -230,14 +231,14 @@ export class Sim {
     const p = b.length > 1 ? buildPath(N, b, T) : null; return p && !('why' in p) ? { p, eff: b, soon, shut: false } : { p: all, eff: l.stops, soon, shut: true };
   }
   private short(l: Line, T: TrainType): string | null {
-    const S = l.stops.map((s) => this.net.stations.get(s)).filter((s) => s?.site !== undefined); if (T.fret && new Set(S.map((s) => s!.site)).size < 2) return 'Un train de marchandises relie au moins deux terminaux de fret'; if (!T.fret && S.length) return `${S[0]!.name} est un terminal de fret : les voyageurs n’y ont pas accès`;
-    const q = l.stops.map((s) => this.net.stations.get(s)).find((s) => s && s.len < T.len - 5); return q ? `Quais trop courts à ${q.name} : ${q.len} m pour un train de ${T.len} m` : null; }
+    const S = l.stops.map((s) => this.net.stations.get(s)).filter((s) => s?.site !== undefined); if (T.fret && new Set(S.map((s) => s!.site)).size < 2) return tr`Un train de marchandises relie au moins deux terminaux de fret`; if (!T.fret && S.length) return tr`${S[0]!.name} est un terminal de fret : les voyageurs n’y ont pas accès`;
+    const q = l.stops.map((s) => this.net.stations.get(s)).find((s) => s && s.len < T.len - 5); return q ? tr`Quais trop courts à ${q.name} : ${q.len} m pour un train de ${T.len} m` : null; }
   /** Coût d'un échange de toutes les rames : les anciennes sont reprises aux trois quarts de leur prix. */
   swapCost(l: Line, T: TrainType) { return l.fleet * (T.price - TRAIN[l.type].price * 0.75) * 1e6; }
   /** Échange toutes les rames d'une ligne. En cas de refus, rien ne change. */
   replace(l: Line, type: string): string | null {
     const T = TRAIN[type], n = l.fleet, why = this.unfit(l, T), c = this.swapCost(l, T); if (type === l.type) return null; if (why && (!l.error || manque(this.car, { train: type }))) return why;
-    if (n && c > 0 && !this.afford(c)) return 'Fonds insuffisants'; if (n && l.dep) { const free = this.depotUse(l.dep).free + n * slotsOf(TRAIN[l.type]), need = n * slotsOf(T); if (need > free) return `${this.net.stations.get(l.dep)!.name} : il faudrait ${need} places, il y en a ${free}. Agrandis-le`; }
+    if (n && c > 0 && !this.afford(c)) return tr`Fonds insuffisants`; if (n && l.dep) { const free = this.depotUse(l.dep).free + n * slotsOf(TRAIN[l.type]), need = n * slotsOf(T); if (need > free) return tr`${this.net.stations.get(l.dep)!.name} : il faudrait ${need} places, il y en a ${free}. Agrandis-le`; }
     this.setType(l, type); return n && !l.error ? this.setFleet(l, n) : null;
   }
   removeLine(id: number) { const l = this.lines.get(id); if (!l) return; this.setFleet(l, 0); this.lines.delete(id); this.paths.delete(id); this.changed(); }
@@ -246,11 +247,11 @@ export class Sim {
   setFleet(l: Line, n: number): string | null {
     const T = TRAIN[l.type], d = n - l.fleet; if (d > 0) {
       const non = refus(manque(this.car, { train: l.type })); if (non) return non;
-      if (!l.dep) return this.net.stations.size && [...this.net.stations.values()].some((s) => s.depot) ? 'Aucun dépôt relié à cette ligne' : 'Il faut d’abord construire un dépôt relié à la ligne';
-      const free = Math.floor(this.depotUse(l.dep).free / slotsOf(T)); if (d > free) return `${this.net.stations.get(l.dep)!.name} : ${free > 0 ? `${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''} seulement` : 'complet'}. Agrandis-le`;
-      if (!this.afford(d * T.price * 1e6)) return 'Fonds insuffisants'; this.book('materiel', -d * T.price * 1e6);
+      if (!l.dep) return this.net.stations.size && [...this.net.stations.values()].some((s) => s.depot) ? tr`Aucun dépôt relié à cette ligne` : tr`Il faut d’abord construire un dépôt relié à la ligne`;
+      const free = Math.floor(this.depotUse(l.dep).free / slotsOf(T)); if (d > free) return tr`${this.net.stations.get(l.dep)!.name} : ${free > 0 ? tr`${free} place${free > 1 ? 's' : ''} libre${free > 1 ? 's' : ''} seulement` : 'complet'}. Agrandis-le`;
+      if (!this.afford(d * T.price * 1e6)) return tr`Fonds insuffisants`; this.book('materiel', -d * T.price * 1e6);
     } else if (d < 0) this.book('materiel', -d * T.price * 1e6 * 0.75);
-    for (let i = 0; i < d; i++) { const tr: Train = { id: this.id++, line: l.id, dir: 0, st: 'depot', s: 0, v: 0, a: 0, stop: 1, t: 0, sched: 0, delay: 0, wait: 0, why: '', load: [], pax: 0, holds: [], ri: 0, ma: 0, cars: T.cars, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, um: [], sv: 0, let: 0 }; this.trains.push(tr); this.byId.set(tr.id, tr); }
+    for (let i = 0; i < d; i++) { const nt: Train = { id: this.id++, line: l.id, dir: 0, st: 'depot', s: 0, v: 0, a: 0, stop: 1, t: 0, sched: 0, delay: 0, wait: 0, why: '', load: [], pax: 0, holds: [], ri: 0, ma: 0, cars: T.cars, vq: [], ln: [], wear: 0, km: 0, brk: 0, limp: false, rep: 0, um: [], sv: 0, let: 0 }; this.trains.push(nt); this.byId.set(nt.id, nt); }
     if (d < 0) { const mine = this.trains.filter((t) => t.line === l.id).sort((a, b) => (a.st === 'depot' ? 0 : 1) - (b.st === 'depot' ? 0 : 1) || b.wear - a.wear).slice(0, -d); for (const t of mine) { this.toDepot(t.st === 'um' ? this.trains.find((q) => q.um.includes(t.id))! : t); this.byId.delete(t.id); } const kill = new Set(mine); this.trains = this.trains.filter((t) => !kill.has(t)); }
     const first = l.fleet === 0; l.fleet = n; if (n) { const R = ligne(this.carnet, l.type, this.day); R.n = Math.max(R.n, [...this.lines.values()].reduce((a, q) => a + (q.type === l.type ? q.fleet : 0), 0)); } this.dirty = true; this.manageAt = 0; if (first && n) this.schedule(l); return null;
   }
@@ -294,7 +295,7 @@ export class Sim {
     this.dirty = true; this.usedCache = null; const old = new Map(this.trains.filter((t) => t.st !== 'depot' && t.st !== 'um').map((t) => [t.id, this.path(t)])); this.variants.clear(); this.mixed = [...this.lines.values()].some((l) => l.sv.length > 1 || TRAIN[l.type].v >= 200 || TRAIN[l.type].fret); const depots = [...this.net.stations.values()].filter((s) => s.depot), room = new Map(depots.map((d) => [d.id, d.depot!]));
     for (const l of this.lines.values()) {
       const T = TRAIN[l.type], reset = (e: string) => { l.error = e; l.dep = 0; this.paths.delete(l.id); };
-      if (l.stops.length < 2) { reset('Il faut au moins deux gares'); continue; }
+      if (l.stops.length < 2) { reset(tr`Il faut au moins deux gares`); continue; }
       const R = this.resolve(l, T); if ('why' in R) { reset(R.why); continue; } const p = R.p, was0 = l.shut, ends = [l.eff[0], last(l.eff)]; l.eff = R.eff; l.soon = R.soon; l.shut = R.shut;
       l.error = null; const back = reversePath(this.net, p, T), P: LinePaths = [p, back, null, null, null, null], A = l.eff[0], B = last(l.eff), sa = this.net.stations.get(A)!, sb = this.net.stations.get(B)!, need = l.fleet * slotsOf(T);
       const dist = (s: Station) => Math.min(hyp(s.x - sa.x, s.y - sa.y), hyp(s.x - sb.x, s.y - sb.y)), was = l.dep;
@@ -393,7 +394,7 @@ export class Sim {
     for (const o of this.trains) {
       if (o === t || o.st !== 'run' || o.dir > 1 || o.v < 8 || o.brk) continue; const q = this.path(o)!, j = q.els.findIndex((e) => e.t === 'p' && e.key === S.id && e.s0 > o.s); if (j < 0 || q.els[j].s0 - o.s > o.v * 170) continue;
       const h = q.legs[q.els[j].leg]; if (!h || h.e !== g.e || h.fwd !== g.fwd) continue; const k = q.els.findIndex((e, z) => z > j && e.t === 'p' && e.key === nx); if (k < 0) continue;
-      if ((!q.stopEl.includes(k) || this.typeOf(o).v > me.v + 35) && this.platformFree(o, j)) { t.let ||= this.time; t.why = 'laisse passer un train plus rapide'; return true; }
+      if ((!q.stopEl.includes(k) || this.typeOf(o).v > me.v + 35) && this.platformFree(o, j)) { t.let ||= this.time; t.why = tr`laisse passer un train plus rapide`; return true; }
     }
     return false;
   }
@@ -451,20 +452,20 @@ export class Sim {
     const p = this.path(t)!, e = p.els[i];
     if (t.holds.some((h) => h.idx === i)) return null;
     if (e.t === 'b') {
-      const k = this.pick(t, p, e.leg), o = this.occ.get(e.key * 8 + Math.max(0, k)); if (o !== undefined && o !== t.id) { this.blk.set(t.id, o); return 'canton occupé'; }
+      const k = this.pick(t, p, e.leg), o = this.occ.get(e.key * 8 + Math.max(0, k)); if (o !== undefined && o !== t.id) { this.blk.set(t.id, o); return tr`canton occupé`; }
       if (e.chain) {
         for (const x of e.chain.edges) { const L = this.lock.get(x.e * 8); if (L && L.n > 0 && L.dir !== (x.fwd ? 1 : 0) && !(L.n === 1 && t.holds.some((h) => h.t === 'l' && h.key === x.e * 8))) { this.holder(t, 'l', x.e * 8); return CROSS; } }
         // priorité au train d'en face s'il attend depuis plus longtemps
         for (const x of e.chain.edges) { const c = this.claims.get(x.e); if (c && c.t !== t.id && c.dir !== (x.fwd ? 1 : 0) && this.time - c.seen < 5 && c.since < this.time - t.wait) { this.blk.set(t.id, c.t); return CROSS; } }
-        for (const q of e.chain.plats) if (!this.platformFree(t, q)) { this.holder(t, 'p', p.els[q].key); return `quai occupé à ${this.net.stations.get(p.els[q].key)!.name}`; }
+        for (const q of e.chain.plats) if (!this.platformFree(t, q)) { this.holder(t, 'p', p.els[q].key); return quai(this.net.stations.get(p.els[q].key)!.name); }
       }
       return null;
     }
     if (e.t === 'n') {
       const a = this.nocc.get(e.key); if (!a?.length) return null; const m = this.move(t, p, e); // deux trains passent de front si leurs voies ne se croisent pas
-      const clear = (q: Move) => (q.a === m.a && q.b === m.b ? (q.xa - m.xa) * (q.xb - m.xb) > 1 : q.a === m.b && q.b === m.a ? (-q.xb - m.xa) * (-q.xa - m.xb) > 1 : false), o = a.find((q) => q.t !== t.id && !clear(q)); if (!o) return null; this.blk.set(t.id, o.t); return 'bifurcation occupée';
+      const clear = (q: Move) => (q.a === m.a && q.b === m.b ? (q.xa - m.xa) * (q.xb - m.xb) > 1 : q.a === m.b && q.b === m.a ? (-q.xb - m.xa) * (-q.xa - m.xb) > 1 : false), o = a.find((q) => q.t !== t.id && !clear(q)); if (!o) return null; this.blk.set(t.id, o.t); return tr`bifurcation occupée`;
     }
-    if (this.platformFree(t, i)) return null; this.holder(t, 'p', e.key); return `quai occupé à ${this.net.stations.get(e.key)!.name}`;
+    if (this.platformFree(t, i)) return null; this.holder(t, 'p', e.key); return quai(this.net.stations.get(e.key)!.name);
   }
   /** Prolonge l'autorisation de mouvement jusqu'à couvrir la distance de freinage. */
   private extend(t: Train, p: Path, T: TrainType, want: number, force = false) {
@@ -553,16 +554,16 @@ export class Sim {
     for (const d of [0, 1] as const) {
       const due = l.next[d]; if (this.time < due) continue;
       if (!this.inService(l, due)) { l.next[d] = this.after(l, d, this.nextStart(l, due, d), true); continue; }
-      const here = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time), w = this.want(l, due), tr = here.find((t) => 1 + t.um.length === w) ?? here[0];
-      if (tr) { tr.sv = this.svAt(l, d); l.k[d]++; tr.let = 0; tr.sched = due; tr.delay = 0; this.board(tr, 0); tr.st = 'dwell'; tr.t = this.time; tr.stop = 1; l.next[d] = this.after(l, d, due); l.trips++; }
-      else if (this.time > due + this.headway(l, due) * 0.9) { l.next[d] = this.after(l, d, due); l.k[d]++; if (this.time < (this.launch.get(l.id) ?? 0)) continue; l.cancelled++; if (l.cancelled % 5 === 1) this.alert(l.dep ? `Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : `${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
+      const here = this.trains.filter((t) => t.line === l.id && t.dir === d && t.st === 'term' && t.t <= this.time), w = this.want(l, due), q = here.find((t) => 1 + t.um.length === w) ?? here[0];
+      if (q) { q.sv = this.svAt(l, d); l.k[d]++; q.let = 0; q.sched = due; q.delay = 0; this.board(q, 0); q.st = 'dwell'; q.t = this.time; q.stop = 1; l.next[d] = this.after(l, d, due); l.trips++; }
+      else if (this.time > due + this.headway(l, due) * 0.9) { l.next[d] = this.after(l, d, due); l.k[d]++; if (this.time < (this.launch.get(l.id) ?? 0)) continue; l.cancelled++; if (l.cancelled % 5 === 1) this.alert(l.dep ? tr`Départs supprimés sur ${l.name} : rames manquantes ou bloquées` : tr`${l.name} n’a plus de dépôt relié : les rames ne peuvent pas sortir`, `cancel${l.id}`, P[d].stops[0].st); }
     }
   }
 
   // ───────── Conduite par le joueur ─────────
   /** Prend les commandes d'un train en ligne, ou prêt à partir d'un terminus. */
   conduire(id: number): string | null {
-    const q = this.trains.find((x) => x.id === id), t = q && this.leader(q); if (!t || t.st === 'depot' || t.dir > 1) return 'Ce train n’est pas en service sur sa ligne';
+    const q = this.trains.find((x) => x.id === id), t = q && this.leader(q); if (!t || t.st === 'depot' || t.dir > 1) return tr`Ce train n’est pas en service sur sa ligne`;
     this.cond = prendre(t.id, t.st === 'run' ? 'route' : t.st === 'term' ? 'attente' : 'echange', this.time, t.st === 'term' ? 0 : t.delay); return null;
   }
   /** Rend les commandes : le train continue tout seul. */
@@ -573,7 +574,7 @@ export class Sim {
     const C = this.cond, t = C && this.byId.get(C.id); if (!C || !t) return null;
     if (C.phase === 'quai') { const p = this.path(t)!, i = t.stop, ecart = t.s - stopFront(p, i, this.typeOf(t).len); C.arrets.push({ st: p.stops[i].st, ecart, retard: this.time - t.sched - p.arr[i] }); C.phase = 'echange'; C.depuis = this.time; C.cran = Math.min(C.cran, -3); this.arrive(t, this.lines.get(t.line)!, p, this.typeOf(t), t.s); if (i === p.stops.length - 1) { C.phase = 'fin'; this.carnet.conduites++; this.carnet.kmConduits += C.km; if (bilan(C).etoiles === 3) this.carnet.parfaites++; } return null; }
     if (C.phase === 'pret') { this.leave(t); if (t.st as Train['st'] === 'run') { C.phase = 'route'; C.depuis = this.time; } return null; }
-    return C.phase === 'route' ? 'Arrête-toi d’abord au repère' : C.phase === 'attente' ? 'Ce n’est pas encore l’heure' : 'Le départ n’est pas encore autorisé';
+    return C.phase === 'route' ? tr`Arrête-toi d’abord au repère` : C.phase === 'attente' ? tr`Ce n’est pas encore l’heure` : tr`Le départ n’est pas encore autorisé`;
   }
   private mine(t: Train) { const C = this.cond; return C && C.id === t.id && C.phase !== 'fin' ? C : null; }
   private attends(t: Train) { const C = this.cond!, ok = this.libre(t); if (C.phase === 'attente') { C.phase = 'echange'; C.depuis = this.time; } if (ok && C.phase === 'echange') { C.phase = 'pret'; C.depuis = this.time; } else if (!ok && C.phase === 'pret') C.phase = 'echange'; }
@@ -601,10 +602,10 @@ export class Sim {
     if (ch && t.why === CROSS && t.wait > 240) for (const x of ch.edges) { const c = this.claims.get(x.e), since = this.time - t.wait; if (!c || c.t === t.id || this.time - c.seen > 5 || c.since > since) this.claims.set(x.e, { t: t.id, dir: x.fwd ? 1 : 0, since, seen: this.time }); }
     if (t.wait > 150 && Math.floor(w0 / 60) !== Math.floor(t.wait / 60) && this.ring(t)) this.pass.add(t.id); // blocage en rond : le régulateur fait passer celui-ci
     if (w0 <= 600 && t.wait > 600) {
-      let c: Train | undefined = t; for (let k = 0; k < 14 && c && !c.why.startsWith('quai occupé'); k++) c = this.byId.get(this.blk.get(c.id) ?? 0); // remonte la file jusqu'à la gare pleine
+      let c: Train | undefined = t; for (let k = 0; k < 14 && c && !c.why.startsWith(PLEIN); k++) c = this.byId.get(this.blk.get(c.id) ?? 0); // remonte la file jusqu'à la gare pleine
       const l = this.lines.get(t.line)!, q = this.pos(t, 0), full = c && this.path(c)?.els.slice(c.ri, c.ri + 4).find((e) => e.t === 'p'), S = full && this.net.stations.get(full.key);
-      if (S && !S.depot) this.alert(`Quais saturés à ${S.name} : des trains attendent depuis 10 min. Ajoute des quais ou espace les départs`, `sat${S.id}`, S.id, S.x, S.y);
-      else this.alert(`${l.name} : train arrêté depuis 10 min (${t.why})`, `stuck${t.id}`, undefined, q?.x, q?.y);
+      if (S && !S.depot) this.alert(tr`Quais saturés à ${S.name} : des trains attendent depuis 10 min. Ajoute des quais ou espace les départs`, `sat${S.id}`, S.id, S.x, S.y);
+      else this.alert(tr`${l.name} : train arrêté depuis 10 min (${t.why})`, `stuck${t.id}`, undefined, q?.x, q?.y);
     }
   }
 
@@ -614,7 +615,7 @@ export class Sim {
     const stopEnd = p.els[p.stopEl[t.stop]].s1, lim = Math.min(end, t.ri >= p.els.length || t.ma >= stopEnd ? end : Math.max(t.s, t.ma - 3));
     E.power = t.limp ? 0.5 : 1; E.vmax = ((t.limp ? Math.min(80, T.v) : T.v) * this.sky) / 3.6;
     E.vmax = Math.min(E.vmax, this.aiguilles(t, T, b, t.s));
-    if (t.brk) { if (this.time < t.brk) { E.vmax = 0; t.why = 'panne'; } else { t.brk = 0; t.limp = true; t.why = ''; } }
+    if (t.brk) { if (this.time < t.brk) { E.vmax = 0; t.why = tr`panne`; } else { t.brk = 0; t.limp = true; t.why = ''; } }
     if (C) C.ferme = ok || lim >= end ? null : t.ma; const gare = lim >= end, ds = C ? piloter(C, T, p, t, gare ? Math.min(p.L, end + APRES) : lim, gare, dt, E) : drive(T, p, t, lim, dt, E);
     if (!ok && t.v < 0.2) this.stuck(t); else if (t.v > 1) t.wait = 0;
     if (ds) {
@@ -630,7 +631,7 @@ export class Sim {
   permis(t: Train, x = t.s) { const T = this.typeOf(t); return Math.min(vmaxAt(this.path(t)!, x), (T.v * this.sky) / 3.6, this.aiguilles(t, T, T.b * this.env.grip, x)); }
   /** Usure de la rame la plus fatiguée du train. */
   private worn(t: Train) { return t.um.reduce((a, i) => Math.max(a, this.byId.get(i)?.wear ?? 0), t.wear); }
-  private fail(t: Train, l: Line) { t.brk = this.time + 300 + Math.random() * 900; const q = this.pos(t, 0); this.alert(`${l.name} : rame en panne, faute de révision. Dépannage en ${Math.round((t.brk - this.time) / 60)} min`, `fail${t.id}`, undefined, q?.x, q?.y); }
+  private fail(t: Train, l: Line) { t.brk = this.time + 300 + Math.random() * 900; const q = this.pos(t, 0); this.alert(tr`${l.name} : rame en panne, faute de révision. Dépannage en ${Math.round((t.brk - this.time) / 60)} min`, `fail${t.id}`, undefined, q?.x, q?.y); }
 
   private arrive(t: Train, l: Line, p: Path, T: TrainType, end: number) {
     t.s = end; t.v = t.a = 0; const i = t.stop, st = p.stops[i].st, fin = i === p.stops.length - 1;
@@ -678,8 +679,8 @@ export class Sim {
   affluence(id: number) { const s = this.net.stations.get(id); return !s || s.depot || s.site !== undefined ? 0 : (this.stats.get(id)?.n ?? 0) / jauge(s, this.net.layout(s)); }
   /** Change un aménagement de gare ; renvoie ce qui l'empêche. */
   amenager(id: number, k: Poste, n: number): string | null {
-    const s = this.net.stations.get(id); if (!s || s.depot || s.site !== undefined) return null; if (n < 0 || n > plafond(s, k)) return k === 'com' ? 'Agrandis d’abord le bâtiment pour loger plus de boutiques' : 'Niveau maximal atteint'; const c = this.net_(prix(s, k, n)); if (!this.afford(c)) return 'Fonds insuffisants';
-    this.snapshot('aménagement de gare'); const a: Amenage = { ...amenage(s) }; a[k] = n; s.am = a; a.com = Math.min(a.com, plafond(s, 'com')); this.commitLight(c); return null;
+    const s = this.net.stations.get(id); if (!s || s.depot || s.site !== undefined) return null; if (n < 0 || n > plafond(s, k)) return k === 'com' ? tr`Agrandis d’abord le bâtiment pour loger plus de boutiques` : tr`Niveau maximal atteint`; const c = this.net_(prix(s, k, n)); if (!this.afford(c)) return tr`Fonds insuffisants`;
+    this.snapshot(tr`aménagement de gare`); const a: Amenage = { ...amenage(s) }; a[k] = n; s.am = a; a.com = Math.min(a.com, plafond(s, 'com')); this.commitLight(c); return null;
   }
   /** Effort d'entretien d'une gare. */
   soigner(id: number, e: Amenage['ent']) { const s = this.net.stations.get(id); if (s) { s.am = { ...amenage(s), ent: e }; this.dirty = true; } }
@@ -802,7 +803,7 @@ export class Sim {
   addEvent(e: GameEvent) { this.events.push(e); }
   private happen(min: number) {
     if (!this.opt.evenements) return;
-    if (this.time > this.nextEv) { this.nextEv = this.time + (9 + Math.random() * 18) * 3600; if (this.events.length < 3) { const e = draw(this); if (e && !this.events.some((q) => q.k === e.k || (WEATHER[q.k] && WEATHER[e.k]))) { this.events.push(e); if (e.k !== 'signal') this.alert(`Annoncé : ${e.title}`, `ev${e.id}`, e.st, e.x, e.y); } } }
+    if (this.time > this.nextEv) { this.nextEv = this.time + (9 + Math.random() * 18) * 3600; if (this.events.length < 3) { const e = draw(this); if (e && !this.events.some((q) => q.k === e.k || (WEATHER[q.k] && WEATHER[e.k]))) { this.events.push(e); if (e.k !== 'signal') this.alert(tr`Annoncé : ${e.title}`, `ev${e.id}`, e.st, e.x, e.y); } } }
     for (const e of this.events) {
       if (!e.on && this.time >= e.t0) { e.on = true; if (e.edges) { for (const i of e.edges) { const q = this.net.edges.get(i); if (q) { q.slow = partiel(q, e.n!); q.fault = e.k === 'signal'; } } this.changed(); } this.alert(e.title, `on${e.id}`, e.st, e.x, e.y); }
       if (e.k === 'affluence' && e.st && this.asg) { // arrivées dans les 2 h avant, retours dans l'heure et demie qui suit 2 h de spectacle
@@ -820,11 +821,11 @@ export class Sim {
     const served = new Set([...this.lines.values()].flatMap((l) => l.stops)); for (const s of this.net.stations.values()) if (s.depot) gares += (DEPOT[s.mode].maint * 1000 * (s.depot + 4 * (s.bays ?? 0))) / 12; else if (served.has(s.id)) gares += (STATION[s.mode].maint * 1000 * s.platforms) / 12; gares += this.gerer();
     for (const l of this.lines.values()) { const f = l.fleet * TRAIN[l.type].fixed * 1000; fixed += f; l.cost += f; }
     this.book('infra', -infra); this.book('gares', -gares); this.book('trains', -fixed); this.book('interets', (-this.debt * 0.035) / 12);
-    let tr = 0, lt = 0; for (const l of this.lines.values()) { tr += l.trips; lt += l.late + l.cancelled; l.paxY = l.pax; l.revY = l.rev; l.costY = l.cost; l.tripsY = l.trips; l.lateY = l.late + l.cancelled; l.pax = l.rev = l.cost = l.trips = l.late = l.cancelled = 0; }
-    this.hist.push({ day: this.day, pax: this.paxDay, money: this.money, led: this.led, punct: tr ? Math.max(0, 1 - lt / tr) : 1 }); if (this.hist.length > 400) this.hist.shift();
+    let nt = 0, lt = 0; for (const l of this.lines.values()) { nt += l.trips; lt += l.late + l.cancelled; l.paxY = l.pax; l.revY = l.rev; l.costY = l.cost; l.tripsY = l.trips; l.lateY = l.late + l.cancelled; l.pax = l.rev = l.cost = l.trips = l.late = l.cancelled = 0; }
+    this.hist.push({ day: this.day, pax: this.paxDay, money: this.money, led: this.led, punct: nt ? Math.max(0, 1 - lt / nt) : 1 }); if (this.hist.length > 400) this.hist.shift();
     this.led = emptyLedger(); this.paxPrev = this.paxDay; this.paxDay = 0; this.day++; this.usedCache = null; this.fretPrev = this.fretDay; this.fretDay = 0; for (const f of this.cargo) { f.prev = f.got; f.got = 0; if (this.terminals(f.a).length && this.terminals(f.b).length) evolve(f); } for (const [e, f] of this.flow) { f[1] = f[0]; f[0] = 0; if (!this.net.edges.has(e)) this.flow.delete(e); } this.live();
     for (const s of this.stats.values()) { s.prev = s.day; s.day = 0; s.lost = 0; }
-    if (!this.diff.infinite) { if (this.money < 0) { this.red++; this.alert(this.diff.fail ? `Trésorerie négative : faillite dans ${Math.max(0, 7 - this.red)} mois` : 'Trésorerie négative', 'red'); } else this.red = 0; if (this.diff.fail && this.red >= 7 && !this.over) { this.over = true; this.onGameOver?.(); } }
+    if (!this.diff.infinite) { if (this.money < 0) { this.red++; this.alert(this.diff.fail ? tr`Trésorerie négative : faillite dans ${Math.max(0, 7 - this.red)} mois` : tr`Trésorerie négative`, 'red'); } else this.red = 0; if (this.diff.fail && this.red >= 7 && !this.over) { this.over = true; this.onGameOver?.(); } }
     const pas = avancer(this); if (pas.length) { for (const e of pas) this.book('contrats', e.prime); this.onEtape?.(pas); }
     if (this.opt.contrats) for (const m of clore(this, (v) => this.book('contrats', v), () => this.id++)) this.alert(m.t, `ct${this.day}${m.t}`, undefined, m.x, m.y);
     if (this.defi) { const w = this.defi.fin; for (const t of juger(this, this.defi)) this.alert(t, t); if (w === null && this.defi.fin !== null) this.onDefi?.(); }
@@ -868,6 +869,6 @@ export class Sim {
     // parties d'avant les dépôts : on en offre un à chaque ligne qui n'en atteint aucun
     let n = 0; for (const l of this.lines.values()) if (l.fleet && !l.dep && !l.error) { const need = Math.max(6, Math.ceil((l.fleet * slotsOf(TRAIN[l.type]) * 1.4) / 2) * 2), p = this.suggestDepot(l, need, 1); if (p && typeof this.buildDepot(p, need, 1, true) !== 'string') n++; }
     for (const d of this.net.stations.values()) if (d.depot) { const u = this.depotUse(d.id).used; if (u * 1.25 > d.depot) d.platforms = d.depot = Math.ceil((u * 1.25) / 2) * 2; }
-    this.undo = []; if (n) this.alert(n > 1 ? `Nouveauté : ${n} dépôts t’ont été offerts pour tes rames` : 'Nouveauté : un dépôt t’a été offert pour tes rames', 'depots');
+    this.undo = []; if (n) this.alert(n > 1 ? tr`Nouveauté : ${n} dépôts t’ont été offerts pour tes rames` : tr`Nouveauté : un dépôt t’a été offert pour tes rames`, 'depots');
   }
 }

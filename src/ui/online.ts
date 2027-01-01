@@ -1,4 +1,5 @@
 // Mode « n'importe où » : recherche du lieu, OpenStreetMap via Overpass, population Meta (HRSL).
+import { tr } from '../core/langue';
 import { fromUrl } from 'geotiff';
 import { buildRegion } from '../core/importer';
 import { fromOsm, HALF_ONLINE, queries, type OsmEl } from '../core/osm';
@@ -10,7 +11,7 @@ export interface Place { name: string; area: string; lon: number; lat: number }
 const sleep = (ms: number, sig: AbortSignal) => new Promise<void>((ok, ko) => { if (sig.aborted) return ko(sig.reason); const t = setTimeout(ok, ms); sig.addEventListener('abort', () => { clearTimeout(t); ko(sig.reason); }, { once: true }); });
 export async function search(q: string, sig: AbortSignal): Promise<Place[]> {
   const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=fr&layer=address&q=${encodeURIComponent(q)}`, { signal: sig });
-  if (!r.ok) throw new Error(`recherche indisponible (${r.status})`);
+  if (!r.ok) throw new Error(tr`recherche indisponible (${r.status})`);
   return ((await r.json()) as any[]).map((x) => { const p = String(x.display_name).split(', '); return { name: x.name || p[0], area: [p[1], p[p.length - 1]].filter((v, i, a) => v && v !== p[0] && a.indexOf(v) === i).join(', '), lon: +x.lon, lat: +x.lat }; });
 }
 let first = 0; // serveur qui a répondu en dernier : on commence par lui
@@ -23,12 +24,12 @@ async function overpass(q: string, sig: AbortSignal, wait: (s: string) => void, 
   for (let k = 0; ; k++) {
     try {
       const r = await fetch(MIRRORS[(first + k) % 2], { method: 'POST', body: new URLSearchParams({ data: q }), signal: AbortSignal.any([sig, AbortSignal.timeout(150_000)]) });
-      if (r.ok) { const j = await r.json(); if (!j.remark?.includes('error')) { first = (first + k) % 2; got.set(q, j.elements); return j.elements; } err = 'zone trop dense pour le serveur'; }
-      else { err = `serveurs OpenStreetMap saturés (${r.status}), réessaie dans quelques minutes`; if (r.status === 400) throw new Error('requête refusée'); }
-    } catch (e) { sig.throwIfAborted(); if ((e as Error).message === 'requête refusée') throw e; if (!navigator.onLine) throw new Error('pas de connexion Internet'); err ||= 'serveurs OpenStreetMap injoignables'; }
+      if (r.ok) { const j = await r.json(); if (!j.remark?.includes('error')) { first = (first + k) % 2; got.set(q, j.elements); return j.elements; } err = tr`zone trop dense pour le serveur`; }
+      else { err = tr`serveurs OpenStreetMap saturés (${r.status}), réessaie dans quelques minutes`; if (r.status === 400) throw new Error(tr`requête refusée`); }
+    } catch (e) { sig.throwIfAborted(); if ((e as Error).message === tr`requête refusée`) throw e; if (!navigator.onLine) throw new Error(tr`pas de connexion Internet`); err ||= tr`serveurs OpenStreetMap injoignables`; }
     const pause = k % 2 ? Math.min(20_000, 6000 + 2000 * k) : 1500; // une pause après avoir essayé les deux serveurs
     if (Date.now() + pause > end) throw new Error(err);
-    if (k) wait(`Serveurs OpenStreetMap saturés, essai n° ${k + 2}…`);
+    if (k) wait(tr`Serveurs OpenStreetMap saturés, essai n° ${k + 2}…`);
     await sleep(pause, sig);
   }
 }
@@ -52,10 +53,10 @@ export async function download(p: Place, sig: AbortSignal, say: (s: string, f: n
   let old: Region | null = null; try { old = JSON.parse(await store.read(id)); } catch { /* pas encore téléchargée */ }
   if (old && !(old as any).missing) return old; // une carte incomplète est redemandée
   const popWait = population(p.lon, p.lat, N, sig).catch(() => null); // en parallèle : environ une minute
-  say('Voies ferrées, gares et localités…', 0.1); let els: OsmEl[]; try { els = [...await overpass(q.rail, sig, (t) => say(t, 0.1))]; } catch (e) { sig.throwIfAborted(); if (old) return old; throw e; } const miss: string[] = [];
-  for (const [k, n, f] of [['water', 'Cours d’eau et littoral…', 0.35], ['road', 'Routes…', 0.62], ['land', 'Forêts et zones bâties…', 0.78]] as const) { say(n, f); try { for (const e of await overpass(q[k], sig, (t) => say(t, f), PATIENCE / 2)) els.push(e); } catch { sig.throwIfAborted(); miss.push(n.replace('…', '').toLowerCase()); } }
-  say('Population…', 0.88); const pop = await popWait; sig.throwIfAborted(); if (!pop) miss.push('population détaillée');
-  say('Assemblage du réseau…', 0.93); await sleep(30, sig);
-  const r = buildRegion(fromOsm({ id, name: p.name, area: p.area, lon: p.lon, lat: p.lat }, els, pop, N)); if (!r.zones.length) throw new Error('zone inhabitée : choisis un lieu plus peuplé');
+  say(tr`Voies ferrées, gares et localités…`, 0.1); let els: OsmEl[]; try { els = [...await overpass(q.rail, sig, (t) => say(t, 0.1))]; } catch (e) { sig.throwIfAborted(); if (old) return old; throw e; } const miss: string[] = [];
+  for (const [k, n, f] of [['water', tr`Cours d’eau et littoral…`, 0.35], ['road', tr`Routes…`, 0.62], ['land', tr`Forêts et zones bâties…`, 0.78]] as const) { say(n, f); try { for (const e of await overpass(q[k], sig, (t) => say(t, f), PATIENCE / 2)) els.push(e); } catch { sig.throwIfAborted(); miss.push(n.replace('…', '').toLowerCase()); } }
+  say(tr`Population…`, 0.88); const pop = await popWait; sig.throwIfAborted(); if (!pop) miss.push(tr`population détaillée`);
+  say(tr`Assemblage du réseau…`, 0.93); await sleep(30, sig);
+  const r = buildRegion(fromOsm({ id, name: p.name, area: p.area, lon: p.lon, lat: p.lat }, els, pop, N)); if (!r.zones.length) throw new Error(tr`zone inhabitée : choisis un lieu plus peuplé`);
   if (!miss.length) { await store.write(id, null, JSON.stringify(r)); got.clear(); } else (r as any).missing = miss; return r;
 }

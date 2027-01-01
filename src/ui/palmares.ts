@@ -1,4 +1,5 @@
 // Musée et succès : gardés hors des sauvegardes, toutes parties réunies.
+import { tr } from '../core/langue';
 import { gagnees, LICENCES } from '../core/carriere';
 import type { Record_ } from '../core/records';
 import type { Sim } from '../core/sim';
@@ -18,5 +19,5 @@ export function palmares(): Palmares {
 /** Met le musée à jour avec la partie en cours et renvoie les succès qui viennent d'être obtenus. */
 export function consigner(id: string, nom: string, s: Sim): Gain[] {
   const A = lire<Album>(MUSEE, {}), t: Record<string, Record_> = {}; for (const [k, r] of Object.entries(s.carnet.trains)) if (r.km > 1) t[k] = { n: r.n, km: Math.round(r.km), pax: Math.round(r.pax), v: Math.round(r.v), t0: r.t0 }; if (Object.keys(t).length) { A[s.carnet.cle ?? id] = { nom, t }; ecrire(MUSEE, A); }
-  const F = obtenus(), p = palmares(), o: Gain[] = []; for (const q of SUCCES) if (!F[q.id] && q.val(s, p) >= q.but) { F[q.id] = Date.now(); o.push({ titre: 'Succès', text: q.nom, detail: q.text }); } if (o.length) ecrire(FAITS, F); return o;
+  const F = obtenus(), p = palmares(), o: Gain[] = []; for (const q of SUCCES) if (!F[q.id] && q.val(s, p) >= q.but) { F[q.id] = Date.now(); o.push({ titre: tr`Succès`, text: q.nom, detail: q.text }); } if (o.length) ecrire(FAITS, F); return o;
 }

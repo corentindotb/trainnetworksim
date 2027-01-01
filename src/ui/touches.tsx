@@ -1,4 +1,5 @@
 // Raccourcis clavier : une action, une touche, que le joueur change dans les réglages.
+import { tr } from '../core/langue';
 import { setSetting, settings } from './settings';
 
 export type Lieu = 'jeu' | 'bord' | 'conduite';
@@ -7,12 +8,12 @@ export interface Action { id: Acte; nom: string; groupe: string; ou: Lieu[]; bas
 const T: Lieu[] = ['jeu', 'bord', 'conduite'], J: Lieu[] = ['jeu'], C: Lieu[] = ['conduite'], B: Lieu[] = ['bord'];
 const A = (groupe: string, ou: Lieu[], L: [Acte, string, string][]): Action[] => L.map(([id, nom, base]) => ({ id, nom, groupe, ou, base }));
 export const ACTIONS: Action[] = [
-  ...A('Temps', ['jeu', 'bord'], [['pause', 'Pause ou reprise', ' ']]), ...A('Temps', T, [['v1', 'Vitesse ×1', '1'], ['v2', 'Vitesse ×10 (×2 aux commandes)', '2'], ['v3', 'Vitesse ×60 (×4 aux commandes)', '3'], ['v4', 'Vitesse ×400 (×8 aux commandes)', '4']]), ...A('Temps', J, [['v5', 'Vitesse ×2000', '5']]),
-  ...A('Outils', J, [['select', 'Choisir', 's'], ['track', 'Voie', 'v'], ['station', 'Gare', 'g'], ['depot', 'Dépôt', 'd'], ['line', 'Ligne', 'l'], ['demolish', 'Démolir', 'x'], ['annuler', 'Annuler', 'ctrl+z']]),
-  ...A('Carte', J, [['haut', 'Aller vers le haut', 'ArrowUp'], ['bas', 'Aller vers le bas', 'ArrowDown'], ['gauche', 'Aller à gauche', 'ArrowLeft'], ['droite', 'Aller à droite', 'ArrowRight'], ['plus', 'Zoomer', '+'], ['moins', 'Dézoomer', '-']]),
-  ...A('À bord', B, [['avant', 'Train précédent', 'ArrowLeft'], ['apres', 'Train suivant', 'ArrowRight']]),
-  ...A('Conduite', C, [['tirer', 'Manipulateur vers la traction', 'ArrowUp'], ['freiner', 'Manipulateur vers le frein', 'ArrowDown'], ['neutre', 'Neutre', 'n'], ['urgence', 'Freinage d’urgence', 'Backspace'], ['portes', 'Ouvrir ou fermer les portes', ' '], ['klaxon', 'Avertisseur', 'k'], ['halte', 'Pause aux commandes', 'p']]),
-  ...A('Partie', J, [['enregistrer', 'Enregistrer', 'ctrl+s']]), ...A('Partie', ['jeu', 'bord'], [['photo', 'Mode photo', 'f8']]), ...A('Partie', T, [['muet', 'Couper ou remettre le son', 'm'], ['morceau', 'Morceau suivant', 'j']]),
+  ...A(tr`Temps`, ['jeu', 'bord'], [['pause', tr`Pause ou reprise`, ' ']]), ...A(tr`Temps`, T, [['v1', tr`Vitesse ×1`, '1'], ['v2', tr`Vitesse ×10 (×2 aux commandes)`, '2'], ['v3', tr`Vitesse ×60 (×4 aux commandes)`, '3'], ['v4', tr`Vitesse ×400 (×8 aux commandes)`, '4']]), ...A(tr`Temps`, J, [['v5', tr`Vitesse ×2000`, '5']]),
+  ...A(tr`Outils`, J, [['select', tr`Choisir`, 's'], ['track', tr`Voie`, 'v'], ['station', tr`Gare`, 'g'], ['depot', tr`Dépôt`, 'd'], ['line', tr`Ligne`, 'l'], ['demolish', tr`Démolir`, 'x'], ['annuler', tr`Annuler`, 'ctrl+z']]),
+  ...A(tr`Carte`, J, [['haut', tr`Aller vers le haut`, 'ArrowUp'], ['bas', tr`Aller vers le bas`, 'ArrowDown'], ['gauche', tr`Aller à gauche`, 'ArrowLeft'], ['droite', tr`Aller à droite`, 'ArrowRight'], ['plus', tr`Zoomer`, '+'], ['moins', tr`Dézoomer`, '-']]),
+  ...A(tr`À bord`, B, [['avant', tr`Train précédent`, 'ArrowLeft'], ['apres', tr`Train suivant`, 'ArrowRight']]),
+  ...A(tr`Conduite`, C, [['tirer', tr`Manipulateur vers la traction`, 'ArrowUp'], ['freiner', tr`Manipulateur vers le frein`, 'ArrowDown'], ['neutre', tr`Neutre`, 'n'], ['urgence', tr`Freinage d’urgence`, 'Backspace'], ['portes', tr`Ouvrir ou fermer les portes`, ' '], ['klaxon', tr`Avertisseur`, 'k'], ['halte', tr`Pause aux commandes`, 'p']]),
+  ...A(tr`Partie`, J, [['enregistrer', tr`Enregistrer`, 'ctrl+s']]), ...A(tr`Partie`, ['jeu', 'bord'], [['photo', tr`Mode photo`, 'f8']]), ...A(tr`Partie`, T, [['muet', tr`Couper ou remettre le son`, 'm'], ['morceau', tr`Morceau suivant`, 'j']]),
 ];
 const PAR = new Map(ACTIONS.map((a) => [a.id, a]));
 /** Secondes touches, valables tant que le joueur ne les a pas données à autre chose. */
@@ -27,8 +28,8 @@ export function clef(e: KeyboardEvent): string {
 export const touche = (id: Acte) => settings.touches[id] ?? PAR.get(id)!.base;
 /** Action demandée par une touche, là où se trouve le joueur. */
 export function acte(k: string, ou: Lieu): Acte | null { for (const a of ACTIONS) if (a.ou.includes(ou) && touche(a.id) === k) return a.id; return AUSSI.find(([q, , o]) => q === k && o === ou)?.[1] ?? null; }
-const NOMS: Record<string, string> = { ' ': 'Espace', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: '⌫', delete: 'Suppr', insert: 'Inser', home: 'Début', end: 'Fin', pageup: 'Page ↑', pagedown: 'Page ↓', '': 'aucune', enter: 'Entrée', escape: 'Échap', tab: 'Tab', shift: 'Maj' };
-export const ecrit = (k: string): string => (k.startsWith('ctrl+') ? `Ctrl ${ecrit(k.slice(5))}` : NOMS[k] ?? (k.length === 1 || /^f\d+$/.test(k) ? k.toUpperCase() : k));
+const NOMS: Record<string, string> = { ' ': tr`Espace`, ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: '⌫', delete: tr`Suppr`, insert: tr`Inser`, home: tr`Début`, end: tr`Fin`, pageup: tr`Page ↑`, pagedown: tr`Page ↓`, '': tr`aucune`, enter: tr`Entrée`, escape: tr`Échap`, tab: tr`Tab`, shift: tr`Maj` };
+export const ecrit = (k: string): string => (k.startsWith('ctrl+') ? tr`Ctrl ${ecrit(k.slice(5))}` : NOMS[k] ?? (k.length === 1 || /^f\d+$/.test(k) ? k.toUpperCase() : k));
 export const permise = (k: string) => !GARDE.includes(k.replace('ctrl+', ''));
 /** Donne une touche à une action ; l'action qui la portait au même endroit la perd. Renvoie cette action. */
 export function donner(id: Acte, k: string): Action | null {

@@ -1,4 +1,5 @@
 // Le réseau construit : nœuds, arêtes (voies), gares ; tracé assisté, coûts, découpe.
+import { de, tr } from './langue';
 import { DEPOT, KINDS, STATION, type TrackKind } from './catalog';
 import type { Work } from './chantier';
 import { angDiff, at, chaikin, clamp, cumul, hyp, nearestOn, radius3, reversed, SegGrid, slice, type Flat } from './geo';
@@ -226,9 +227,9 @@ export class Network {
     });
     plan.vavg = time ? plan.len / time : 0;
     const H = this.terrain.r.half;
-    if (plan.rmin < K.rmin) plan.error = `Courbe trop serrée : ${Math.round(plan.rmin)} m de rayon, minimum ${K.rmin} m`;
-    else if (plan.len < 30) plan.error = 'Tracé trop court';
-    else if (A.some((a) => Math.abs(a.x) > H || Math.abs(a.y) > H)) plan.error = 'Tracé hors de la région';
+    if (plan.rmin < K.rmin) plan.error = tr`Courbe trop serrée : ${Math.round(plan.rmin)} m de rayon, minimum ${K.rmin} m`;
+    else if (plan.len < 30) plan.error = tr`Tracé trop court`;
+    else if (A.some((a) => Math.abs(a.x) > H || Math.abs(a.y) > H)) plan.error = tr`Tracé hors de la région`;
     return plan;
   }
 
@@ -257,7 +258,7 @@ export class Network {
     }
     const cum = cumul(pts), len = cum[cum.length - 1], all = e.struct.length === 1 && e.struct[0][1] - e.struct[0][0] > e.len * 0.95 ? e.struct[0][2] : null, struct: Seg<Struct>[] = all ? [[0, len, all]] : this.bridges(pts, cum, e.kind, id);
     const speeds = this.softSpeeds(pts, cum, e.kind), vmin = Math.min(...speeds.map((q) => q[2])), out = pts.some((v) => Math.abs(v) > this.terrain.r.half);
-    return { id, pts, cum, len, speeds, struct, vmin, cost: this.cost(pts, cum, struct, e).cost * (far / (pts.length / 2)), error: out ? 'Tracé hors de la région' : (vmin / K.k) ** 2 < K.rmin * 0.7 ? 'Courbe trop serrée' : null };
+    return { id, pts, cum, len, speeds, struct, vmin, cost: this.cost(pts, cum, struct, e).cost * (far / (pts.length / 2)), error: out ? tr`Tracé hors de la région` : (vmin / K.k) ** 2 < K.rmin * 0.7 ? tr`Courbe trop serrée` : null };
   }
   applyReshape(r: Reshape) { const e = this.edges.get(r.id)!; Object.assign(e, { pts: r.pts, cum: r.cum, len: r.len, speeds: r.speeds, struct: r.struct }); this.edges.set(e.id, { ...e }); this.touch(); }
 
@@ -289,18 +290,18 @@ export class Network {
   planDepot(x: number, y: number, mode: Mode, slots: number, bays: number, only?: Set<number>): DepotPlan {
     const D = DEPOT[mode], bad = (error: string): DepotPlan => ({ x, y, gx: x, gy: y, a: 0, edge: 0, js: [], curves: [], yard: [], mode, cost: 0, error });
     let e: TEdge | null = null, q = { d: 2500, s: 0, x: 0, y: 0 }; for (const f of this.edges.values()) { if (f.spur || KINDS[f.kind].mode !== mode || f.len < 60 || (only && !only.has(f.id))) continue; const z = nearestOn(f.pts, x, y); if (z.d < q.d) { q = z; e = f; } }
-    if (!e) return bad(`Rapproche-toi d’une voie de ${mode === 'rail' ? 'train' : mode}`);
-    const r0 = D.r, clear = (n: number) => { const st = this.nodes.get(n)!.st; return st ? this.stations.get(st)!.len / 2 + 15 : 20; }, a0 = clear(e.a), b0 = e.len - clear(e.b); if (b0 - a0 < r0 * 0.6) return bad('Voie trop courte ici : éloigne-toi des gares et des bifurcations');
+    if (!e) return bad(mode === 'rail' ? tr`Rapproche-toi d’une voie de train` : mode === 'metro' ? tr`Rapproche-toi d’une voie de métro` : tr`Rapproche-toi d’une voie de tram`);
+    const r0 = D.r, clear = (n: number) => { const st = this.nodes.get(n)!.st; return st ? this.stations.get(st)!.len / 2 + 15 : 20; }, a0 = clear(e.a), b0 = e.len - clear(e.b); if (b0 - a0 < r0 * 0.6) return bad(tr`Voie trop courte ici : éloigne-toi des gares et des bifurcations`);
     const s = clamp(q.s, a0 + Math.min(r0, (b0 - a0) / 2), b0 - Math.min(r0, (b0 - a0) / 2)), Q = at(e.pts, e.cum, s), sg = Math.sign(Math.cos(Q.a) * (y - Q.y) - Math.sin(Q.a) * (x - Q.x)) || 1, nx = -Math.sin(Q.a) * sg, ny = Math.cos(Q.a) * sg;
     const h = Math.max(r0 + D.len, Math.min(1500, Math.abs((x - Q.x) * nx + (y - Q.y) * ny))), gx = Q.x + nx * r0, gy = Q.y + ny * r0, X = Q.x + nx * h, Y = Q.y + ny * h, js: [number, number][] = [], curves: Flat[] = [];
     for (const g of [-1, 1]) {
       const sj = s + g * r0; if (sj < a0 - 1 || sj > b0 + 1) continue; const J = at(e.pts, e.cum, sj), c = 0.55 * r0, tx = -g * Math.cos(J.a), ty = -g * Math.sin(J.a), P = [[J.x, J.y], [J.x + tx * c, J.y + ty * c], [gx - nx * c, gy - ny * c], [gx, gy]], z: Flat = [];
       for (let i = 0; i <= 14; i++) { const t = i / 14, u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; z.push(k.reduce((v, w, j) => v + w * P[j][0], 0), k.reduce((v, w, j) => v + w * P[j][1], 0)); } js.push([J.x, J.y]); curves.push(z);
     }
-    if (!js.length) return bad('Voie trop courte ici : éloigne-toi des gares et des bifurcations');
+    if (!js.length) return bad(tr`Voie trop courte ici : éloigne-toi des gares et des bifurcations`);
     const yard = [gx, gy, X, Y], H = this.terrain.r.half, wet = [0, 0.35, 0.7, 1].some((t) => this.terrain.isWater(gx + (X - gx) * t, gy + (Y - gy) * t)), hit = [...this.edges.values()].some((f) => f !== e && !(f.struct[0]?.[2] === 'tunnel') && [0.4, 0.7, 1].some((t) => nearestOn(f.pts, gx + (X - gx) * t, gy + (Y - gy) * t).d < 12));
     const km = (hyp(X - gx, Y - gy) + 1.6 * r0 * js.length) / 1000, cost = (D.base + slots * D.slot + bays * D.bay + km * KINDS[mode === 'rail' ? 'rail' : mode].cost1 + this.terrain.dens(X, Y) * slots * 0.00012) * 1e6;
-    return { x: X, y: Y, gx, gy, a: Math.atan2(ny, nx), edge: e.id, js, curves, yard, mode, cost, error: Math.max(Math.abs(X), Math.abs(Y)) > H ? 'Hors de la région' : wet ? 'Impossible sur l’eau' : hit ? 'Une autre voie passe ici' : null };
+    return { x: X, y: Y, gx, gy, a: Math.atan2(ny, nx), edge: e.id, js, curves, yard, mode, cost, error: Math.max(Math.abs(X), Math.abs(Y)) > H ? tr`Hors de la région` : wet ? tr`Impossible sur l’eau` : hit ? tr`Une autre voie passe ici` : null };
   }
   addDepot(p: DepotPlan, slots: number, bays: number): Station {
     const e = this.edges.get(p.edge)!, D = DEPOT[p.mode], kind: TrackKind = p.mode === 'rail' ? 'rail' : p.mode, o = { kind, tracks: 1, elec: e.elec, sig: 1, struct: [], imported: false, spur: true }, L = (q: Flat): Seg<number>[] => { const c = cumul(q); return [[0, c[c.length - 1], D.v]]; };
@@ -308,7 +309,7 @@ export class Network {
     this.edge(g.id, d.id, p.yard.slice(), { ...o, speeds: L(p.yard) });
     const s = this.mkStation(d.id, '', p.mode, Math.max(2, slots), D.len); s.depot = slots; s.bays = bays; s.name = this.depotName(p.x, p.y); this.touch(); return s;
   }
-  private depotName(x: number, y: number) { const b = nameAt(this.terrain.r.places, x, y), n = /^[AEIOUYÉÈÊÀÂÎÔH]/i.test(b) ? `Dépôt d’${b}` : `Dépôt de ${b}`.replace('de Le ', 'du ').replace('de Les ', 'des '), used = new Set([...this.stations.values()].map((s) => s.name)); let i = 2, q = n; while (used.has(q)) q = `${n} ${i++}`; return q; }
+  private depotName(x: number, y: number) { const b = nameAt(this.terrain.r.places, x, y), n = tr`Dépôt ${de(b)}`, used = new Set([...this.stations.values()].map((s) => s.name)); let i = 2, q = n; while (used.has(q)) q = `${n} ${i++}`; return q; }
 
   private speedSegs(p: Flat, c: number[], kind: TrackKind): Seg<number>[] {
     const K = KINDS[kind], o: Seg<number>[] = [], n = c.length;
@@ -392,9 +393,10 @@ export class Network {
     const r = this.terrain.r; let real = '', bd = r.grand ? 1500 : mode === 'tram' ? 80 : 250; if (mode) for (const s of r.real.stations) { const q = r.real.nodes[s.node], d = hyp(q[0] - x, q[1] - y); if (s.mode === mode && d < bd) { bd = d; real = s.name; } }
     const base = real || nameAt(r.places, x, y), used = new Set([...this.stations.values()].map((s) => s.name));
     if (!used.has(base)) return base;
-    for (const s of ['Centre', 'Nord', 'Sud', 'Est', 'Ouest']) if (!used.has(`${base} ${s}`) ) {
+    const [C, N, S, E, O] = r.id?.startsWith('osm-') ? [tr`Centre##lieu`, tr`Nord##lieu`, tr`Sud##lieu`, tr`Est##lieu`, tr`Ouest##lieu`] : ['Centre', 'Nord', 'Sud', 'Est', 'Ouest']; // en France, les gares gardent un nom français
+    for (const s of [C, N, S, E, O]) if (!used.has(`${base} ${s}`) ) {
       const o = [...this.stations.values()].find((q) => q.name === base)!, dx = x - o.x, dy = y - o.y;
-      const dir = Math.abs(dy) > Math.abs(dx) ? (dy > 0 ? 'Nord' : 'Sud') : dx > 0 ? 'Est' : 'Ouest';
+      const dir = Math.abs(dy) > Math.abs(dx) ? (dy > 0 ? N : S) : dx > 0 ? E : O;
       return used.has(`${base} ${dir}`) ? `${base} ${s}` : `${base} ${dir}`;
     }
     let i = 2; while (used.has(`${base} ${i}`)) i++; return `${base} ${i}`;

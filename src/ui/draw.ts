@@ -1,4 +1,5 @@
 // Dessin du réseau, des gares, des dépôts, des étiquettes et des trains sur le canevas superposé.
+import { tr } from '../core/langue';
 import { DEPOT, GOODS, KINDS, slotsOf, TRAIN, UM_GAP } from '../core/catalog';
 import { reach } from '../core/fret';
 import { at, clamp, cumul, simplify, slice, type Flat } from '../core/geo';
@@ -71,8 +72,8 @@ export class Painter {
     if (v.layers.labels) this.labels(sim, c, v); this.kept = [];
     for (const q of v.cibles) { const x = c.sx(q.x), y = c.sy(q.y), w = v.anim ? (performance.now() / 1400) % 1 : 0.4; g.lineWidth = 3; g.strokeStyle = `rgba(232,150,0,${1 - w})`; g.beginPath(); g.arc(x, y, 13 + 22 * w, 0, 7); g.stroke(); g.strokeStyle = '#e08b1a'; g.fillStyle = 'rgba(255,194,51,.35)'; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill(); g.stroke(); this.tag(q.t, x + 22, y - 8, '#a35f00'); }
     if (v.stationGhost) { const q = v.stationGhost; g.beginPath(); g.arc(c.sx(q.x), c.sy(q.y), 9, 0, 7); g.fillStyle = q.ok ? 'rgba(255,255,255,.95)' : 'rgba(209,56,46,.4)'; g.fill(); g.lineWidth = 3; g.strokeStyle = q.ok ? '#1c6fb0' : '#d1382e'; g.stroke(); }
-    if (v.ray) { const r = v.ray, x0 = c.sx(r.x0), y0 = c.sy(r.y0), x1 = c.sx(r.x1), y1 = c.sy(r.y1), l = Math.hypot(x1 - x0, y1 - y0) || 1, f = 4000 / l; g.setLineDash([9, 7]); g.lineWidth = 1.4; g.strokeStyle = 'rgba(28,111,176,.8)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); g.stroke(); g.setLineDash([]); this.tag(r.turn ? `${r.turn > 0 ? 'à gauche' : 'à droite'} ${Math.abs(r.turn)}°` : 'tout droit', x1 + 14, y1 - 14, '#1c6fb0'); }
-    if (v.cursor) { g.beginPath(); g.arc(c.sx(v.cursor.x), c.sy(v.cursor.y), v.cursor.on || v.cursor.real ? 8 : 4, 0, 7); g.lineWidth = 2.5; g.strokeStyle = v.cursor.on || v.cursor.real ? '#e08b1a' : n > 0.5 ? '#fff' : INK; g.stroke(); if (v.cursor.real) this.tag('sur la ligne réelle', c.sx(v.cursor.x) + 14, c.sy(v.cursor.y) - 14, '#b56c0c'); }
+    if (v.ray) { const r = v.ray, x0 = c.sx(r.x0), y0 = c.sy(r.y0), x1 = c.sx(r.x1), y1 = c.sy(r.y1), l = Math.hypot(x1 - x0, y1 - y0) || 1, f = 4000 / l; g.setLineDash([9, 7]); g.lineWidth = 1.4; g.strokeStyle = 'rgba(28,111,176,.8)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); g.stroke(); g.setLineDash([]); this.tag(r.turn ? `${r.turn > 0 ? tr`à gauche` : tr`à droite`} ${Math.abs(r.turn)}°` : tr`tout droit`, x1 + 14, y1 - 14, '#1c6fb0'); }
+    if (v.cursor) { g.beginPath(); g.arc(c.sx(v.cursor.x), c.sy(v.cursor.y), v.cursor.on || v.cursor.real ? 8 : 4, 0, 7); g.lineWidth = 2.5; g.strokeStyle = v.cursor.on || v.cursor.real ? '#e08b1a' : n > 0.5 ? '#fff' : INK; g.stroke(); if (v.cursor.real) this.tag(tr`sur la ligne réelle`, c.sx(v.cursor.x) + 14, c.sy(v.cursor.y) - 14, '#b56c0c'); }
   }
   private tag(s: string, x: number, y: number, col: string) { const g = this.g, f = `650 ${tx(12.5)}px ${FONT}`, w = this.width(s, f); g.fillStyle = col; g.beginPath(); g.roundRect(x - 7, y - 13, w + 14, 19, 5); g.fill(); g.font = f; g.fillStyle = '#fff'; g.fillText(s, x, y + 1); }
 
@@ -223,7 +224,7 @@ export class Painter {
     if (c.k < 0.03) return; const g = this.g; for (const l of sim.net.links) {
       const a = sim.net.stations.get(l.a), b = sim.net.stations.get(l.b); if (!a || !b) continue; const x0 = c.sx(a.x), y0 = c.sy(a.y), x1 = c.sx(b.x), y1 = c.sy(b.y); if (Math.max(x0, x1) < 0 || Math.max(y0, y1) < 0 || Math.min(x0, x1) > c.w || Math.min(y0, y1) > c.h) continue; const w = Math.min(9, Math.max(4, 3.4 * c.k));
       g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineWidth = w + 3; g.strokeStyle = 'rgba(23,35,59,.75)'; g.stroke(); g.lineWidth = w; g.strokeStyle = '#fff'; g.stroke(); g.setLineDash([2, w + 2]); g.lineWidth = w * 0.45; g.strokeStyle = '#1c5f9e'; g.stroke(); g.setLineDash([]);
-      if (c.k > 0.12 && Math.hypot(x1 - x0, y1 - y0) > 60) this.tag(`${Math.round(sim.net.gap(l.a, l.b) / 80 + 1)} min à pied`, (x0 + x1) / 2 - 34, (y0 + y1) / 2 + 3, '#1c5f9e');
+      if (c.k > 0.12 && Math.hypot(x1 - x0, y1 - y0) > 60) this.tag(tr`${Math.round(sim.net.gap(l.a, l.b) / 80 + 1)} min à pied`, (x0 + x1) / 2 - 34, (y0 + y1) / 2 + 3, '#1c5f9e');
     }
   }
   private stations(sim: Sim, c: Camera, v: View) {

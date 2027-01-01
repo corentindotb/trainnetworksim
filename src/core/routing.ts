@@ -1,4 +1,5 @@
 // Itinéraires des lignes : plus court chemin, profil de vitesse, éléments de signalisation.
+import { tr } from './langue';
 import type { TrainType } from './catalog';
 import { KINDS } from './catalog';
 import { limitOf, shut } from './chantier';
@@ -45,12 +46,12 @@ export type PathError = { from: number; to: number; why: string };
 export function buildPath(net: Network, stops: number[], t: TrainType, soon = false): Path | PathError {
   const legs: Leg[] = [], out: Stop[] = []; let s = 0, inE = 0;
   for (let i = 0; i < stops.length; i++) {
-    const st = net.stations.get(stops[i]); if (!st) return { from: stops[i], to: stops[i], why: 'Gare supprimée' };
+    const st = net.stations.get(stops[i]); if (!st) return { from: stops[i], to: stops[i], why: tr`Gare supprimée` };
     out.push({ st: st.id, s, rev: false });
     if (i === stops.length - 1) break;
-    const nx = net.stations.get(stops[i + 1]); if (!nx) return { from: st.id, to: stops[i + 1], why: 'Gare supprimée' };
+    const nx = net.stations.get(stops[i + 1]); if (!nx) return { from: st.id, to: stops[i + 1], why: tr`Gare supprimée` };
     const r = route(net, st.node, nx.node, inE, t, soon);
-    if (!r) return { from: st.id, to: nx.id, why: `Pas de voie utilisable entre ${st.name} et ${nx.name}. Si le train doit rebrousser, ajoute la gare intermédiaire ; vérifie aussi la caténaire${net.terrain.r.grand && t.v < 250 ? ', et que le trajet n’emprunte pas une ligne à grande vitesse, réservée aux trains à 250 km/h et plus' : ''}` };
+    if (!r) return { from: st.id, to: nx.id, why: tr`Pas de voie utilisable entre ${st.name} et ${nx.name}. Si le train doit rebrousser, ajoute la gare intermédiaire ; vérifie aussi la caténaire${net.terrain.r.grand && t.v < 250 ? tr`, et que le trajet n’emprunte pas une ligne à grande vitesse, réservée aux trains à 250 km/h et plus` : ''}` };
     if (inE && (r[0].e === inE || !net.smooth(net.edges.get(inE)!, net.edges.get(r[0].e)!, st.node))) out[i].rev = true;
     for (const q of r) { const L = net.edges.get(q.e)!.len; legs.push({ ...q, s0: s, s1: s + L }); s += L; }
     inE = r[r.length - 1].e;

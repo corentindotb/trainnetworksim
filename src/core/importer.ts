@@ -2,6 +2,7 @@
 //  - les innombrables voies parallèles d'OpenStreetMap sont fusionnées en un graphe
 //    simple (une arête = une ligne à 1 ou 2 voies) par rastérisation puis squelettisation ;
 //  - la grille de population est agrégée en zones de demande.
+import { tr } from './langue';
 import { at, cumul, flatLen, hyp, nearestOn, radius3, resample, SegGrid, simplify, slice, type Flat } from './geo';
 import type { Mode, RawRegion, RealEdge, RealNetwork, RealStation, Region, Zone } from './region';
 
@@ -289,7 +290,7 @@ export function buildZones(raw: RawRegion): Zone[] {
 }
 
 export function nameAt(places: RawRegion['places'], x: number, y: number): string {
-  let b = Infinity, n = 'Lieu-dit';
+  let b = Infinity, n = tr`Lieu-dit`;
   // portée relative : un hameau ne l'emporte que tout près
   for (const [nm, px, py, r] of places) { const d = hyp(px - x, py - y) * [0.8, 0.8, 1, 0.75, 2.6][r]; if (d < b) { b = d; n = nm; } }
   return n;

@@ -1,4 +1,5 @@
 // Conduite : le joueur tient le manipulateur d'un de ses trains, le reste du réseau continue de tourner tout seul.
+import { nombre, tr } from './langue';
 import type { TrainType } from './catalog';
 import { vmaxAt, type Body, type Env, type Path } from './routing';
 
@@ -39,12 +40,12 @@ const moy = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length
 export const ETOILES_CONDUITE = [60, 78, 90];
 /** Note d'un trajet, sur 100. */
 export function bilan(C: Conduite): BilanConduite {
-  const e = moy(C.arrets.map((q) => Math.abs(q.ecart))), r = C.arrets.map((q) => Math.max(0, q.retard - C.base)), pire = Math.max(0, ...r), f = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+  const e = moy(C.arrets.map((q) => Math.abs(q.ecart))), r = C.arrets.map((q) => Math.max(0, q.retard - C.base)), pire = Math.max(0, ...r), f = (n: number) => nombre(n, 1);
   const notes: Note[] = [
-    { nom: 'Ponctualité', sur: 40, pts: 40 * lim(moy(r.map((x) => lim(1 - (x - 30) / 210)))), mot: pire < 60 ? 'à l’heure partout' : `jusqu’à ${Math.round(pire / 60)} min perdues` },
-    { nom: 'Arrêts à quai', sur: 30, pts: 30 * lim(moy(C.arrets.map((q) => lim(1.1 - Math.abs(q.ecart) / 10)))), mot: `${f(e)} m du repère en moyenne` },
-    { nom: 'Sécurité', sur: 20, pts: 20 * lim(1 - 0.35 * C.urgs - C.vite / 90), mot: C.urgs ? `${C.urgs} freinage${C.urgs > 1 ? 's' : ''} d’urgence` : C.vite > 5 ? `${Math.round(C.vite)} s au-dessus de la limite` : 'aucun écart' },
-    { nom: 'Confort', sur: 10, pts: 10 * lim(1 - C.rude / 20), mot: C.rude > 3 ? `${Math.round(C.rude)} s de freinage appuyé` : 'conduite souple' },
+    { nom: tr`Ponctualité`, sur: 40, pts: 40 * lim(moy(r.map((x) => lim(1 - (x - 30) / 210)))), mot: pire < 60 ? tr`à l’heure partout` : tr`jusqu’à ${Math.round(pire / 60)} min perdues` },
+    { nom: tr`Arrêts à quai`, sur: 30, pts: 30 * lim(moy(C.arrets.map((q) => lim(1.1 - Math.abs(q.ecart) / 10)))), mot: tr`${f(e)} m du repère en moyenne` },
+    { nom: tr`Sécurité`, sur: 20, pts: 20 * lim(1 - 0.35 * C.urgs - C.vite / 90), mot: C.urgs ? tr`${C.urgs} freinage${C.urgs > 1 ? 's' : ''} d’urgence` : C.vite > 5 ? tr`${Math.round(C.vite)} s au-dessus de la limite` : tr`aucun écart` },
+    { nom: tr`Confort`, sur: 10, pts: 10 * lim(1 - C.rude / 20), mot: C.rude > 3 ? tr`${Math.round(C.rude)} s de freinage appuyé` : tr`conduite souple` },
   ]; for (const n of notes) n.pts = Math.round(C.arrets.length ? n.pts : 0);
   const total = notes.reduce((a, n) => a + n.pts, 0); return { notes, total, etoiles: ETOILES_CONDUITE.filter((x) => total >= x).length };
 }

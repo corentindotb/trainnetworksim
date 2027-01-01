@@ -1,5 +1,6 @@
 // Fond du menu : la France de nuit. Le vrai réseau, les villes éclairées, et les trains comme des points de lumière.
 // La caméra vole jusqu'à la région choisie, dont le réseau détaillé apparaît alors.
+import { de, mot, tr } from '../core/langue';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Projection, simplify, type Flat } from '../core/geo';
 import type { Region } from '../core/region';
@@ -81,5 +82,5 @@ export function Nuit({ r, vise, cadre, villes, choisir, sombre }: { r: Region | 
     }; raf = requestAnimationFrame(boucle);
     return () => { mort = true; cancelAnimationFrame(raf); o.disconnect(); };
   }, []);
-  return <div class={`nuit${sombre ? ' sombre' : ''}${pret ? ' pret' : ''}`}><canvas ref={ref} role="img" aria-label={r && vise ? `Réseau de ${r.name}, de nuit` : 'Le réseau ferré français, de nuit'} /><i class="ecran" /><i class="ecran grain" style={{ backgroundImage: bruit() }} />{villes && choisir && <div class={`villes${vise ? ' loin' : ''}`} ref={lab}>{villes.map((m) => <button key={m.id} data-id={m.id} tabIndex={-1} aria-hidden="true" onClick={() => choisir(m.id)}>{m.name}</button>)}</div>}</div>;
+  return <div class={`nuit${sombre ? ' sombre' : ''}${pret ? ' pret' : ''}`}><canvas ref={ref} role="img" aria-label={r && vise ? tr`Réseau ${de(mot(r.name))}, de nuit` : tr`Le réseau ferré français, de nuit`} /><i class="ecran" /><i class="ecran grain" style={{ backgroundImage: bruit() }} />{villes && choisir && <div class={`villes${vise ? ' loin' : ''}`} ref={lab}>{villes.map((m) => <button key={m.id} data-id={m.id} tabIndex={-1} aria-hidden="true" onClick={() => choisir(m.id)}>{m.name}</button>)}</div>}</div>;
 }

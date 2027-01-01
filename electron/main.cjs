@@ -60,6 +60,8 @@ ipcMain.handle('read', (_, id) => fs.readFile(safe(id), 'utf8'));
 ipcMain.handle('remove', async (_, id) => { await fs.rm(safe(id), { force: true }); await fs.rm(safe(id).replace(/\.json$/, '.meta.json'), { force: true }); });
 ipcMain.handle('quit', () => app.quit());
 ipcMain.on('version', (e) => { e.returnValue = app.getVersion(); });
+ipcMain.on('langues', (e) => { e.returnValue = app.getPreferredSystemLanguages(); }); // dans l'ordre choisi sous Windows
+ipcMain.on('relancer', () => win?.webContents.reload()); // changement de langue
 ipcMain.handle('fullscreen', (_, v) => win.setFullScreen(v));
 
 // ───────── Mise à jour ─────────
@@ -68,10 +70,10 @@ const web = (url, o) => net.fetch(url, { ...o, headers: { 'User-Agent': `GrandRe
 ipcMain.handle('checkUpdate', async () => { const { update, file, error } = await maj.check(web, app.getVersion(), !!process.env.PORTABLE_EXECUTABLE_FILE); found = file ?? null; return { update, error }; });
 ipcMain.handle('installUpdate', async () => {
   if (process.env.PORTABLE_EXECUTABLE_FILE) { await shell.openExternal(maj.PAGE); return null; }
-  if (busy) return null; if (!found) return 'Cherche d’abord une mise à jour.'; busy = true;
+  if (busy) return null; if (!found) return 'rien'; busy = true;
   try {
     const exe = await maj.download(web, found, path.join(app.getPath('temp'), 'GrandReseau-mise-a-jour'), (p) => win?.webContents.send('progress', p));
     last = () => maj.install(exe); // une fois la partie en cours enregistrée et la fenêtre fermée
     app.quit(); return null;
-  } catch (e) { return `Mise à jour impossible : ${e.message}. La version actuelle reste en place.`; } finally { busy = false; }
+  } catch (e) { return e.message; } // un des codes de maj.cjs, ou l'erreur du système finally { busy = false; }
 });

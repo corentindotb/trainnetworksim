@@ -1,3 +1,4 @@
+import { mot, nombre, tr } from '../core/langue';
 import { DEPOT, KINDS, LINE_COLORS, slotsOf, STATION, TRAIN, type TrackKind, depotMax } from '../core/catalog';
 import type { Carte } from '../core/analyse';
 import { angDiff, at, Projection } from '../core/geo';
@@ -46,10 +47,10 @@ export class Game {
   private subs = new Set<() => void>(); private base!: Basemap; private paint!: Painter; private raf = 0; private last = 0; private lastDay = 0; private box!: HTMLElement; private cv!: HTMLCanvasElement; private ro!: ResizeObserver; private moveDirty = false; private mouse = { x: 0, y: 0, in: false }; private keys = new Map<string, [number, number]>(); private off: (() => void)[] = []; private acc = 0;
 
   constructor(readonly region: Region, readonly sim: Sim, save?: SaveMeta) {
-    this.img = save?.img; this.saveId = save?.id ?? `p-${Date.now()}`; this.saveName = save?.name ?? region.name; this.lastDay = sim.day; if (save) this.panel = null;
+    this.img = save?.img; this.saveId = save?.id ?? `p-${Date.now()}`; this.saveName = save?.name ?? mot(region.name); this.lastDay = sim.day; if (save) this.panel = null;
     this.layers.ghost = !!sim.car || ![...sim.net.edges.values()].some((e) => e.imported);
     if (save) this.guide = guideDe(save.id);
-    if (sim.car) { if (!save) { this.saveId = idCarriere(region.id); this.saveName = compagnie()?.nom ?? region.name; this.panel = 'carriere'; } this.track = { ...this.track, tracks: 1, elec: sim.car.lic.includes('ter') }; this.line.type = sim.autorise([this.line.type]); sim.onEtape = (e) => { this.gains.push(...e.map((q) => ({ titre: 'Étape franchie', text: q.text, detail: `Une étoile et ${eur(q.prime)} de prime` }))); this.emit(); }; }
+    if (sim.car) { if (!save) { this.saveId = idCarriere(region.id); this.saveName = compagnie()?.nom ?? mot(region.name); this.panel = 'carriere'; } this.track = { ...this.track, tracks: 1, elec: sim.car.lic.includes('ter') }; this.line.type = sim.autorise([this.line.type]); sim.onEtape = (e) => { this.gains.push(...e.map((q) => ({ titre: tr`Étape franchie`, text: q.text, detail: tr`Une étoile et ${eur(q.prime)} de prime` }))); this.emit(); }; }
     sim.onGameOver = () => { jouer('gong', { v: 0.9 }); this.setSpeed(0); this.emit(); }; sim.onDefi = () => { jouer('gong', { v: 0.9 }); this.setSpeed(0); this.emit(); }; if (sim.defi && !save) this.panel = 'objectifs';
   }
   on(f: () => void) { this.subs.add(f); return () => { this.subs.delete(f); }; }
@@ -59,7 +60,7 @@ export class Game {
   private taille = () => {};
   mount(box: HTMLElement) {
     musique('jeu');
-    this.box = box; const m = document.createElement('div'); m.className = 'fond'; this.cv = document.createElement('canvas'); this.cv.className = 'reseau'; this.cv.tabIndex = 0; this.cv.setAttribute('aria-label', 'Carte du réseau'); box.append(m, this.cv);
+    this.box = box; const m = document.createElement('div'); m.className = 'fond'; this.cv = document.createElement('canvas'); this.cv.className = 'reseau'; this.cv.tabIndex = 0; this.cv.setAttribute('aria-label', tr`Carte du réseau`); box.append(m, this.cv);
     this.base = new Basemap(m, this.region, new Projection(this.region.lon, this.region.lat)); this.paint = new Painter(this.cv.getContext('2d')!, this.region);
     const size = (this.taille = () => { const w = box.clientWidth, h = box.clientHeight, d = Math.min(2, devicePixelRatio); this.cam.w = w; this.cam.h = h; this.cv.width = w * d; this.cv.height = h * d; this.paint.g.setTransform(d, 0, 0, d, 0, 0); this.base.resize(); });
     size(); this.cam.setup(this.region.half, this.region.grand ? 1.35 : 2.2); this.line.omni = !this.region.grand;
@@ -84,7 +85,7 @@ export class Game {
       this.played += dt; const every = settings.auto === 'jour' ? 0 : settings.auto === 'non' ? Infinity : +settings.auto * 60;
       if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } if (this.sim.day !== this.lastDay) { const mois = this.sim.hist[this.sim.hist.length - 1], now = performance.now(); if (mois && Object.values(mois.led).reduce((a, x) => a + x, 0) > 0 && now - this.tinte > 20000) { this.tinte = now; jouer('piece', { v: 0.5 }); } noter(this.sim.defi, this.sim.day); this.gains.push(...inscrire(this.region.id, this.sim), ...consigner(this.saveId, this.saveName, this.sim)); } this.lastDay = this.sim.day;
     }
-    if (settings.anim) this.clock += dt; this.ecoute.tic(dt); if (this.gains.length !== this.annonces) { if (this.gains.length > this.annonces) jouer(this.gains[this.gains.length - 1].titre.startsWith('Succès') ? 'succes' : 'etoile', { v: 0.9 }); this.annonces = this.gains.length; }
+    if (settings.anim) this.clock += dt; this.ecoute.tic(dt); if (this.gains.length !== this.annonces) { if (this.gains.length > this.annonces) jouer(this.gains[this.gains.length - 1].titre.startsWith(tr`Succès`) ? 'succes' : 'etoile', { v: 0.9 }); this.annonces = this.gains.length; }
     const v = 700 * dt; if (this.bord) this.accompagne(dt); else if (this.keys.size) { let x = 0, y = 0; for (const [a, b] of new Set(this.keys.values())) { x += a; y += b; } this.cam.pan(x * v, y * v); }
     if (this.follow && this.sel?.t === 'train') { const f = this.sim.trains.find((q) => q.id === this.sel!.id), t = f && this.sim.leader(f), p = t && t.st !== 'depot' && this.sim.pos(t, 0); if (p) this.cam.follow(p.x, p.y); }
     if (!this.bord) this.cam.tick(dt); if (this.moveDirty) { this.moveDirty = false; this.point(); }
@@ -111,7 +112,7 @@ export class Game {
   monter(id: number) { if (!this.bord) this.avant = { x: this.cam.x, y: this.cam.y, k: this.cam.k, speed: this.speed }; this.bord = id; this.regard = 1; this.follow = false; this.setTool('select'); this.sel = null; this.panel = null; this.carte = null; if (this.speed === 0 || this.speed > 2) this.setSpeed(this.speed ? 2 : 1); this.emit(); }
   descendre() { this.sim.lacher(); this.bord = 0; this.saute = false; this.keys.clear(); const a = this.avant; this.avant = null; if (a) this.cam.goto(this.cam.x, this.cam.y, Math.max(a.k, 0.02)); this.emit(); }
   /** Passe au train en service suivant, sur tout le réseau. */
-  suivant(d: 1 | -1) { const T = this.sim.trains.filter((t) => t.st !== 'depot' && t.st !== 'um' && t.dir < 2), i = T.findIndex((t) => t.id === this.bord); if (!T.length) return this.toast('Aucun train en service', true); this.monter(T[(i + d + T.length) % T.length].id); }
+  suivant(d: 1 | -1) { const T = this.sim.trains.filter((t) => t.st !== 'depot' && t.st !== 'um' && t.dir < 2), i = T.findIndex((t) => t.id === this.bord); if (!T.length) return this.toast(tr`Aucun train en service`, true); this.monter(T[(i + d + T.length) % T.length].id); }
   conduire(id: number) { const e = this.sim.conduire(id); if (e) return this.toast(e, true); if (this.bord !== this.sim.cond!.id) this.monter(this.sim.cond!.id); this.allure = 1; if (!this.speed || this.speed > 1) this.setSpeed(1); this.emit(); }
   portes() { const e = this.sim.portes(); if (e) this.toast(e, true); this.emit(); }
 
@@ -120,7 +121,7 @@ export class Game {
   /** Poignées de la voie en cours de retouche, à leur position actuelle. */
   grips(): [number, number][] { const e = this.edit && this.sim.net.edges.get(this.edit.id); if (!e) return []; return this.sim.net.handles(e).map((s, i) => { const q = at(e.pts, e.cum, s), m = this.edit!.moves.get(i); return [q.x + (m?.[0] ?? 0), q.y + (m?.[1] ?? 0)]; }); }
   startEdit(id: number) { this.setTool('reshape'); this.edit = { id, own: new Map(), moves: new Map(), r: null, on: -1 }; const e = this.sim.net.edges.get(id)!; this.cam.fit(Math.min(e.pts[0], e.pts[e.pts.length - 2]), Math.min(e.pts[1], e.pts[e.pts.length - 1]), Math.max(e.pts[0], e.pts[e.pts.length - 2]), Math.max(e.pts[1], e.pts[e.pts.length - 1])); this.emit(); }
-  endEdit(ok: boolean) { const E = this.edit; if (ok && E?.r) { const e = this.sim.reshape(E.r); if (e) return this.toast(e, true); this.toast('Voie déplacée'); } this.setTool('select'); if (E && this.sim.net.edges.has(E.id)) this.select({ t: 'edge', id: E.id }); }
+  endEdit(ok: boolean) { const E = this.edit; if (ok && E?.r) { const e = this.sim.reshape(E.r); if (e) return this.toast(e, true); this.toast(tr`Voie déplacée`); } this.setTool('select'); if (E && this.sim.net.edges.has(E.id)) this.select({ t: 'edge', id: E.id }); }
   setSpeed(i: number) { if (i) this.lastSpeed = i; this.speed = i; this.emit(); }
   select(s: Sel, center = false) {
     if (this.bord) { if (s?.t === 'train') { const q = this.sim.trains.find((t) => t.id === s.id); if (q && !this.sim.cond) this.monter(this.sim.leader(q).id); } return; } this.sel = s; this.follow = false; if (s && this.panel) this.panel = null;
@@ -131,9 +132,9 @@ export class Game {
   replan() { const a = this.cursor && this.mouse.in ? [...this.anchors, this.cursor] : this.anchors; this.plan = a.length > 1 ? this.sim.net.plan(a, this.track) : null; }
   build() {
     if (this.anchors.length < 2) return; const p = this.sim.net.plan(this.anchors, this.track), e = this.sim.buildTrack(p);
-    if (e) this.toast(e, true); else { this.moveDirty = true; jouer('gravier', { v: 0.6 }); this.toast(`Voie construite : ${(p.len / 1000).toFixed(1).replace('.', ',')} km`, false, 'metal'); this.anchors = []; this.plan = null; } this.emit();
+    if (e) this.toast(e, true); else { this.moveDirty = true; jouer('gravier', { v: 0.6 }); this.toast(tr`Voie construite : ${nombre(p.len / 1000, 1, 1)} km`, false, 'metal'); this.anchors = []; this.plan = null; } this.emit();
   }
-  undo() { if (this.tool === 'track' && this.anchors.length) { this.anchors.pop(); this.replan(); } else { const l = this.sim.undoLast(); this.toast(l ? `Annulé : ${l}` : 'Rien à annuler'); if (this.sel && this.sel.t !== 'train' && this.sel.t !== 'line') this.sel = null; } this.emit(); }
+  undo() { if (this.tool === 'track' && this.anchors.length) { this.anchors.pop(); this.replan(); } else { const l = this.sim.undoLast(); this.toast(l ? tr`Annulé : ${l}` : tr`Rien à annuler`); if (this.sel && this.sel.t !== 'train' && this.sel.t !== 'line') this.sel = null; } this.emit(); }
 
   catalogue(pick = 0) { this.pickFor = pick; this.panel = 'fleet'; this.emit(); }
   show(p: Panel) { this.panel = this.panel === p ? null : p; this.emit(); }
@@ -144,7 +145,7 @@ export class Game {
     p.els.forEach((e, i) => { if (e.t !== 'p' || i > last) return; const s = this.sim.net.stations.get(e.key)!; if (p.stopEl.includes(i) || (T.modes.includes(s.mode) && s.len >= T.len - 5 && !!T.fret === (s.site !== undefined))) if (out[out.length - 1] !== s.id) out.push(s.id); }); this.lineStops = out;
   }
   finishLine() {
-    if (this.lineStops.length < 2 || this.lineErr) return this.toast(this.lineErr || 'Choisis au moins deux gares', true);
+    if (this.lineStops.length < 2 || this.lineErr) return this.toast(this.lineErr || tr`Choisis au moins deux gares`, true);
     const ed = this.line.edit && this.sim.lines.get(this.line.edit), stops = this.lineStops.slice(); let id: number;
     if (ed) { this.sim.updateLine(ed, { stops }); id = ed.id; }
     else { const used = [...this.sim.lines.values()].map((l) => l.color), l = this.sim.addLine(stops, this.line.type, LINE_COLORS.find((c) => !used.includes(c)) ?? LINE_COLORS[this.sim.lines.size % LINE_COLORS.length]); id = l.id; }
@@ -154,8 +155,8 @@ export class Game {
 
   /** Dépôt placé tout seul près d'un terminus de la ligne, si l'endroit s'y prête. */
   autoDepot(id: number) {
-    const l = this.sim.lines.get(id)!, n = Math.min(depotMax(this.region.grand), Math.max(4, Math.ceil(this.sim.needed(l) * slotsOf(TRAIN[l.type]) * 1.25))), p = this.sim.suggestDepot(l, n, this.sim.opt.usure ? 1 : 0); if (!p) return this.toast('Aucun emplacement libre le long de la ligne : place le dépôt à la main', true);
-    const r = this.sim.buildDepot(p, n, this.sim.opt.usure ? 1 : 0); if (typeof r === 'string') return this.toast(r, true); this.sim.updateLine(l, { depot: r.id }); this.toast(`${r.name} construit : ${n} places`); this.cam.goto(r.x, r.y, 0.6); this.emit();
+    const l = this.sim.lines.get(id)!, n = Math.min(depotMax(this.region.grand), Math.max(4, Math.ceil(this.sim.needed(l) * slotsOf(TRAIN[l.type]) * 1.25))), p = this.sim.suggestDepot(l, n, this.sim.opt.usure ? 1 : 0); if (!p) return this.toast(tr`Aucun emplacement libre le long de la ligne : place le dépôt à la main`, true);
+    const r = this.sim.buildDepot(p, n, this.sim.opt.usure ? 1 : 0); if (typeof r === 'string') return this.toast(r, true); this.sim.updateLine(l, { depot: r.id }); this.toast(tr`${r.name} construit : ${n} places`); this.cam.goto(r.x, r.y, 0.6); this.emit();
   }
 
   // ───────── Souris et clavier ─────────
@@ -169,7 +170,7 @@ export class Game {
     if (this.tool === 'track') { this.cursor = this.aim(wx, wy); this.replan(); }
     else if (this.tool === 'depot') { const D = this.depot; this.cursor = { x: wx, y: wy, snap: null }; this.depotPlan = net.planDepot(wx, wy, D.mode, D.slots, D.bays); if (this.depotPlan.cost) this.depotPlan.cost = this.sim.net_(this.depotPlan.cost); }
     else if (this.tool === 'reshape') { this.cursor = null; const G = this.grips(), i = G.findIndex(([gx, gy]) => Math.hypot(c.sx(gx) - x, c.sy(gy) - y) < 15); if (this.edit) this.edit.on = i; this.cv.style.cursor = i >= 0 ? 'grab' : 'default'; return; }
-    else if (this.tool === 'station') { const S = this.station; this.cursor = net.snap(wx, wy, 18 / c.k, S.mode); const a = this.cursor; this.deep = net.deepAt(a); const busy = a.snap?.t === 'node' && net.nodes.get(a.snap.id)!.st; const site = S.fret ? this.sim.siteAt(a.x, a.y) : null; this.stationWhy = busy ? 'Emplacement déjà occupé.' : !a.snap && !(this.deep ?? this.under) && this.sim.terrain.isWater(a.x, a.y) ? 'Impossible de construire sur l’eau.' : S.fret && !site ? 'Vise dans l’un des cercles : le terminal doit être proche du site qu’il dessert.' : ''; this.stationInfo = this.stationWhy || Math.max(Math.abs(wx), Math.abs(wy)) > this.region.half ? null : { cost: this.sim.net_(net.stationCost(S.mode, S.platforms, S.len, a.x, a.y, !site && (this.deep ?? this.under)) + (site ? GANTRY : 0)), name: site ? site.name : net.stationName(a.x, a.y, S.mode), site: site?.id }; }
+    else if (this.tool === 'station') { const S = this.station; this.cursor = net.snap(wx, wy, 18 / c.k, S.mode); const a = this.cursor; this.deep = net.deepAt(a); const busy = a.snap?.t === 'node' && net.nodes.get(a.snap.id)!.st; const site = S.fret ? this.sim.siteAt(a.x, a.y) : null; this.stationWhy = busy ? tr`Emplacement déjà occupé.` : !a.snap && !(this.deep ?? this.under) && this.sim.terrain.isWater(a.x, a.y) ? tr`Impossible de construire sur l’eau.` : S.fret && !site ? tr`Vise dans l’un des cercles : le terminal doit être proche du site qu’il dessert.` : ''; this.stationInfo = this.stationWhy || Math.max(Math.abs(wx), Math.abs(wy)) > this.region.half ? null : { cost: this.sim.net_(net.stationCost(S.mode, S.platforms, S.len, a.x, a.y, !site && (this.deep ?? this.under)) + (site ? GANTRY : 0)), name: site ? site.name : net.stationName(a.x, a.y, S.mode), site: site?.id }; }
     else { this.cursor = null; const h = this.hit(x, y); this.hover = this.tool === 'line' && h?.t !== 'station' ? null : h; this.cv.style.cursor = this.hover ? 'pointer' : this.tool === 'select' ? 'grab' : 'crosshair'; return; }
     this.cv.style.cursor = 'crosshair';
   }
@@ -185,13 +186,13 @@ export class Game {
     E.moves = new Map(this.sim.net.handles(e).map((_, i): [number, [number, number]] => { const o = E.own.get(i); if (o) return [i, o]; let x = 0, y = 0, n = 0; E.own.forEach(([dx, dy], j) => { const w = [0, 0.62, 0.22, 0.05][Math.abs(i - j)] ?? 0; x += dx * w; y += dy * w; n += w; }); return [i, n > 1 ? [x / n, y / n] : [x, y]]; }).filter(([, m]) => m[0] || m[1])); E.r = this.sim.net.reshape(E.id, E.moves); }
   private click() {
     this.point(); const T = this.tool; if (T === 'reshape') return;
-    if (T === 'depot') { const p = this.depotPlan, D = this.depot; if (!p) return; if (p.error) return this.toast(p.error, true); const r = this.sim.buildDepot(this.sim.net.planDepot(this.cursor!.x, this.cursor!.y, D.mode, D.slots, D.bays), D.slots, D.bays); if (typeof r === 'string') return this.toast(r, true); this.toast(`${r.name} construit : ${D.slots} places`); this.setTool('select'); this.select({ t: 'station', id: r.id }); return; }
+    if (T === 'depot') { const p = this.depotPlan, D = this.depot; if (!p) return; if (p.error) return this.toast(p.error, true); const r = this.sim.buildDepot(this.sim.net.planDepot(this.cursor!.x, this.cursor!.y, D.mode, D.slots, D.bays), D.slots, D.bays); if (typeof r === 'string') return this.toast(r, true); this.toast(tr`${r.name} construit : ${D.slots} places`); this.setTool('select'); this.select({ t: 'station', id: r.id }); return; }
     if (T === 'select') { if (this.hover) jouer('clic', { v: 0.7 }); this.select(this.hover); return; }
     if (T === 'track') { const a = this.cursor!, l = this.anchors[this.anchors.length - 1]; if (l && Math.hypot(l.x - a.x, l.y - a.y) * this.cam.k < 6) { this.build(); return; } this.anchors.push(a); jouer('clic', { v: 0.7, vite: 0.8 }); this.replan(); this.emit(); return; }
-    if (T === 'station') { if (!this.stationInfo) return this.toast(this.stationWhy || 'Hors de la région', true); const r = this.sim.buildStation(this.cursor!, this.station.mode, this.station.platforms, this.station.len, this.under, this.stationInfo.site); typeof r === 'string' ? this.toast(r, true) : r.site !== undefined ? this.toast(`${r.name} construit`) : this.toast(`${STATION[r.mode].label} créé${r.mode === 'tram' ? '' : 'e'} : ${r.name}`); this.moveDirty = true; return; }
+    if (T === 'station') { if (!this.stationInfo) return this.toast(this.stationWhy || tr`Hors de la région`, true); const r = this.sim.buildStation(this.cursor!, this.station.mode, this.station.platforms, this.station.len, this.under, this.stationInfo.site); typeof r === 'string' ? this.toast(r, true) : r.site !== undefined ? this.toast(tr`${r.name} construit`) : this.toast(tr`${STATION[r.mode].label} créé${r.mode === 'tram' ? '' : 'e'} : ${r.name}`); this.moveDirty = true; return; }
     if (!this.hover) return;
     if (T === 'line') return this.pickLine(this.hover.id);
-    if (T === 'demolish' && (this.hover.t === 'edge' || this.hover.t === 'station')) { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast(`Démoli. ${ecrit(touche('annuler'))} pour annuler`, false, 'gravier'); this.hover = null; }
+    if (T === 'demolish' && (this.hover.t === 'edge' || this.hover.t === 'station')) { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast(tr`Démoli. ${ecrit(touche('annuler'))} pour annuler`, false, 'gravier'); this.hover = null; }
   }
   /** Ajoute une gare à la ligne en cours, ou retire la dernière ; le modèle suit : tramway, métro, train ou fret. */
   pickLine(id: number) {
@@ -218,8 +219,8 @@ export class Game {
       const C = this.bord && this.sim.cond?.phase !== 'fin' ? this.sim.cond : null, a = e.altKey ? null : acte(c, C ? 'conduite' : this.bord ? 'bord' : 'jeu'); if (a) e.preventDefault(); const neuf = !e.repeat;
       if (this.bord && k === 'Escape') { this.descendre(); return; }
       switch (a) {
-        case 'muet': if (neuf) { setSetting('muet', !settings.muet); this.toast(settings.muet ? 'Son coupé' : 'Son remis'); } return;
-        case 'morceau': if (neuf) { suivante(); const m = morceau(); if (m) this.toast(`Musique : ${m}`); } return;
+        case 'muet': if (neuf) { setSetting('muet', !settings.muet); this.toast(settings.muet ? tr`Son coupé` : tr`Son remis`); } return;
+        case 'morceau': if (neuf) { suivante(); const m = morceau(); if (m) this.toast(tr`Musique : ${m}`); } return;
         case 'photo': if (neuf) this.debutPhoto(); return;
         case 'pause': case 'halte': if (neuf) this.setSpeed(this.speed ? 0 : this.lastSpeed); return;
         case 'tirer': case 'freiner': this.sim.manier(C!.cran + (a === 'tirer' ? 1 : -1)); this.emit(); return;
@@ -261,7 +262,7 @@ export class Game {
   closeMenu() { this.menu = null; if (this.resume) this.speed = this.resume; this.resume = 0; this.emit(); }
   async save(auto = false): Promise<boolean> {
     const s = this.sim, km = [...s.net.edges.values()].reduce((q, e) => q + e.len, 0) / 1000;
-    const m: SaveMeta = { id: this.saveId, name: this.saveName, region: this.region.id, regionName: this.region.name, diff: s.diff.id, day: s.day, money: s.money, when: Date.now(), km: Math.round(km), lines: s.lines.size, pax: s.paxPrev, img: this.img, defi: s.defi ? DEFI[s.defi.id]?.name : undefined, car: s.car ? true : undefined }; this.gains.push(...inscrire(this.region.id, s), ...consigner(this.saveId, this.saveName, s));
-    try { await store.write(m.id, JSON.stringify(m), JSON.stringify(s.toJSON())); if (this.region.id.startsWith('osm-') && !this.savedAt) await store.write(this.region.id, null, JSON.stringify(this.region)); this.savedAt = Date.now(); this.unsaved = false; if (!auto) this.toast('Partie enregistrée'); return true; } catch (e) { this.toast(`Enregistrement impossible : ${(e as Error).message}`, true); return false; }
+    const m: SaveMeta = { id: this.saveId, name: this.saveName, region: this.region.id, regionName: this.region.name, diff: s.diff.id, day: s.day, money: s.money, when: Date.now(), km: Math.round(km), lines: s.lines.size, pax: s.paxPrev, img: this.img, defi: s.defi?.id, car: s.car ? true : undefined }; this.gains.push(...inscrire(this.region.id, s), ...consigner(this.saveId, this.saveName, s));
+    try { await store.write(m.id, JSON.stringify(m), JSON.stringify(s.toJSON())); if (this.region.id.startsWith('osm-') && !this.savedAt) await store.write(this.region.id, null, JSON.stringify(this.region)); this.savedAt = Date.now(); this.unsaved = false; if (!auto) this.toast(tr`Partie enregistrée`); return true; } catch (e) { this.toast(tr`Enregistrement impossible : ${(e as Error).message}`, true); return false; }
   }
 }

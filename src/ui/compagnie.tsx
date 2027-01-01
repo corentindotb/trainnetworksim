@@ -1,4 +1,5 @@
 // La compagnie du mode carrière : une seule à la fois, gardée d'une région à l'autre, en dehors des sauvegardes.
+import { tr } from '../core/langue';
 import { etoilesDe, fonder, gagnees, rang, type Compagnie } from '../core/carriere';
 import type { Livery } from '../core/catalog';
 import type { Sim } from '../core/sim';
@@ -16,11 +17,11 @@ export function modifier(f: (c: Compagnie) => void | boolean): Compagnie | null 
 export function inscrire(region: string, s: Sim): Gain[] {
   const k = s.car; if (!k) return []; const o: Gain[] = []; modifier((c) => {
     const f = c.fiefs[region]; if (!f) return false; const r0 = rang(c).nom, n0 = etoilesDe(f), e0 = f.etapes.length; for (const e of k.etapes) if (!f.etapes.includes(e)) f.etapes.push(e); f.contrats = Math.max(f.contrats, s.carnet.contrats); f.jour = s.day;
-    if (etoilesDe(f) - n0 > f.etapes.length - e0) o.push({ titre: 'Une étoile de plus', text: `${s.carnet.contrats} contrats tenus`, detail: 'Chaque paire de contrats tenus vaut une étoile' });
-    const r1 = rang(c).nom; if (r1 !== r0) o.push({ titre: 'Nouveau rang', text: r1, detail: `${c.nom} compte ${gagnees(c)} étoiles` });
+    if (etoilesDe(f) - n0 > f.etapes.length - e0) o.push({ titre: tr`Une étoile de plus`, text: tr`${s.carnet.contrats} contrats tenus`, detail: tr`Chaque paire de contrats tenus vaut une étoile` });
+    const r1 = rang(c).nom; if (r1 !== r0) o.push({ titre: tr`Nouveau rang`, text: r1, detail: tr`${c.nom} compte ${gagnees(c)} étoiles` });
   }); return o;
 }
 const STAR = 'M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5l-5.9 3.1 1.2-6.5L2.5 9.5l6.6-.9z';
 export const Astre = ({ on = true, s = 20 }: { on?: boolean; s?: number }) => <svg viewBox="0 0 24 24" width={s} height={s} class={`etoile${on ? ' on' : ''}`} aria-hidden="true"><path d={STAR} /></svg>;
 /** Prix en étoiles. */
-export const Cout = ({ n }: { n: number }) => <span class="cout" aria-label={`${n} étoile${n > 1 ? 's' : ''}`}>{n}<Astre s={15} /></span>;
+export const Cout = ({ n }: { n: number }) => <span class="cout" aria-label={tr`${n} étoile${n > 1 ? 's' : ''}`}>{n}<Astre s={15} /></span>;
