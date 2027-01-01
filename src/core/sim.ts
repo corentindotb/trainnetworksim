@@ -12,6 +12,7 @@ import { amenage, attrait, ESC, entretien, gene, jauge, loyers, NU, PARK, plafon
 import { CARNET, ligne, type Carnet } from './records';
 import { Demand, profile, type Assignment, type Service, type StationInfo } from './demand';
 import { draw, WEATHER, type GameEvent } from './events';
+import { periode, prevoir, type Plus, type Renfort } from './renfort';
 import { at as atEdge, hyp } from './geo';
 import { blockCount, laneAt, lanesOf, LINK_MAX, MAX_TRACKS, Network, Terrain, type DepotPlan, type Layout, type Plan, type Reshape, type Station, type TEdge } from './network';
 import type { Mode, Region } from './region';
@@ -40,7 +41,7 @@ export interface Line {
 interface Hold { t: 'b' | 'n' | 'p' | 'l'; key: number; end: number; idx: number; dir?: number }
 /** Passage à un nœud, de la section a à la section b ; xa et xb : positions latérales dans le sens de la marche. */
 interface Move { t: number; a: number; xa: number; b: number; xb: number }
-interface Load { to: number; fin: number; n: number; pr: number } // pr : reste à payer par voyageur (€)
+interface Load { to: number; fin: number; n: number; pr: number; ev?: number } // pr : reste à payer par voyageur (€)
 /** Voie à quai attribuée : k voie, s abscisse de la gare, g sens par rapport à l'axe de la gare, dv voie déviée. */
 export interface Quai { st: number; k: number; s: number; g: 1 | -1; end: number; dv: boolean }
 /** Voie suivie sur un tronçon : g rang du tronçon, e section, k voie, n nombre de voies de la section. */
@@ -52,7 +53,7 @@ export interface Train {
   vq: Quai[]; ln: Lane[]; wear: number; km: number; brk: number; limp: boolean; rep: number; um: number[]; sv: number; let: number; ta?: number; mv?: number; on?: number; // ta, mv, on : dernière arrivée à quai, descentes et montées ; um : rames accouplées derrière celle-ci ; sv : service assuré ; let : début d'une attente pour se laisser doubler ; usure, km, fin de panne, marche dégradée, fin de révision
 }
 export type LinePaths = [Path, Path, Path | null, Path | null, Path | null, Path | null];
-interface Queue { to: number; fin: number; n: number; t: number; pr: number; nx?: number } // nx : ligne de nuit attendue
+interface Queue { to: number; fin: number; n: number; t: number; pr: number; nx?: number; ev?: number } // nx : ligne de nuit attendue ; ev : événement qui le fait voyager
 /** Voyageurs d'un train de nuit entre deux gares : n par soir, td heure de départ (s). */
 export interface Nuit { line: number; dir: 0 | 1; a: number; b: number; n: number; td: number; pr: number }
 export interface StStat { waiting: Queue[]; n: number; day: number; prev: number; lost: number }
@@ -259,15 +260,22 @@ export class Sim {
   cycle(l: Line): number { const p = this.paths.get(l.id); return p ? last(p[0].arr) + last(p[1].arr) + 2 * TRAIN[l.type].turn : 0; }
   /** Rames nécessaires pour tenir les fréquences, compositions comprises. */
   needed(l: Line) { const c = this.cycle(l), n = (m: number) => Math.ceil((c + 60) / (m * 60)), M = this.umMax(l); if (c && TRAIN[l.type].nuit) return 2 * Math.max(1, Math.ceil(((l.start < l.end ? l.end - l.start : 24 - l.start + l.end) * 60) / l.eve)) * Math.ceil((c / 2 + 3600) / 86400); return c ? Math.max(1, n(l.peak) * Math.min(l.um[0], M), n(Math.min(l.off, l.eve)) * Math.min(l.um[1], M)) : 0; }
-  private rush(t: number) { const h = (t / 3600) % 24; return (h >= 6.5 && h < 9.5) || (h >= 16 && h < 19.5); }
-  headway(l: Line, t: number) { const h = (t / 3600) % 24; return 60 * (this.rush(t) ? l.peak : h >= 20.5 || h < 6.5 ? l.eve : l.off); }
+  /** Heure de pointe ? */
+  rush(t: number) { const h = (t / 3600) % 24; return (h >= 6.5 && h < 9.5) || (h >= 16 && h < 19.5); }
+  /** Renfort prévu sur une ligne à l'instant t, pour un match ou un concert. */
+  private plus(l: Line, t: number): Plus | undefined { for (const e of this.events) if (e.plus) { const [a, b] = periode(e), r = t >= a && t < b && e.plus.find((q) => q.id === l.id); if (r) return r; } return undefined; }
+  /** Rythme, composition et ouverture habituels, sans renfort. */
+  rythme(l: Line, t: number) { const h = (t / 3600) % 24; return 60 * (this.rush(t) ? l.peak : h >= 20.5 || h < 6.5 ? l.eve : l.off); }
+  compo(l: Line, t: number) { return Math.min(l.um[this.rush(t) ? 0 : 1], this.umMax(l)); }
+  ouverte(l: Line, t: number) { const h = (t / 3600) % 24; return l.start < l.end ? h >= l.start && h < l.end : h >= l.start || h < l.end; }
+  headway(l: Line, t: number) { const r = this.plus(l, t); return r ? r.h * 60 : this.rythme(l, t); }
   /** Nombre de rames accouplées que permettent le matériel et les quais. */
   umMax(l: Line) { const T = TRAIN[l.type], q = Math.min(...l.stops.map((s) => this.net.stations.get(s)?.len ?? 0)); return canCouple(T) ? Math.max(1, Math.min(3, Math.floor((q + 5 + UM_GAP) / (T.len + UM_GAP)))) : 1; }
   /** Composition voulue pour un départ à l'heure t. */
-  private want(l: Line, t: number) { return Math.min(l.um[this.rush(t) ? 0 : 1], this.umMax(l)); }
+  private want(l: Line, t: number) { const r = this.plus(l, t); return r ? Math.min(r.um, this.umMax(l)) : this.compo(l, t); }
   /** Service du j-ième départ à venir au terminus d. */
   svAt(l: Line, d: 0 | 1, j = 0) { if (l.sv.length < 2) return 0; const p = pattern(l.sv), n = p.length; return p[(((l.k[d] + j) % n) + n) % n]; }
-  private inService(l: Line, t: number) { const h = (t / 3600) % 24; return l.start < l.end ? h >= l.start && h < l.end : h >= l.start || h < l.end; }
+  private inService(l: Line, t: number) { return this.ouverte(l, t) || !!this.plus(l, t); }
   private nextStart(l: Line, t: number, dir: 0 | 1) { const d = Math.floor(t / 86400) * 86400 + l.start * 3600, x = d > t ? d : d + 86400; return x + (dir ? this.phase(l, x) : 0); }
   /** Décalage entre les deux terminus pour que chaque rame reparte sans attendre. */
   private phase(l: Line, t: number) { const p = this.paths.get(l.id); return p && !TRAIN[l.type].nuit ? (last(p[0].arr) + TRAIN[l.type].turn + 30) % this.headway(l, t) : 0; }
@@ -712,11 +720,11 @@ export class Sim {
   stat(id: number): StStat { let s = this.stats.get(id); if (!s) this.stats.set(id, (s = { waiting: [], n: 0, day: 0, prev: 0, lost: 0 })); return s; }
   /** Amène des voyageurs sur les quais d'une ligne, pour un service écrit d'avance : part = remplissage visé au départ. */
   garnir(l: Line, part: number) { const n = l.stops.length, cap = TRAIN[l.type].cap; for (let i = 0; i < n - 1; i++) { const st = this.stat(l.stops[i]), ici = cap * part * (i ? 0.3 : 1), W = Array.from({ length: n - 1 - i }, (_, j) => (j === n - 2 - i ? 2 : 1)), tot = W.reduce((a, x) => a + x, 0); W.forEach((w, j) => { const q = Math.round((ici * w) / tot), to = l.stops[i + 1 + j]; if (q) { st.waiting.push({ to, fin: to, n: q, t: this.time, pr: 0, nx: TRAIN[l.type].nuit ? l.id : undefined }); st.n += q; } }); } }
-  private enqueue(st: number, fin: number, n: number, pr = 0) {
+  private enqueue(st: number, fin: number, n: number, pr = 0, ev?: number) {
     const A = this.asg; if (!A) return; let a = A.idx.get(st), b = A.idx.get(fin); if (a === undefined || b === undefined) return;
     let h = A.hop[a * A.n + b]; for (let k = 0; h <= -2 && k < 4; k++) { a = -2 - h; if (a === b) return; h = A.hop[a * A.n + b]; }
-    if (h < 0) return; const to = A.ids[h], s = this.stat(A.ids[a]), q = s.waiting.find((x) => x.to === to && x.fin === fin);
-    if (q) { q.t = (q.t * q.n + this.time * n) / (q.n + n); q.pr = (q.pr * q.n + pr * n) / (q.n + n); q.n += n; } else s.waiting.push({ to, fin, n, t: this.time, pr }); s.n += n; s.day += n;
+    if (h < 0) return; const to = A.ids[h], s = this.stat(A.ids[a]), q = s.waiting.find((x) => x.to === to && x.fin === fin && x.ev === ev);
+    if (q) { q.t = (q.t * q.n + this.time * n) / (q.n + n); q.pr = (q.pr * q.n + pr * n) / (q.n + n); q.n += n; } else s.waiting.push({ to, fin, n, t: this.time, pr, ...(ev && { ev }) }); s.n += n; s.day += n;
   }
   private spawn(min: number) {
     const A = this.asg; if (A && this.lines.size) {
@@ -735,7 +743,7 @@ export class Sim {
       if (room <= 0) break; const n = Math.min(q.n, room); room -= n; on += n; q.n -= n; s.n -= n;
       // chaque ligne empruntée touche sa part du prix du trajet, selon la distance parcourue
       const z = this.net.stations.get(q.fin), y = this.net.stations.get(q.to)!, own = q.fin === q.to || !z ? 1 : this.net.gap(st, q.to) / Math.max(1, this.net.gap(st, q.to) + hyp(y.x - z.x, y.y - z.y)), pay = q.pr * own, pr = q.pr - pay;
-      const g = t.load.find((x) => x.to === q.to && x.fin === q.fin); if (g) { g.pr = (g.pr * g.n + pr * n) / (g.n + n); g.n += n; } else t.load.push({ to: q.to, fin: q.fin, n, pr });
+      const g = t.load.find((x) => x.to === q.to && x.fin === q.fin && x.ev === q.ev); if (g) { g.pr = (g.pr * g.n + pr * n) / (g.n + n); g.n += n; } else t.load.push({ to: q.to, fin: q.fin, n, pr, ...(q.ev && { ev: q.ev }) });
       const km = this.net.gap(st, q.to) / 1000;
       const fare = pay * l.tar * n * MONTH, sub = (0.25 + this.diff.subsidy * km) * n * MONTH; this.book('billets', fare); this.book('subventions', sub); l.rev += fare + sub; l.pax += n;
     }
@@ -743,7 +751,7 @@ export class Sim {
   }
   private alightAll(t: Train, st: number): number {
     if (TRAIN[this.lines.get(t.line)!.type].fret) return this.unload(t, st);
-    let n = 0; t.load = t.load.filter((g) => { if (g.to !== st) return true; n += g.n; if (g.fin !== st) this.enqueue(st, g.fin, g.n, g.pr); else this.paxDay += g.n; return false; }); t.pax -= n; return n;
+    let n = 0; t.load = t.load.filter((g) => { if (g.to !== st) return true; n += g.n; if (g.fin !== st) this.enqueue(st, g.fin, g.n, g.pr, g.ev); else { this.paxDay += g.n; const e = g.ev && this.events.find((q) => q.id === g.ev); if (e && e.emmenes) e.emmenes[st === e.st ? 0 : 1] += g.n; } return false; }); t.pax -= n; return n;
   }
 
   private reassign() {
@@ -763,7 +771,7 @@ export class Sim {
     const st = [...ids.keys()].map((id) => { const s = this.net.stations.get(id)!; const a = s.am ?? NU(); return { id, x: s.x, y: s.y, mode: s.mode, plus: attrait(s, a), loin: PORTEE[a.park], parc: a.park, corr: ESC[a.esc].g! * 2 }; });
     const links = this.net.links.flatMap(({ a, b }): [number, number][] => (ids.has(a) && ids.has(b) ? [[ids.get(a)!, ids.get(b)!]] : [])); this.asg = sv.length ? this.demand.assign(st, sv, this.tarif, links) : null; this.last = { st, sv, links };
     // réaiguille les voyageurs déjà en gare
-    for (const [id, s] of this.stats) { const w = s.waiting; s.waiting = []; s.n = 0; const d = s.day; for (const q of w) if (!q.nx) this.enqueue(id, q.fin, q.n, q.pr); else if (this.lines.has(q.nx)) { s.waiting.push(q); s.n += q.n; } s.day = d; }
+    for (const [id, s] of this.stats) { const w = s.waiting; s.waiting = []; s.n = 0; const d = s.day; for (const q of w) if (!q.nx) this.enqueue(id, q.fin, q.n, q.pr, q.ev); else if (this.lines.has(q.nx)) { s.waiting.push(q); s.n += q.n; } s.day = d; }
     this.veillee();
   }
   /** Voyageurs des trains de nuit : seuls comptent un départ le soir et une arrivée le matin. */
@@ -823,15 +831,28 @@ export class Sim {
   addEvent(e: GameEvent) { this.events.push(e); }
   private happen(min: number) {
     if (!this.opt.evenements) return;
-    if (this.time > this.nextEv) { this.nextEv = this.time + (9 + Math.random() * 18) * 3600; if (this.events.length < 3) { const e = draw(this); if (e && !this.events.some((q) => q.k === e.k || (WEATHER[q.k] && WEATHER[e.k]))) { this.events.push(e); if (e.k !== 'signal') this.alert(tr`Annoncé : ${e.title}`, `ev${e.id}`, e.st, e.x, e.y); } } }
+    if (this.time > this.nextEv) { this.nextEv = this.time + (9 + Math.random() * 18) * 3600; const E = this.events.filter((q) => !q.fini); if (E.length < 3) { const e = draw(this); if (e && !E.some((q) => q.k === e.k || (WEATHER[q.k] && WEATHER[e.k]))) { this.events.push(e); if (e.k !== 'signal') this.alert(tr`Annoncé : ${e.title}`, `ev${e.id}`, e.st, e.x, e.y); } } }
     for (const e of this.events) {
-      if (!e.on && this.time >= e.t0) { e.on = true; if (e.edges) { for (const i of e.edges) { const q = this.net.edges.get(i); if (q) { q.slow = partiel(q, e.n!); q.fault = e.k === 'signal'; } } this.changed(); } this.alert(e.title, `on${e.id}`, e.st, e.x, e.y); }
+      if (e.renf && !e.fini) this.tenir(e); if (!e.on && this.time >= e.t0 && this.time < e.t1) { e.on = true; if (e.edges) { for (const i of e.edges) { const q = this.net.edges.get(i); if (q) { q.slow = partiel(q, e.n!); q.fault = e.k === 'signal'; } } this.changed(); } this.alert(e.title, `on${e.id}`, e.st, e.x, e.y); }
       if (e.k === 'affluence' && e.st && this.asg) { // arrivées dans les 2 h avant, retours dans l'heure et demie qui suit 2 h de spectacle
-        const go = this.time > e.t0 - 7200 && this.time < e.t0, home = this.time > e.t0 + 7200 && this.time < e.t0 + 12600, A = this.asg, b = A.idx.get(e.st); if ((go || home) && b !== undefined) { const P = A.pairs.filter((p) => p.b === b), W = P.reduce((a, p) => a + p.am + p.day, 0); if (W) for (const p of P) { const n = poisson(((e.n! * (p.am + p.day)) / W) * (min / (go ? 120 : 90))); if (n) go ? this.enqueue(A.ids[p.a], e.st, n, A.fare[p.a * A.n + b]) : this.enqueue(e.st, A.ids[p.a], n, A.fare[p.a * A.n + b]); } }
+        const go = this.time > e.t0 - 7200 && this.time < e.t0, home = this.time > e.t0 + 7200 && this.time < e.t0 + 12600, A = this.asg, b = A.idx.get(e.st); if ((go || home) && b !== undefined) { const P = A.pairs.filter((p) => p.b === b), W = P.reduce((a, p) => a + p.am + p.day, 0); if (W) for (const p of P) { const n = poisson(((e.n! * (p.am + p.day)) / W) * (min / (go ? 120 : 90))); if (n) { (e.venus ??= [0, 0])[go ? 0 : 1] += n; e.emmenes ??= [0, 0]; go ? this.enqueue(A.ids[p.a], e.st, n, A.fare[p.a * A.n + b], e.id) : this.enqueue(e.st, A.ids[p.a], n, A.fare[p.a * A.n + b], e.id); } } }
       }
-      if (this.time >= e.t1) this.endEvent(e);
+      if (this.time >= e.t1) this.endEvent(e); if (e.venus && !e.fini && this.time >= periode(e)[1]) { e.fini = true; delete e.plus; }
     }
-    this.events = this.events.filter((e) => this.time < e.t1);
+    this.events = this.events.filter((e) => this.time < (e.venus ? periode(e)[1] + 43200 : e.t1)); // après l'événement, son bilan reste affiché une demi-journée
+  }
+  /** Renfort possible, recalculé quand l'heure, les lignes ou les rames changent. */
+  private prevu = new Map<number, { clef: string; r: Renfort | null }>();
+  renfort(e: GameEvent): Renfort | null {
+    const clef = `${Math.floor(this.time / 3600)}/${this.net.rev}/${this.asg?.total ?? 0}/${[...this.lines.values()].map((l) => `${l.id}.${l.fleet}.${l.peak}.${l.off}.${l.eve}.${l.um}.${l.active}.${l.type}.${l.start}.${l.end}`)}`, p = this.prevu.get(e.id); if (p?.clef === clef) return p.r;
+    const r = prevoir(this, e); this.prevu.set(e.id, { clef, r }); return r;
+  }
+  /** Renforce les lignes d'un événement avec les rames disponibles, ou y renonce. */
+  renforcer(e: GameEvent, oui = true) { e.renf = oui; e.go = false; delete e.plus; if (oui) this.tenir(e); this.manageAt = 0; }
+  /** Tient le renfort à jour jusqu'à l'événement ; à son début, une ligne déjà fermée rouvre. */
+  private tenir(e: GameEvent) {
+    const [a, b] = periode(e); if (e.go || this.time >= b) return; const r = this.renfort(e); e.plus = r?.lignes.filter((q) => q.rames || !q.avant || q.h < q.avant).map(({ id, h, um }) => ({ id, h, um })); if (this.time < a) return;
+    e.go = true; for (const q of e.plus ?? []) { const l = this.lines.get(q.id); if (l && Math.min(...l.next) > this.time + this.lead(l, 0) + q.h * 60) this.schedule(l); }
   }
 
   // ───────── Fin de journée ─────────

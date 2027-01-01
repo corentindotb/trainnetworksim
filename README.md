@@ -46,6 +46,7 @@ npm start
 - **Mode photo** (F8) : interface cachée, heure et temps au choix, image en haute définition.
 - **Confort** : toutes les touches modifiables, couleurs adaptées aux daltoniens, contraste renforcé, textes agrandis, animations réduites.
 - **Options de partie**, modifiables à tout moment : horaires à la minute, usure et entretien, événements, chantiers, villes qui évoluent, contrats.
+- **Jours de foule** : à l’annonce d’un match ou d’un concert, un bouton « Renforcer » fait rouler plus de trains, et plus tard le soir, avec les rames qui attendent au dépôt. Le jeu affiche les voyageurs qu’ils peuvent emmener et les rames qui manquent ; tout redevient normal ensuite, et un bilan s’affiche.
 
 Tout se compte en jours de jeu. Dans les comptes, un jour en vaut trente.
 

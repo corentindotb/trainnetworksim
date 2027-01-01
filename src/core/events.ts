@@ -1,10 +1,11 @@
 // Événements de la partie (option) : affluence, travaux, pannes de signalisation, météo.
 import { de, nombre, tr } from './langue';
 import { KINDS } from './catalog';
+import type { Plus } from './renfort';
 import type { Sim } from './sim';
 
 export type EventKind = 'affluence' | 'travaux' | 'signal' | 'pluie' | 'neige' | 'tempete' | 'canicule';
-export interface GameEvent { id: number; k: EventKind; t0: number; t1: number; title: string; text: string; st?: number; edges?: number[]; n?: number; x?: number; y?: number; on: boolean }
+export interface GameEvent { id: number; k: EventKind; t0: number; t1: number; title: string; text: string; st?: number; edges?: number[]; n?: number; x?: number; y?: number; on: boolean; renf?: boolean; plus?: Plus[]; go?: boolean; venus?: [number, number]; emmenes?: [number, number]; fini?: boolean } // renf : renfort demandé ; plus : lignes renforcées ; go : renfort commencé ; venus, emmenes : voyageurs de l'aller et du retour, puis ceux qui sont arrivés ; fini : il ne reste que le bilan
 export const WEATHER: Partial<Record<EventKind, { grip: number; v: number; title: string; text: string }>> = {
   pluie: { grip: 0.86, v: 1, title: tr`Pluie`, text: tr`Adhérence réduite : démarrages et freinages plus longs` },
   neige: { grip: 0.72, v: 0.85, title: tr`Neige`, text: tr`Adhérence faible et vitesse réduite de 15 %` },

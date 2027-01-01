@@ -3,6 +3,7 @@ import { PC, tr, trx } from '../core/langue';
 import { useState } from 'preact/hooks';
 import { canCouple, DEPOT, LINE_COLORS, slotsOf, TRAIN, depotMax } from '../core/catalog';
 import { MAX_TRACKS } from '../core/network';
+import { periode } from '../core/renfort';
 import type { Line, Svc } from '../core/sim';
 import { Cargo, Fretstop } from './fret';
 import type { Game } from './game';
@@ -56,6 +57,7 @@ export function LinePanel({ g, id }: { g: Game; id: number }) {
   const others = [...s.net.stations.values()].filter((q) => q.depot && T.modes.includes(q.mode));
   return <section class="fiche"><Head kicker={tr`${l.stops.length} arrêts, ${cyc ? tr`${nf(cyc / 60)} min aller-retour` : tr`parcours invalide`}`} close={() => g.select(null)}><Name label={tr`Nom de la ligne`} v={l.name} set={(n) => up({ name: n })} /></Head>
     {l.error && <p class="alerte">{l.error}</p>}{!l.error && l.soon > 0 && <p class="conseil">{l.shut ? tr`Ouverture ${due(g, l.soon)}, à la fin des travaux.` : tr`En attendant la fin des travaux, ${due(g, l.soon)}, la ligne va de ${stName(g, l.eff[0])} à ${stName(g, l.eff[l.eff.length - 1])}.`}</p>}
+    {s.events.filter((e) => e.plus?.some((q) => q.id === id)).map((e) => { const [a, b] = periode(e); return <button key={e.id} class="amel" onClick={() => { g.evt = e.id; g.panel = 'events'; g.emit(); }}><b>{tr`Renforcée de ${hm(a)} à ${hm(b)}`}</b><span>{e.title}</span></button>; })}
     {!l.error && !D && <div class="alerte"><p>{tr`Il faut un dépôt relié à la ligne : les rames en sortent le matin et y rentrent le soir.`}</p><footer><button class="ok" onClick={() => g.autoDepot(id)}>{tr`Le placer pour moi`}</button><button onClick={() => { g.depot.mode = s.net.stations.get(l.stops[0])?.mode ?? 'rail'; g.setTool('depot'); }}>{tr`Choisir l’endroit`}</button></footer></div>}
     {!l.error && D && lack > 0 && <div class="alerte"><p>{tr`${D.name} est trop petit : il manque ${pl(lack, tr`place`, tr`places`)} pour toutes les rames.`}</p><footer>{U!.slots + lack <= depotMax(g.region.grand) && <button class="ok" onClick={() => { const e = s.upgradeDepot(D.id, U!.slots + lack, D.bays ?? 0); if (e) g.toast(e, true); g.emit(); }}>{tr`Agrandir (${eur(s.net_(lack * DEPOT[D.mode].slot * 1e6))})`}</button>}<button onClick={() => g.autoDepot(id)}>{tr`Construire un autre dépôt`}</button></footer></div>}
     {!l.error && D && !l.fleet && <p class="conseil">{tr`Achète des rames pour ouvrir la ligne : il en faut ${need} pour tenir ces fréquences.`}</p>}{!l.error && D && l.fleet > 0 && miss > 0 && <p class="conseil">{tr`Il manque ${pl(miss, tr`rame`, tr`rames`)} pour tenir la fréquence prévue.`}</p>}
