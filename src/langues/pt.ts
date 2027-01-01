@@ -1930,5 +1930,6 @@ const d: Dico = {
   "Frein": "Freio",
   "Radio du régulateur": "Rádio do controlador",
   "Arrêt d’urgence": "Parada de emergência",
+  "essuie-glaces": "limpadores",
 };
 export default d;
