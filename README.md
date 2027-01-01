@@ -94,3 +94,7 @@ Idée originale de corentindotb, réalisé avec l'aide de Claude Code.
 © les contributeurs d'[OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), [Overture Maps Foundation](https://overturemaps.org), et population [Meta High Resolution Settlement Layer](https://dataforgood.facebook.com) (CC BY).
 
 Carte de France : tracés, vitesses, électrification, gares et fréquentation [SNCF Réseau et SNCF Gares & Connexions](https://ressources.data.sncf.com) (ODbL), populations communales [Insee](https://www.insee.fr) (Licence Ouverte), contours [IGN](https://www.ign.fr) Admin Express (Licence Ouverte).
+
+## Licence
+
+© corentindotb, tous droits réservés. Le jeu est gratuit et son code peut être lu, mais ni l'un ni l'autre ne peuvent être réutilisés, modifiés ou redistribués sans accord. Les éléments d'autres auteurs cités plus haut gardent leurs propres licences. Détail dans [LICENSE](LICENSE).
