@@ -23,11 +23,12 @@ export class Basemap {
       container: el, interactive: false, attributionControl: false, fadeDuration: 0, center: [r.lon, r.lat], zoom: 9, maxPitch: 0,
       style: {
         version: 8,
-        sources: { forest: src(polys(r.forest)), urban: src(polys(r.urban)), water: src(polys(r.water)), river: src(lines(r.rivers)), local: src(lines(r.roads.local ?? [])), tertiary: src(lines(r.roads.tertiary ?? [])), secondary: src(lines(r.roads.secondary ?? [])), primary: src(lines(r.roads.primary ?? [])), trunk: src(lines(r.roads.trunk ?? [])), motorway: src(lines(r.roads.motorway ?? [])), frame: src(frame) },
+        sources: { forest: src(polys(r.forest)), urban: src(polys(r.urban)), ailleurs: src(polys(r.ailleurs ?? [])), water: src(polys(r.water)), river: src(lines(r.rivers)), local: src(lines(r.roads.local ?? [])), tertiary: src(lines(r.roads.tertiary ?? [])), secondary: src(lines(r.roads.secondary ?? [])), primary: src(lines(r.roads.primary ?? [])), trunk: src(lines(r.roads.trunk ?? [])), motorway: src(lines(r.roads.motorway ?? [])), frame: src(frame) },
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': '#eef0e4' } },
           { id: 'forest', type: 'fill', source: 'forest', paint: { 'fill-color': '#cfdcbd', 'fill-antialias': false } },
           { id: 'urban', type: 'fill', source: 'urban', paint: { 'fill-color': '#e0d9cb', 'fill-antialias': false } },
+          { id: 'ailleurs', type: 'fill', source: 'ailleurs', paint: { 'fill-color': '#d9dbd2', 'fill-opacity': 0.86 } },
           { id: 'river', type: 'line', source: 'river', paint: { 'line-color': '#9cc6dc', 'line-width': w(0.5, 1.5, 9) } },
           { id: 'water', type: 'fill', source: 'water', paint: { 'fill-color': '#a5cde1', 'fill-outline-color': '#8fbbd2' } },
           { id: 'local', type: 'line', source: 'local', minzoom: 12, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#f6f3ea', 'line-width': w(0.2, 0.7, 7) } },

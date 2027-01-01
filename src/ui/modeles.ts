@@ -164,8 +164,11 @@ export const CORAIL: Part = {
   side(p, c, C) { flanc(p, c, C, 0.88, { toit: 3.4, bog: [3.7, -3.7], wb: 2.56, roue: 0.46, bandeau: [1.95, 2.98, C.band], vit: [[2.06, 2.86]], pane: 1.42, gap: 0.5, rad: 0.14, cadre: '#3a3f42', porte: { w: 0.85, z: [1.0, 3.06], n: 1, g: [2.1, 2.86], gr: 0.2 } }); p.r(-0.3, c.l + 0.3, 2.98, 3.03, C.acc); p.r(-0.3, c.l + 0.3, 1.9, 1.95, C.acc); coffres(p, 6.6, c.l - 6.6, 0.8); },
 };
 
+/** Voitures de nuit : la caisse Corail en bleu nuit, et les voitures neuves, plus lisses. */
+const NUIT: Part = { ...CORAIL, pal: { body: '#1d2b4f', band: '#16213d', door: '#c9a24a', roof: '#3a435c', low: '#121a30', acc: '#8fa3cf' } }, NIGHTJET: Part = { ...CORAIL, sec: [[0.96, 0.7], [1, 1.1], [1, 2.7], [0.97, 3.3], [0.82, 3.8], [0.5, 4.1], [0, 4.16]], pal: { body: '#1a2350', band: '#111736', door: '#d8dbe6', roof: '#2a325c', low: '#c22b3c', acc: '#dfe3f2' } };
+
 const MODELES: Record<string, Part | Partial<Record<CarSpec['k'], Part>>> = {
-  tram32: BORDEAUX, tram43e: EUROTRAM, tram45: STRASBOURG, diesel: X73500, agc: AGC, regio: REGIOLIS, flirt: FLIRT, z50000: FRANCILIEN, duplex: REGIO2N, ic: { loco: SYBIC, car: CORAIL },
+  tram32: BORDEAUX, tram43e: EUROTRAM, tram45: STRASBOURG, diesel: X73500, agc: AGC, regio: REGIOLIS, flirt: FLIRT, z50000: FRANCILIEN, duplex: REGIO2N, ic: { loco: SYBIC, car: CORAIL }, nuit: { loco: SYBIC, car: NUIT }, nightjet: { loco: SYBIC, car: NIGHTJET },
   metro90: MP14, metro52: VAL208, cityval: CITYVAL, avanto: AVANTO, tramtrain: DUALIS, tgv: DUPLEX, tgvm: TGVM, ...PLUS, ...FRET,
 };
 /** Matériel d'une caisse : la locomotive et les voitures d'un train tracté sont deux modèles différents. */

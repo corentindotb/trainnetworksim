@@ -18,7 +18,8 @@ class Heap { a: [number, number][] = [];
   push(k: number, v: number) { const a = this.a; a.push([k, v]); let i = a.length - 1; while (i) { const p = (i - 1) >> 1; if (a[p][0] <= a[i][0]) break; [a[p], a[i]] = [a[i], a[p]]; i = p; } }
   pop() { const a = this.a, r = a[0], l = a.pop()!; if (a.length) { a[0] = l; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= a.length) break; if (c + 1 < a.length && a[c + 1][0] < a[c][0]) c++; if (a[i][0] <= a[c][0]) break; [a[c], a[i]] = [a[i], a[c]]; i = c; } } return r; }
 }
-export const usable = (e: TEdge, t: TrainType) => t.modes.includes(KINDS[e.kind].mode) && (!t.elec || e.elec);
+/** lgv : sur la carte nationale, les vraies lignes à grande vitesse sont réservées aux trains rapides. */
+export const usable = (e: TEdge, t: TrainType, lgv = false) => t.modes.includes(KINDS[e.kind].mode) && (!t.elec || e.elec) && !(lgv && e.kind === 'hsl' && e.imported && t.v < 250);
 const runTime = (e: TEdge, vmax: number) => { let s = 0; for (const [a, b, v] of e.speeds) s += (b - a) / (Math.min(v, vmax, limitOf(e)) / 3.6); return s; };
 
 /** Relie deux gares. `inE` : arête d'arrivée du tronçon précédent (0 si départ). `soon` : compte aussi les voies en construction. */
@@ -27,7 +28,7 @@ function route(net: Network, from: number, to: number, inE: number, t: TrainType
   const key = (e: number, fwd: boolean) => e * 2 + (fwd ? 1 : 0);
   const relax = (k: number, c: number, p: number) => { if (c < (best.get(k) ?? Infinity)) { best.set(k, c); prev.set(k, p); h.push(c, k); } };
   for (const id of net.adj.get(from) ?? []) {
-    const e = net.edges.get(id)!; if (!usable(e, t) || (!soon && shut(e))) continue;
+    const e = net.edges.get(id)!; if (!usable(e, t, net.terrain.r.grand) || (!soon && shut(e))) continue;
     const pen = inE && (id === inE || !net.smooth(net.edges.get(inE)!, e, from)) ? 240 : 0;
     relax(key(id, e.a === from), runTime(e, t.v) + pen, -1);
   }
@@ -35,7 +36,7 @@ function route(net: Network, from: number, to: number, inE: number, t: TrainType
     const [c, k] = h.pop(); if (c > best.get(k)!) continue;
     const e = net.edges.get(k >> 1)!, n = k & 1 ? e.b : e.a;
     if (n === to) { const o: { e: number; fwd: boolean }[] = []; for (let q = k; q !== -1; q = prev.get(q)!) o.push({ e: q >> 1, fwd: !!(q & 1) }); return o.reverse(); }
-    for (const id of net.adj.get(n)!) { const f = net.edges.get(id)!; if (id === e.id || !usable(f, t) || (!soon && shut(f)) || !net.smooth(e, f, n)) continue; relax(key(id, f.a === n), c + runTime(f, t.v) + 2, k); }
+    for (const id of net.adj.get(n)!) { const f = net.edges.get(id)!; if (id === e.id || !usable(f, t, net.terrain.r.grand) || (!soon && shut(f)) || !net.smooth(e, f, n)) continue; relax(key(id, f.a === n), c + runTime(f, t.v) + 2, k); }
   }
   return null;
 }
@@ -49,7 +50,7 @@ export function buildPath(net: Network, stops: number[], t: TrainType, soon = fa
     if (i === stops.length - 1) break;
     const nx = net.stations.get(stops[i + 1]); if (!nx) return { from: st.id, to: stops[i + 1], why: 'Gare supprimée' };
     const r = route(net, st.node, nx.node, inE, t, soon);
-    if (!r) return { from: st.id, to: nx.id, why: `Pas de voie utilisable entre ${st.name} et ${nx.name}. Si le train doit rebrousser, ajoute la gare intermédiaire ; vérifie aussi la caténaire` };
+    if (!r) return { from: st.id, to: nx.id, why: `Pas de voie utilisable entre ${st.name} et ${nx.name}. Si le train doit rebrousser, ajoute la gare intermédiaire ; vérifie aussi la caténaire${net.terrain.r.grand && t.v < 250 ? ', et que le trajet n’emprunte pas une ligne à grande vitesse, réservée aux trains à 250 km/h et plus' : ''}` };
     if (inE && (r[0].e === inE || !net.smooth(net.edges.get(inE)!, net.edges.get(r[0].e)!, st.node))) out[i].rev = true;
     for (const q of r) { const L = net.edges.get(q.e)!.len; legs.push({ ...q, s0: s, s1: s + L }); s += L; }
     inE = r[r.length - 1].e;

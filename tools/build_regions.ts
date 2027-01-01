@@ -16,4 +16,4 @@ for (const f of readdirSync(src).filter((f) => f.endsWith('.json'))) {
   metas[id] = { id, name: r.name, area: r.area, lon: r.lon, lat: r.lat, pop: r.zones.reduce((s, z) => s + z.pop, 0), stations: r.real.stations.length, km: km('rail') + km('metro') + km('tram') };
   console.log(id, `${Date.now() - t} ms`, `${Math.round(statSync(`public/regions/${id}.bin`).size / 1000)} ko`, `zones ${r.zones.length}`, `arêtes ${r.real.edges.length}`, `gares ${r.real.stations.length}`, `rail ${km('rail')} métro ${km('metro')} tram ${km('tram')} km`);
 }
-writeFileSync(metaPath, JSON.stringify(list.map((l) => metas[l.id]).filter(Boolean)));
+writeFileSync(metaPath, JSON.stringify([...Object.values(metas).filter((m) => m.grand), ...list.map((l) => metas[l.id]).filter(Boolean)]));

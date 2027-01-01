@@ -2,7 +2,7 @@ import { clamp } from '../core/geo';
 /** Caméra 2D : centre en mètres locaux, échelle en pixels par mètre. */
 export class Camera {
   x = 0; y = 0; k = 0.02; w = 1; h = 1; private tx = 0; private ty = 0; private tk = 0.02; private half = 50000;
-  setup(half: number) { this.half = half; this.x = this.y = this.tx = this.ty = 0; this.k = this.tk = this.min() * 2.2; }
+  setup(half: number, f = 2.2) { this.half = half; this.x = this.y = this.tx = this.ty = 0; this.k = this.tk = this.min() * f; }
   min() { return Math.max(this.w, this.h) / (2 * this.half) * 0.72; }
   sx(x: number) { return (x - this.x) * this.k + this.w / 2; }
   sy(y: number) { return this.h / 2 - (y - this.y) * this.k; }

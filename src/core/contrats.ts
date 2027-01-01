@@ -4,7 +4,7 @@ import type { Sim } from './sim';
 
 export type Demande = 'desserte' | 'liaison' | 'affluence' | 'fret';
 export interface Contrat { id: number; k: Demande; who: string; x: number; y: number; site?: number; hub?: string; n: number; mois: number; prime: number; peine: number; etat: 'offre' | 'signe' | 'tenu' | 'rate'; fin: number } // fin : jour où l'offre expire, où le contrat arrive à échéance, ou où il s'est conclu
-const OFFRES = 3, round = (n: number, k: number) => Math.round(n / k) * k, M = (n: number) => round(Math.min(90, Math.max(2, n)), 0.5) * 1e6;
+const OFFRES = 3, round = (n: number, k: number) => Math.round(n / k) * k, M = (n: number, max = 90) => round(Math.min(max, Math.max(2, n)), 0.5) * 1e6;
 const place = (s: Sim, c: { who: string; x: number; y: number }) => s.region.places.find((p) => p[0] === c.who && p[1] === c.x && p[2] === c.y);
 const gares = (s: Sim, c: { who: string; x: number; y: number }) => { const p = place(s, c); return p ? new Set(garesDe(s, p).map((i) => s.asg!.ids[i])) : new Set<number>(); };
 /** Où en est la demande : trains ou voyageurs par jour, minutes, tonnes. */
@@ -25,6 +25,14 @@ export function proposer(s: Sim, id: number, rnd = Math.random): Contrat | null 
   // une ville assez grande, pas trop loin du réseau ferré
   const far = (p: (typeof P)[number]) => { let b = Infinity; for (const e of s.net.edges.values()) for (let i = 0; i < e.pts.length; i += 6) b = Math.min(b, Math.hypot(e.pts[i] - p[1], e.pts[i + 1] - p[2])); return b / 1000; };
   const V = P.filter((p) => p !== hub && p[3] > 0 && p[3] < 3 && p[4] > 3500 && !busy.has(p[0]) && Math.abs(p[1]) < s.region.half * 0.94 && Math.abs(p[2]) < s.region.half * 0.94); if (!V.length) return null; const W = V.map((p) => Math.sqrt(p[4])), sum = W.reduce((a, w) => a + w, 0);
+  if (s.region.grand) { // à l'échelle d'un pays : relier les villes moyennes, rapprocher les grandes
+    const big = P.filter((p) => p[3] === 0); for (let i = 0; i < 8; i++) {
+      let u = rnd() * sum, j = 0; while (j < V.length - 1 && (u -= W[j]) > 0) j++; const p = rnd() < 0.35 ? pick(big) : V[j], h = rnd() < 0.7 ? hub : pick(big), km = Math.hypot(p[1] - h[1], p[2] - h[2]) / 1000; if (p === h || km < 60 || p[4] < 15000 || busy.has(p[0])) continue;
+      const on = gares(s, { who: p[0], x: p[1], y: p[2] }), t = trajet(s, h[0], p[0]), g = (k: Demande, n: number, mois: number, prime: number, more = {}): Contrat => ({ ...c(k, p, n, mois, 0, more), prime: M(prime, 400), peine: M(prime * 0.25, 100) });
+      if (!on.size || t === null) { if (far(p) > 9) continue; return rnd() < 0.55 ? g('desserte', p[4] > 190000 ? 16 : p[4] > 60000 ? 10 : 6, 14, 15 + p[4] / 9000) : g('liaison', round(70 + km * 0.5, 5), 16, 20 + km / 12 + p[4] / 9000, { hub: h[0] }); }
+      const n = [...on].reduce((a, q) => a + (s.stats.get(q)?.prev ?? 0), 0); if (rnd() < 0.5 && t > 55 + km * 0.32) return g('liaison', round(Math.max(45 + km * 0.28, t * 0.85), 5), 14, 20 + km / 6 + p[4] / 12000, { hub: h[0] }); if (n > 300) return g('affluence', round(n * 1.35 + 200, 100), 12, 10 + n / 300);
+    } return null;
+  }
   for (let i = 0; i < 6; i++) {
     let u = rnd() * sum, j = 0; while (j < V.length - 1 && (u -= W[j]) > 0) j++; const p = V[j], G = gares(s, { who: p[0], x: p[1], y: p[2] }), t = trajet(s, hub[0], p[0]), km = Math.hypot(p[1] - hub[1], p[2] - hub[2]) / 1000;
     if (!G.size || t === null) { const d = far(p); if (d > 9) continue; const n = p[4] > 20000 ? 40 : p[4] > 9000 ? 24 : 14, cost = 5 + d * 5 + p[4] / 4000; return rnd() < 0.55 || km < 8 ? c('desserte', p, n, 10 + Math.round(d), cost) : c('liaison', p, round(14 + km * 1.05, 5), 12 + Math.round(d), cost * 1.3, { hub: hub[0] }); }

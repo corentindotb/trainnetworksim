@@ -26,12 +26,12 @@ function capacity(s: Sim, e: TEdge, stop: Set<string>): number {
 }
 
 export interface Trafic { x0: number; y0: number; x1: number; y1: number; n: number; from: string; to: string }
-/** Principaux trajets faits en voiture, regroupés par mailles de 3 km. */
+/** Principaux trajets faits en voiture, regroupés par mailles de 3 km, ou de 45 km à l'échelle d'un pays. */
 export function voitures(s: Sim, max = 40): Trafic[] {
-  const C = 3000, Z = s.demand.z, H = s.region.half, cell = Z.map((z) => Math.floor((z.x + H) / C) * 1000 + Math.floor((z.y + H) / C)), M = new Map<string, { n: number; a: number[]; b: number[] }>();
+  const C = s.region.grand ? 45000 : 3000, Z = s.demand.z, H = s.region.half, cell = Z.map((z) => Math.floor((z.x + H) / C) * 1000 + Math.floor((z.y + H) / C)), M = new Map<string, { n: number; a: number[]; b: number[] }>();
   const add = (i: number, j: number, n: number) => { let a = i, b = j; if (cell[a] === cell[b]) return; if (cell[a] > cell[b]) [a, b] = [b, a]; const k = `${cell[a]}/${cell[b]}`; let q = M.get(k); if (!q) M.set(k, (q = { n: 0, a: [0, 0, 0], b: [0, 0, 0] })); q.n += n; const w = Math.abs(n); q.a[0] += Z[a].x * w; q.a[1] += Z[a].y * w; q.a[2] += w; q.b[0] += Z[b].x * w; q.b[1] += Z[b].y * w; q.b[2] += w; };
   s.demand.pairs(add); s.trial(s.tarif, (i, j, n) => add(i, j, -n)); const P = s.region.places;
-  return [...M.values()].map((q): Trafic => { const [x0, y0, x1, y1] = [q.a[0] / q.a[2], q.a[1] / q.a[2], q.b[0] / q.b[2], q.b[1] / q.b[2]]; return { x0, y0, x1, y1, n: q.n, from: '', to: '' }; }).filter((q) => hyp(q.x0 - q.x1, q.y0 - q.y1) > 2500).sort((a, b) => b.n - a.n).slice(0, max).map((q) => ({ ...q, from: nameAt(P, q.x0, q.y0), to: nameAt(P, q.x1, q.y1) }));
+  return [...M.values()].map((q): Trafic => { const [x0, y0, x1, y1] = [q.a[0] / q.a[2], q.a[1] / q.a[2], q.b[0] / q.b[2], q.b[1] / q.b[2]]; return { x0, y0, x1, y1, n: q.n, from: '', to: '' }; }).filter((q) => hyp(q.x0 - q.x1, q.y0 - q.y1) > C * 0.83).sort((a, b) => b.n - a.n).slice(0, max).map((q) => ({ ...q, from: nameAt(P, q.x0, q.y0), to: nameAt(P, q.x1, q.y1) }));
 }
 /** Habitants et emplois gagnés autour de chaque gare depuis le début de la partie. */
 export function gains(s: Sim): Map<number, number> {

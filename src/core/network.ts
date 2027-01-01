@@ -48,19 +48,18 @@ function cut<T>(segs: Seg<T>[], a: number, b: number): Seg<T>[] {
 }
 
 export class Terrain {
-  static readonly CELL = 25;
-  readonly n: number; readonly water: Uint8Array;
+  readonly cell: number; readonly n: number; readonly water: Uint8Array;
   constructor(readonly r: Region) {
-    this.n = Math.ceil((2 * r.half) / Terrain.CELL); this.water = new Uint8Array(this.n * this.n);
+    this.cell = r.grand ? 250 : 25; this.n = Math.ceil((2 * r.half) / this.cell); this.water = new Uint8Array(this.n * this.n);
     for (const p of r.water) this.fill(p);
     for (const l of r.rivers) for (let i = 0; i + 3 < l.length; i += 2) {
-      const k = Math.ceil(hyp(l[i + 2] - l[i], l[i + 3] - l[i + 1]) / 15);
+      const k = Math.ceil(hyp(l[i + 2] - l[i], l[i + 3] - l[i + 1]) / (this.cell * 0.6));
       for (let q = 0; q <= k; q++) this.set(l[i] + ((l[i + 2] - l[i]) * q) / (k || 1), l[i + 1] + ((l[i + 3] - l[i + 1]) * q) / (k || 1));
     }
   }
-  private set(x: number, y: number) { const i = Math.floor((x + this.r.half) / 25), j = Math.floor((y + this.r.half) / 25); if (i >= 0 && j >= 0 && i < this.n && j < this.n) this.water[j * this.n + i] = 1; }
+  private set(x: number, y: number) { const i = Math.floor((x + this.r.half) / this.cell), j = Math.floor((y + this.r.half) / this.cell); if (i >= 0 && j >= 0 && i < this.n && j < this.n) this.water[j * this.n + i] = 1; }
   private fill(rings: Flat[]) {
-    const H = this.r.half, C = Terrain.CELL; let y0 = Infinity, y1 = -Infinity;
+    const H = this.r.half, C = this.cell; let y0 = Infinity, y1 = -Infinity;
     for (let i = 1; i < rings[0].length; i += 2) { y0 = Math.min(y0, rings[0][i]); y1 = Math.max(y1, rings[0][i]); }
     for (let j = Math.max(0, Math.floor((y0 + H) / C)); j <= Math.min(this.n - 1, Math.floor((y1 + H) / C)); j++) {
       const y = (j + 0.5) * C - H, xs: number[] = [];
@@ -69,7 +68,7 @@ export class Terrain {
       for (let k = 0; k + 1 < xs.length; k += 2) for (let i = Math.max(0, Math.round((xs[k] + H) / C)); i < Math.min(this.n, Math.round((xs[k + 1] + H) / C)); i++) this.water[j * this.n + i] = 1;
     }
   }
-  isWater(x: number, y: number) { const i = Math.floor((x + this.r.half) / 25), j = Math.floor((y + this.r.half) / 25); return i >= 0 && j >= 0 && i < this.n && j < this.n && this.water[j * this.n + i] === 1; }
+  isWater(x: number, y: number) { const i = Math.floor((x + this.r.half) / this.cell), j = Math.floor((y + this.r.half) / this.cell); return i >= 0 && j >= 0 && i < this.n && j < this.n && this.water[j * this.n + i] === 1; }
   /** Densité en habitants/km². */
   dens(x: number, y: number) {
     const M = this.r.densN, c = (2 * this.r.half) / M, j = Math.floor((x + this.r.half) / c), i = Math.floor((this.r.half - y) / c);
@@ -102,8 +101,8 @@ export class Network {
     const stub = (e: Region['real']['edges'][number]) => e.tracks === 1 && two.has(`${e.mode}${e.a}`) && two.has(`${e.mode}${e.b}`) && (cumul(e.pts).at(-1) ?? 0) < (e.mode === 'rail' ? 200 : 400);
     for (const e of r.real.edges) {
       const kind: TrackKind = e.mode === 'rail' ? (e.v >= 250 ? 'hsl' : 'rail') : e.mode;
-      const n = this.edge(ids[e.a], ids[e.b], chaikin(e.pts, 3), { kind, tracks: stub(e) ? 2 : e.tracks, elec: true, sig: 1, speeds: [], struct: [], imported: true });
-      n.speeds = [[0, n.len, e.v]];
+      const n = this.edge(ids[e.a], ids[e.b], chaikin(e.pts, r.grand ? 1 : 3), { kind, tracks: stub(e) ? 2 : e.tracks, elec: !e.diesel, sig: 1, speeds: [], struct: [], imported: true });
+      n.speeds = [[0, n.len, e.v]]; if (e.vs) { const f = n.len / e.vs[e.vs.length - 1][0]; n.speeds = e.vs.map(([z, v], i): Seg<number> => [i ? e.vs![i - 1][0] * f : 0, z * f, v]); }
       if (e.mode !== 'tram') n.struct = this.bridges(n.pts, n.cum);
       if (e.mode === 'metro') n.struct = [[0, n.len, 'tunnel']];
     }
@@ -140,7 +139,7 @@ export class Network {
 
   /** Cap de départ (radians) d'une arête depuis un nœud. */
   heading(e: TEdge, n: number): number {
-    const d = Math.min(e.len * 0.5, e.kind === 'tram' ? 25 : e.kind === 'metro' ? 60 : 130), N = this.nodes.get(n)!;
+    const d = Math.min(e.len * 0.5, this.terrain.r.grand && e.imported ? 700 : e.kind === 'tram' ? 25 : e.kind === 'metro' ? 60 : 130), N = this.nodes.get(n)!;
     const q = at(e.pts, e.cum, e.a === n ? d : e.len - d); return Math.atan2(q.y - N.y, q.x - N.x);
   }
   /** Le passage direct (sans rebroussement) est-il possible de e vers f au nœud n ? */

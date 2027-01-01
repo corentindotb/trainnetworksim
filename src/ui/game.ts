@@ -1,4 +1,4 @@
-import { DEPOT, KINDS, LINE_COLORS, slotsOf, STATION, TRAIN, type TrackKind } from '../core/catalog';
+import { DEPOT, KINDS, LINE_COLORS, slotsOf, STATION, TRAIN, type TrackKind, depotMax } from '../core/catalog';
 import type { Carte } from '../core/analyse';
 import { angDiff, at, Projection } from '../core/geo';
 import type { Anchor, DepotPlan, Level, Plan, Reshape } from '../core/network';
@@ -48,7 +48,7 @@ export class Game {
     this.box = box; const m = document.createElement('div'); m.className = 'fond'; this.cv = document.createElement('canvas'); this.cv.className = 'reseau'; this.cv.tabIndex = 0; this.cv.setAttribute('aria-label', 'Carte du réseau'); box.append(m, this.cv);
     this.base = new Basemap(m, this.region, new Projection(this.region.lon, this.region.lat)); this.paint = new Painter(this.cv.getContext('2d')!, this.region);
     const size = () => { const w = box.clientWidth, h = box.clientHeight, d = Math.min(2, devicePixelRatio); this.cam.w = w; this.cam.h = h; this.cv.width = w * d; this.cv.height = h * d; this.paint.g.setTransform(d, 0, 0, d, 0, 0); this.base.resize(); };
-    size(); this.cam.setup(this.region.half);
+    size(); this.cam.setup(this.region.half, this.region.grand ? 1.35 : 2.2); this.line.omni = !this.region.grand;
     const c = this.region.places.find((p) => this.region.name.startsWith(p[0]) && p[3] < 2), z = c ?? [...this.region.zones].sort((a, b) => b.pop / b.size - a.pop / a.size).map((q) => ['', q.x, q.y] as const)[0]; if (z) this.cam.follow(z[1], z[2]); this.ro = new ResizeObserver(size); this.ro.observe(box); this.input(); this.last = performance.now(); this.raf = requestAnimationFrame(this.loop);
   }
   /** Bornes de la carte d'analyse affichée. */
@@ -135,7 +135,7 @@ export class Game {
 
   /** Dépôt placé tout seul près d'un terminus de la ligne, si l'endroit s'y prête. */
   autoDepot(id: number) {
-    const l = this.sim.lines.get(id)!, n = Math.min(24, Math.max(4, Math.ceil(this.sim.needed(l) * slotsOf(TRAIN[l.type]) * 1.25))), p = this.sim.suggestDepot(l, n, this.sim.opt.usure ? 1 : 0); if (!p) return this.toast('Aucun emplacement libre le long de la ligne : place le dépôt à la main', true);
+    const l = this.sim.lines.get(id)!, n = Math.min(depotMax(this.region.grand), Math.max(4, Math.ceil(this.sim.needed(l) * slotsOf(TRAIN[l.type]) * 1.25))), p = this.sim.suggestDepot(l, n, this.sim.opt.usure ? 1 : 0); if (!p) return this.toast('Aucun emplacement libre le long de la ligne : place le dépôt à la main', true);
     const r = this.sim.buildDepot(p, n, this.sim.opt.usure ? 1 : 0); if (typeof r === 'string') return this.toast(r, true); this.sim.updateLine(l, { depot: r.id }); this.toast(`${r.name} construit : ${n} places`); this.cam.goto(r.x, r.y, 0.6); this.emit();
   }
 
@@ -176,8 +176,8 @@ export class Game {
   }
   /** Ajoute une gare à la ligne en cours, ou retire la dernière ; le modèle suit : tramway, métro, train ou fret. */
   pickLine(id: number) {
-    const L = this.line, p = L.picks, S = this.sim.net.stations.get(id)!; if (p[p.length - 1] === id) p.pop(); else { const T = TRAIN[L.type]; if (!p.length && !L.edit && (!T.modes.includes(S.mode) || !!T.fret !== (S.site !== undefined))) { L.own = false; L.type = S.site !== undefined ? 'fcont' : S.mode === 'rail' ? 'regio' : S.mode === 'metro' ? 'metro52' : 'tram32'; } p.push(id); }
-    if (TRAIN[L.type].fret && !L.own && !L.edit && p.length > 1) L.type = this.sim.bestFret(p); this.refreshLine(); this.emit();
+    const L = this.line, p = L.picks, S = this.sim.net.stations.get(id)!; if (p[p.length - 1] === id) p.pop(); else { const T = TRAIN[L.type]; if (!p.length && !L.edit && (!T.modes.includes(S.mode) || !!T.fret !== (S.site !== undefined))) { L.own = false; L.type = S.site !== undefined ? 'fcont' : S.mode === 'rail' ? (this.region.grand ? 'tgv' : 'regio') : S.mode === 'metro' ? 'metro52' : 'tram32'; } p.push(id); }
+    if (TRAIN[L.type].fret && !L.own && !L.edit && p.length > 1) L.type = this.sim.bestFret(p); else if (this.region.grand && !L.own && !L.edit && p.length > 1 && S.mode === 'rail') L.type = this.sim.bestLong(p); this.refreshLine(); this.emit();
   }
   private input() {
     const cv = this.cv, on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Window, k: K | string, f: (e: any) => void, o?: any) => { el.addEventListener(k, f, o); this.off.push(() => el.removeEventListener(k, f, o)); };

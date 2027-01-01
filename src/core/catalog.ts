@@ -26,7 +26,7 @@ export interface TrainType {
   len: number; cars: number; w: number; seats: number; cap: number; doors: number; // doors : voyageurs/s
   price: number; km: number; fixed: number;    // M€, €/km, k€/mois
   dwell: number; turn: number; rev: number;    // s, s, km entre deux révisions
-  look: Look; fret?: Good; // marchandise transportée ; cap et doors sont alors en tonnes et tonnes/s
+  look: Look; nuit?: true; fret?: Good; // marchandise transportée ; cap et doors sont alors en tonnes et tonnes/s
 }
 export type Good = 'cont' | 'citerne' | 'vrac' | 'auto' | 'acier';
 /** px : valeur d'une tonne par rapport aux conteneurs ; mass : poids expédié à surface égale. */
@@ -105,6 +105,10 @@ export const TRAINS: TrainType[] = [
     look: { cars: R(8, (i): CarSpec => (i % 7 ? { l: 24.4, k: 'mid', d: [0.08, 0.92], r: i === 1 || i === 6 ? ['pan', 'clim'] : ['clim'] } : { l: 25.3, k: 'cab', d: [0.38], r: ['clim'] })), gap: 0.35, h: 3.9 } },
   { id: 'eurostar', name: 'Eurostar e320', maker: 'Siemens, 2015, Paris, Londres, Bruxelles', desc: '400 m et 16 voitures : il faut des quais très longs', modes: ['rail'], elec: true, v: 320, a: 0.55, b: 0.66, p: 18, len: 400, cars: 16, w: 2.95, seats: 894, cap: 894, doors: 30, price: 58, km: 36, fixed: 120, dwell: 240, turn: 1800, rev: 6500,
     look: { cars: R(16, (i): CarSpec => (i % 15 ? { l: 24.6, k: 'mid', d: [0.08, 0.92], r: i === 1 || i === 14 ? ['pan', 'clim'] : ['clim'] } : { l: 25.4, k: 'cab', d: [0.38], r: ['clim'] })), gap: 0.35, h: 3.9 } },
+  { id: 'nuit', name: 'Intercités de nuit', maker: 'BB 26000 et 9 voitures Corail rénovées, 2023', desc: 'Couchettes et sièges inclinables, pour traverser la France en dormant', modes: ['rail'], elec: true, nuit: true, v: 160, a: 0.35, b: 0.65, p: 9.5, len: 257, cars: 10, w: 2.85, seats: 430, cap: 430, doors: 7, price: 21, km: 17, fixed: 68, dwell: 240, turn: 2400, rev: 4000,
+    look: { cars: [{ l: 17.7, k: 'loco', d: [], r: ['pan', 'box'] }, ...R(9, (i): CarSpec => ({ l: 26.1, k: 'car', d: [0.05, 0.95], n: i }))], gap: 0.45, h: 4.05 } },
+  { id: 'nightjet', name: 'Nightjet', maker: 'Siemens, 2023, ÖBB, Paris, Vienne et Berlin', desc: 'Sept voitures neuves : cabines individuelles, couchettes et lits, 200 km/h', modes: ['rail'], elec: true, nuit: true, v: 200, a: 0.42, b: 0.7, p: 12, len: 205, cars: 8, w: 2.85, seats: 254, cap: 254, doors: 9, price: 32, km: 15, fixed: 62, dwell: 180, turn: 1800, rev: 6000,
+    look: { cars: [{ l: 19.1, k: 'loco', d: [], r: ['pan', 'box'] }, ...R(7, (i): CarSpec => ({ l: 26.2, k: 'car', d: [0.06, 0.94], n: i }))], gap: 0.4, h: 4.05 } },
 ];
 /** Trains de fret : longs et électriques pour les quais de 400 m, courts et diesel pour les autres. l, n : longueur et nombre de wagons, u : tonnes utiles par wagon. */
 const WAG: [Good, string, string, number, number, number, number, string][] = [
@@ -115,6 +119,8 @@ for (const [g, n, uic, l, long, short, u, what] of WAG) for (const elec of [true
   TRAINS.push({ id: `f${g}${elec ? '' : 'd'}`, name: `${elec ? 'BB 27000' : 'BB 75000'} et ${n}`, maker: `Alstom Prima, ${elec ? '2001' : '2006'}, ${N} wagons ${uic}`, desc: `Train ${elec ? 'long pour quais de 400 m' : 'court et diesel, passe partout'} : ${what}`, modes: ['rail'], elec, v: g === 'cont' || g === 'auto' ? 120 : 100, a: elec ? 0.16 : 0.14, b: 0.42, p: elec ? 2.7 : 2.5, len, cars: N + 1, w: 2.95, seats: 0, cap, doors: Math.max(0.15, cap / 1500), price: +((elec ? 4 : 3.2) + N * 0.08).toFixed(1), km: elec ? 13 : 11, fixed: elec ? 38 : 32, dwell: 1500, turn: 2400, rev: 4500, fret: g,
     look: { cars: [{ l: lo, k: 'loco', d: [], r: elec ? ['pan', 'box'] : ['long'] }, ...R(N, (i): CarSpec => ({ l, k: 'wag', d: [], n: g === 'cont' ? (i * 5 + 1) % 6 : g === 'citerne' || g === 'auto' ? i % 3 : g === 'acier' ? i % 2 : 0 }))], gap, h: 4.3 } });
 }
+/** Les trains de nuit n'ont de sens qu'à l'échelle d'un pays. */
+export const offered = (t: TrainType, grand?: boolean) => grand || !t.nuit;
 export const canRun = (t: TrainType, elec: boolean) => elec || !t.elec;
 export const TRAIN = Object.fromEntries(TRAINS.map((t) => [t.id, t])) as Record<string, TrainType>;
 
@@ -130,6 +136,7 @@ export const DEPOT: Record<Mode, { base: number; slot: number; bay: number; len:
   metro: { base: 18, slot: 2.6, bay: 5, len: 110, r: 70, v: 25, maint: 55, label: 'Dépôt de métro' },
   tram: { base: 6, slot: 1, bay: 2.5, len: 60, r: 28, v: 15, maint: 22, label: 'Dépôt de tramway' },
 };
+export const depotMax = (grand?: boolean) => (grand ? 48 : 24);
 /** Rames identiques accouplées : intervalle entre deux rames, modèles qui le permettent, et train obtenu. */
 export const UM_GAP = 0.6, canCouple = (t: TrainType) => t.look.cars[0].k !== 'loco' && t.len <= 205;
 const sets = new Map<string, TrainType>();
@@ -141,6 +148,8 @@ export const slotsOf = (t: TrainType) => (t.len > 270 ? 4 : t.len > 130 ? 2 : 1)
 export const LINE_COLORS = ['#d1382e', '#1c6fb0', '#2a9d6f', '#e08b1a', '#7a4fb0', '#0f8f9c', '#b8336a', '#7d8b1f', '#8a5a34', '#44546a', '#d95f87', '#3f51b5'];
 
 export interface Difficulty { id: string; label: string; desc: string; money: number; grant: number; subsidy: number; loan: number; fail: boolean; infinite: boolean }
+/** Budget à l'échelle de la carte : un pays demande bien plus, surtout quand tout reste à construire. */
+export const budget = (d: Difficulty, grand?: boolean, real?: boolean): Difficulty => (grand ? { ...d, money: d.money * (real ? 2 : 7), loan: d.loan * 5, subsidy: d.subsidy * 0.12, desc: d.infinite ? d.desc : `${`${(d.money * (real ? 2 : 7)) / 1e9}`.replace('.', ',')} Md€ au départ, ${d.grant * 100} % des travaux subventionnés, ${d.fail ? 'faillite possible' : 'dette sans faillite'}.` } : d);
 export const DIFFS: Difficulty[] = [
   { id: 'libre', label: 'Argent illimité', desc: 'Tout est permis. Les comptes sont tenus à titre indicatif.', money: 0, grant: 0.5, subsidy: 0.14, loan: 0, fail: false, infinite: true },
   { id: 'confort', label: 'Budget confortable', desc: '3 Md€ au départ, 60 % des travaux subventionnés, dette sans faillite.', money: 3e9, grant: 0.6, subsidy: 0.14, loan: 3e9, fail: false, infinite: false },

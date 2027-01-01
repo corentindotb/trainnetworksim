@@ -18,5 +18,7 @@ export const depotDays = (slots: number) => 1.2 + 0.06 * slots;
 export const handover = (now: number, days: number) => { const d = now + days * DAY, z = Math.floor(d / DAY) * DAY + 4 * 3600; return z < d ? z + DAY : z; };
 export const progress = (w: Work, now: number) => Math.max(0, Math.min(1, (now - w.t0) / Math.max(1, w.t1 - w.t0)));
 /** Vitesse limite due aux limitations temporaires et aux travaux sur voie en service. */
-export const limitOf = (e: TEdge) => Math.min(e.slow ?? 999, e.wip && e.wip.k !== 'neuf' ? (KINDS[e.kind].mode === 'rail' ? 60 : 25) : 999);
+/** Un ralentissement ne porte que sur 8 km : sur une très longue section, il pèse d'autant moins. */
+export const partiel = (e: TEdge, v: number) => { const m = KINDS[e.kind].v; return e.len > 8000 && v < m ? e.len / (8000 / v + (e.len - 8000) / m) : v; };
+export const limitOf = (e: TEdge) => Math.min(e.slow ?? 999, e.wip && e.wip.k !== 'neuf' ? (KINDS[e.kind].mode === 'rail' ? partiel(e, 60) : 25) : 999);
 export const shut = (o: { wip?: Work }) => o.wip?.k === 'neuf';

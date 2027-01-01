@@ -26,6 +26,7 @@ export const DEFIS: Defi[] = [
   d('brest', 'finistere', 'Au bout des rails', 'Brest et Quimper se tournent le dos : la ligne qui les relie est lente et tortueuse. Fais-la revivre sans te ruiner.', 'Ici, chaque train compte : des rames légères, une fréquence raisonnable, puis du fret pour équilibrer les comptes.', 5, 120, [voy(15000), li('Brest', 'Quimper', 72), re(0.5)]),
   d('grenoble', 'vallees', 'Le Y grenoblois', 'Trois vallées, une ville au fond : ici la géographie a déjà tracé les lignes, il reste à y faire rouler les trains.', 'Double la voie là où les trains s’attendent, avant d’acheter de nouvelles rames.', 5, 200, [voy(90000), li('Grenoble', 'Chambéry', 46), po(85, 90000)]),
   d('annecy', 'lacs', 'Entre deux lacs', 'Annecy, Aix-les-Bains, Chambéry : des villes voisines que la voie unique éloigne.', 'Vers Cluses, le train change de sens à La Roche-sur-Foron. Sur voie unique, deux gares de croisement bien placées valent mieux qu’une voie double partout.', 5, 250, [li('Annecy', 'Chambéry', 45), voy(55000), li('Annecy', 'Cluses', 58)]),
+  d('france', 'paris', 'Sans passer par Paris', 'Pour aller de Lyon à Nantes ou de Bordeaux à Marseille, on passe encore trop souvent par la capitale. Relie les régions entre elles.', 'Les lignes qui partent de Paris remplissent la caisse : ouvre-les d’abord, puis les transversales. Les TGV roulent aussi sur les lignes classiques, sans y gagner de temps.', 5, 2000, [voy(100000), li('Lyon', 'Nantes', 265), li('Bordeaux', 'Marseille', 305)]),
 ];
 export const DEFI: Record<string, Defi> = Object.fromEntries(DEFIS.map((q) => [q.id, q]));
 
@@ -36,10 +37,10 @@ export const valeur = (b: But, v: number | null) => v === null ? 'pas encore' : 
 type Lieu = Region['places'][number];
 export const lieu = (r: Region, name: string): Lieu | undefined => r.places.filter((p) => p[0] === name).sort((a, b) => a[3] - b[3])[0];
 /** Gares en service autour d'un lieu : on va plus loin pour rejoindre celle d'une grande ville. */
-export const garesDe = (s: Sim, p: Lieu | [string, number, number, number, number]) => { const A = s.asg, R = p[3] === 0 ? 3300 : 2000; return A ? A.ids.map((id, i) => [i, s.net.stations.get(id)] as const).filter(([, q]) => q && Math.hypot(q.x - p[1], q.y - p[2]) < R).map(([i]) => i) : []; };
+export const garesDe = (s: Sim, p: Lieu | [string, number, number, number, number]) => { const A = s.asg, R = (p[3] === 0 ? 3300 : 2000) * (s.region.grand ? 3.6 : 1); return A ? A.ids.map((id, i) => [i, s.net.stations.get(id)] as const).filter(([, q]) => q && Math.hypot(q.x - p[1], q.y - p[2]) < R).map(([i]) => i) : []; };
 /** Temps de gare à gare entre deux lieux, attente et correspondances comprises (min). */
 export function trajet(s: Sim, a: string, b: string): number | null {
-  const A = lieu(s.region, a), B = lieu(s.region, b), M = s.asg; if (!A || !B || !M) return null; let t = Infinity; const E = garesDe(s, B); for (const i of garesDe(s, A)) for (const j of E) t = Math.min(t, M.cost[i * M.n + j]); return t < 900 ? t : null;
+  const A = lieu(s.region, a), B = lieu(s.region, b), M = s.asg; if (!A || !B || !M) return null; let t = Infinity; const E = garesDe(s, B); for (const i of garesDe(s, A)) for (const j of E) t = Math.min(t, M.cost[i * M.n + j]); return t < 1800 ? t : null;
 }
 const hier = (s: Sim) => s.hist[s.hist.length - 1];
 /** Résultat d'exploitation d'un mois, sans travaux ni achats de rames. */

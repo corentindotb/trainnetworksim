@@ -33,9 +33,11 @@ export class Painter {
   hits: { x: number; y: number; r: number; id: number; site?: boolean }[] = []; private kept: number[][] = []; // noms des sites déjà écrits
   readonly extra: Couches; readonly vie: Vie;
   constructor(readonly g: CanvasRenderingContext2D, readonly r: Region) { this.vie = new Vie({ g, along: (...a) => this.along(...a), block: (...a) => this.block(...a), poly: (...a) => this.poly(...a) }); this.extra = new Couches({ g, trace: (p, c, o) => this.trace(p, c, o), block: (...a) => this.block(...a), tag: (...a) => this.tag(...a), rails: (...a) => this.rails(...a), lodOf: (e, k) => this.edgeLod(e, k), seen: (e, c) => { this.edgeLod(e, c.k); return this.seen(this.lod.get(e.id)!.b, c); } }); this.ghost = r.real.edges.map((e) => ({ p: [e.pts, simplify(e.pts, 60)], b: box(e.pts), m: e.mode })); }
+  /** Échelle qui décide de ce qui s'affiche : un pays est douze fois plus large qu'une région. */
+  private z(c: Camera) { return this.r.grand ? c.k * 12 : c.k; }
   private edgeLod(e: TEdge, k: number) {
-    let c = this.lod.get(e.id); if (!c || c.rev !== e) { c = { rev: e, l: [e.pts, simplify(e.pts, 6), simplify(e.pts, 45)], b: box(e.pts) }; this.lod.set(e.id, c); }
-    return k > 0.12 ? c.l[0] : k > 0.03 ? c.l[1] : c.l[2];
+    let c = this.lod.get(e.id); if (!c || c.rev !== e) { c = { rev: e, l: [e.pts, simplify(e.pts, 6), simplify(e.pts, 45), this.r.grand ? simplify(e.pts, 350) : e.pts], b: box(e.pts) }; this.lod.set(e.id, c); }
+    return k > 0.12 ? c.l[0] : k > 0.03 ? c.l[1] : k > 0.004 || !this.r.grand ? c.l[2] : c.l[3];
   }
   private trace(p: Flat, c: Camera, off = 0) {
     const g = this.g, n = p.length; g.beginPath();
@@ -116,7 +118,7 @@ export class Painter {
       if (shut(e)) { this.extra.work(e, c, sim.time, v.t); continue; }
       if (near) for (const q of this.axes(sim.net, e)) this.rails(q.p, c, q.off, e.kind, tun);
       else {
-        const w = (e.kind === 'hsl' ? 3.4 : city ? 2.2 : 2.8) * (e.spur ? 0.5 : e.tracks > 1 ? 1 + 0.38 * (e.tracks - 2) : 0.65) * Math.min(1.5, 0.75 + c.k * 3); if (e.spur && c.k < 0.03) continue;
+        const w = (e.kind === 'hsl' ? 3.4 : city ? 2.2 : 2.8) * (e.spur ? 0.5 : e.tracks > 1 ? 1 + 0.38 * (e.tracks - 2) : 0.65) * Math.min(1.5, 0.75 + c.k * 3) * (this.r.grand ? Math.min(1, 0.5 + c.k * 25) : 1); if (e.spur && c.k < 0.03) continue;
         if (!tun) { this.trace(p, c); g.lineWidth = w + 2; g.strokeStyle = halo; g.stroke(); }
         else g.setLineDash([6, 5]);
         this.trace(p, c); g.lineWidth = w; g.strokeStyle = this.n > 0.5 ? '#aeb9d2' : e.kind === 'hsl' ? '#27406f' : e.kind === 'fast' ? '#33507a' : e.kind === 'metro' ? '#6c4a7d' : e.kind === 'tram' ? '#3f7f86' : '#4a525c'; g.stroke(); g.setLineDash([]);
@@ -223,8 +225,8 @@ export class Painter {
     for (const s of sim.net.stations.values()) {
       const x = c.sx(s.x), y = c.sy(s.y); if (x < -40 || y < -40 || x > c.w + 40 || y > c.h + 40) continue;
       const pick = v.linePick.indexOf(s.id), sel = v.sel?.t === 'station' && v.sel.id === s.id, hov = v.hover?.t === 'station' && v.hover.id === s.id;
-      if (s.depot) { if (c.k < 0.02 && !sel) continue; const r = Math.min(9, 5 + c.k * 20) * (hov || sel ? 1.25 : 1); this.hits.push({ x, y, r: near ? 24 : r + 4, id: s.id }); if (near && !sel && !hov) continue; g.beginPath(); g.moveTo(x - r, y + r); g.lineTo(x - r, y - r * 0.35); g.lineTo(x, y - r * 1.1); g.lineTo(x + r, y - r * 0.35); g.lineTo(x + r, y + r); g.closePath(); g.fillStyle = sel || hov ? '#ffc233' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = D ? '#4b5f8c' : INK; g.stroke(); continue; }
-      const big = s.mode === 'rail' ? 4.4 + Math.min(4, s.platforms * 0.5) : 3.4, z = Math.min(1.5, 0.55 + c.k * 9), on = served.has(s.id);
+      if (s.depot) { if (this.z(c) < (this.r.grand ? 0.05 : 0.02) && !sel) continue; const r = Math.min(9, 5 + c.k * 20) * (hov || sel ? 1.25 : 1); this.hits.push({ x, y, r: near ? 24 : r + 4, id: s.id }); if (near && !sel && !hov) continue; g.beginPath(); g.moveTo(x - r, y + r); g.lineTo(x - r, y - r * 0.35); g.lineTo(x, y - r * 1.1); g.lineTo(x + r, y - r * 0.35); g.lineTo(x + r, y + r); g.closePath(); g.fillStyle = sel || hov ? '#ffc233' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = D ? '#4b5f8c' : INK; g.stroke(); continue; }
+      const big = s.mode === 'rail' ? 4.4 + Math.min(4, s.platforms * 0.5) : 3.4, on = served.has(s.id), z = Math.min(1.5, this.r.grand ? (on ? 0.6 : 0.36) + c.k * 50 : 0.55 + c.k * 9);
       if (!on && s.mode !== 'rail' && c.k < 0.035 && !sel && pick < 0) continue;
       const r = big * z * (hov || sel ? 1.35 : 1);
       if (near && !sel && !hov && pick < 0) { this.hits.push({ x, y, r: 14, id: s.id }); continue; }
@@ -232,7 +234,7 @@ export class Painter {
       g.fillStyle = pick >= 0 ? '#ffc233' : '#fff'; g.fill(); g.lineWidth = Math.max(1.3, r * 0.36); g.strokeStyle = sel || hov ? '#e08b1a' : s.site !== undefined ? '#7a5230' : on ? INK : '#7c8591'; g.stroke();
       if (pick >= 0) { g.fillStyle = INK; g.font = `700 11px ${FONT}`; g.textAlign = 'center'; g.fillText(String(pick + 1), x, y + 4); g.textAlign = 'left'; }
       this.hits.push({ x, y, r: Math.max(9, r + 4), id: s.id });
-      const w = sim.stats.get(s.id)?.n ?? 0; if (w > 25 && c.k > 0.012) { const q = Math.min(26, 3 + Math.sqrt(w) * 0.55); g.beginPath(); g.arc(x, y, r + q, 0, 7); g.fillStyle = w > 800 ? 'rgba(209,56,46,.28)' : w > 300 ? 'rgba(224,139,26,.26)' : D ? 'rgba(120,180,240,.24)' : 'rgba(28,111,176,.2)'; g.fill(); }
+      const w = sim.stats.get(s.id)?.n ?? 0; if (w > (this.r.grand ? 150 : 25) && c.k > (this.r.grand ? 0 : 0.012)) { const q = Math.min(26, 3 + Math.sqrt(w) * 0.55); g.beginPath(); g.arc(x, y, r + q, 0, 7); g.fillStyle = w > 800 ? 'rgba(209,56,46,.28)' : w > 300 ? 'rgba(224,139,26,.26)' : D ? 'rgba(120,180,240,.24)' : 'rgba(28,111,176,.2)'; g.fill(); }
     }
   }
 
@@ -245,7 +247,7 @@ export class Painter {
       const x = c.sx(q.x), y = c.sy(q.y); if (x < -200 || y < -60 || x > c.w + 60 || y > c.h + 60) continue; const hot = on === q.id, r = hot ? 13 : 11, ok = sim.terminals(q.id).length > 0;
       if (v.ring) { g.beginPath(); g.arc(x, y, reach(q) * c.k, 0, 7); g.fillStyle = 'rgba(122,82,48,.1)'; g.fill(); g.setLineDash([6, 5]); g.lineWidth = 1.6; g.strokeStyle = 'rgba(122,82,48,.75)'; g.stroke(); g.setLineDash([]); }
       g.beginPath(); g.roundRect(x - r, y - r, 2 * r, 2 * r, 4); g.fillStyle = hot ? '#ffc233' : ok ? '#7a5230' : '#fff'; g.fill(); g.lineWidth = 2; g.strokeStyle = hot || ok ? '#fff' : '#7a5230'; g.stroke(); const z = r / 11; g.fillStyle = hot || !ok ? '#4d3218' : '#fff'; g.beginPath(); for (const [a, b] of [[-7, 6], [-7, -2], [-3, -5], [-3, -2], [1, -5], [1, -2], [3, -3.4], [3, -8], [6, -8], [6, 6]]) g.lineTo(x + a * z, y + b * z); g.closePath(); g.fill();
-      this.hits.push({ x, y, r: r + 4, id: q.id, site: true }); if (c.k > 0.018 || hot) { const f = `600 12px ${FONT}`, w = this.width(q.name, f), b = [x + r + 4, y - 9, x + r + 10 + w, y + 8]; if (!hot && B.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; B.push(b, [x - r, y - r, x + r, y + r]); this.text(q.name, x + r + 6, y + 4, f, this.n > 0.5 ? '#ecd9c2' : '#5c3b1c', this.n > 0.5 ? 'rgba(14,21,42,.9)' : undefined); }
+      this.hits.push({ x, y, r: r + 4, id: q.id, site: true }); if (this.z(c) > 0.018 || hot) { const f = `600 12px ${FONT}`, w = this.width(q.name, f), b = [x + r + 4, y - 9, x + r + 10 + w, y + 8]; if (!hot && B.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) continue; B.push(b, [x - r, y - r, x + r, y + r]); this.text(q.name, x + r + 6, y + 4, f, this.n > 0.5 ? '#ecd9c2' : '#5c3b1c', this.n > 0.5 ? 'rgba(14,21,42,.9)' : undefined); }
     }
   }
 
@@ -287,7 +289,7 @@ export class Painter {
 
   // ───────── Événements et météo ─────────
   private marks(sim: Sim, c: Camera, v: View) {
-    if (c.k > 0.012) for (const q of sim.works()) { const x = c.sx(q.x), y = c.sy(q.y); if (x > -20 && y > -20 && x < c.w + 20 && y < c.h + 20) this.extra.badge(x, y - (q.st ? 24 : 18), q.w, sim.time); }
+    if (this.z(c) > 0.012) for (const q of sim.works()) { const x = c.sx(q.x), y = c.sy(q.y); if (x > -20 && y > -20 && x < c.w + 20 && y < c.h + 20) this.extra.badge(x, y - (q.st ? 24 : 18), q.w, sim.time); }
     const g = this.g; for (const t of sim.trains) if (t.brk) { const q = this.target(sim, t, c); if (q) this.sign(q.x, q.y - 16, '#d1382e', '!'); }
     for (const e of sim.events) { if (e.x === undefined) continue; const x = c.sx(e.x), y = c.sy(e.y!), b = v.anim && e.on ? 1 + 0.12 * Math.sin(v.t * 4) : 1; if (x < -20 || y < -20 || x > c.w + 20 || y > c.h + 20) continue; g.globalAlpha = e.on ? 1 : 0.6; this.sign(x, y - 18, e.k === 'affluence' ? '#7a4fb0' : e.k === 'travaux' ? '#e08b1a' : '#d1382e', e.k === 'affluence' ? '★' : '!', b); g.globalAlpha = 1; }
   }
@@ -306,10 +308,10 @@ export class Painter {
     const boxes = this.kept.slice(), D = this.n > 0.5, put = (x: number, y: number, w: number, h: number) => { if (x > c.w || y > c.h || x + w < 0 || y + h < 0) return false; for (const b of boxes) if (x < b[2] && x + w > b[0] && y < b[3] && y + h > b[1]) return false; boxes.push([x, y, x + w, y + h]); return true; };
     const served = new Set([...sim.lines.values()].flatMap((l) => l.stops)), pick = new Set(v.linePick), S = [...sim.net.stations.values()].filter((s) => { const x = c.sx(s.x), y = c.sy(s.y); return x > -100 && y > -20 && x < c.w && y < c.h + 20; });
     const pr = (s: (typeof S)[0]) => ((v.sel?.t === 'station' && v.sel.id === s.id) || (v.hover?.t === 'station' && v.hover.id === s.id) ? 100 : 0) + (pick.has(s.id) ? 50 : 0) + (served.has(s.id) ? 20 : 0) + (s.depot ? 3 : s.mode === 'rail' ? s.platforms : 0);
-    const P = this.r.places.filter((p) => { const x = c.sx(p[1]), y = c.sy(p[2]); return x > -80 && y > -20 && x < c.w + 80 && y < c.h + 20 && (p[3] === 0 || p[3] === 1 || (p[3] === 2 && c.k > 0.035) || (p[3] === 3 && c.k > 0.09)); }).sort((a, b) => a[3] - b[3] || b[4] - a[4]), halo = D ? 'rgba(14,21,42,.9)' : undefined;
+    const P = this.r.places.filter((p) => { const x = c.sx(p[1]), y = c.sy(p[2]); return x > -80 && y > -20 && x < c.w + 80 && y < c.h + 20 && (p[3] === 0 || p[3] === 1 || (p[3] === 2 && this.z(c) > 0.035) || (p[3] === 3 && this.z(c) > 0.09)); }).sort((a, b) => a[3] - b[3] || b[4] - a[4]), halo = D ? 'rgba(14,21,42,.9)' : undefined;
     const towns = (r0: number, r1: number) => { for (const p of P) { if (p[3] < r0 || p[3] > r1) continue; const z = [17, 13.5, 11.5, 11][p[3]], f = `${p[3] < 2 ? 700 : 500} ${z}px ${FONT}`, w = this.width(p[0], f), x = c.sx(p[1]) - w / 2, y = c.sy(p[2]); if (put(x - 4, y - z, w + 8, z + 6)) this.text(p[0], x, y, f, (D ? ['#f0f3fb', '#d6deef', '#b4c0da', '#c9bda2'] : ['#3c4654', '#4d5866', '#6a7480', '#8a7f6f'])[p[3]], halo); } };
     towns(0, 0);
-    for (const s of S.sort((a, b) => pr(b) - pr(a))) { const q = pr(s); if (c.k < 0.03 && q < 5) continue; if (c.k < 0.02 && q < 20) continue; if (s.mode !== 'rail' && c.k < 0.06 && q < 50) continue; const f = `600 ${q >= 50 ? 13 : 12}px ${FONT}`, w = this.width(s.name, f), x = c.sx(s.x) + 11, y = c.sy(s.y) + 4; if (put(x - 2, y - 12, w + 6, 16)) this.text(s.name, x, y, f, D ? '#fff' : INK, halo ?? 'rgba(255,255,255,.95)'); }
+    for (const s of S.sort((a, b) => pr(b) - pr(a))) { const q = pr(s); if (this.z(c) < 0.05 && q < 5) continue; if (this.z(c) < 0.03 && q < 20) continue; if (s.mode !== 'rail' && c.k < 0.06 && q < 50) continue; const f = `600 ${q >= 50 ? 13 : 12}px ${FONT}`, w = this.width(s.name, f), x = c.sx(s.x) + 11, y = c.sy(s.y) + 4; if (put(x - 2, y - 12, w + 6, 16)) this.text(s.name, x, y, f, D ? '#fff' : INK, halo ?? 'rgba(255,255,255,.95)'); }
     towns(1, 3);
   }
 }

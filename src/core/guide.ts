@@ -8,7 +8,7 @@ export class Guide {
   readonly edges: G[]; private adj: number[][]; private grid = new SegGrid<number>(500);
   constructor(r: Region) {
     this.adj = r.real.nodes.map(() => []);
-    this.edges = r.real.edges.map((e, i) => { const pts = chaikin(e.pts, 3), cum = cumul(pts); this.adj[e.a].push(i); if (e.b !== e.a) this.adj[e.b].push(i); this.grid.add(pts, i); return { a: e.a, b: e.b, pts, cum, len: cum[cum.length - 1], mode: e.mode }; });
+    this.edges = r.real.edges.map((e, i) => { const pts = chaikin(e.pts, r.grand ? 1 : 3), cum = cumul(pts); this.adj[e.a].push(i); if (e.b !== e.a) this.adj[e.b].push(i); this.grid.add(pts, i); return { a: e.a, b: e.b, pts, cum, len: cum[cum.length - 1], mode: e.mode }; });
   }
   /** Point le plus proche sur une ligne réelle, de préférence du même mode. */
   nearest(x: number, y: number, r: number, mode?: Mode): { x: number; y: number; real: RealPos } | null {

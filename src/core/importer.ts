@@ -5,7 +5,7 @@
 import { at, cumul, flatLen, hyp, nearestOn, radius3, resample, SegGrid, simplify, slice, type Flat } from './geo';
 import type { Mode, RawRegion, RealEdge, RealNetwork, RealStation, Region, Zone } from './region';
 
-interface SkCfg { cell: number; dil: number; hole: number; spur: number; reach: number; vmax: number; vmin: number }
+export interface SkCfg { cell: number; dil: number; hole: number; spur: number; reach: number; vmax: number; vmin: number; z?: number } // z : échelle du relevé, 1 pour une région, davantage pour un pays
 const CFG: Record<Mode, SkCfg> = {
   rail: { cell: 25, dil: 1, hole: 260, spur: 700, reach: 260, vmax: 140, vmin: 60 },
   metro: { cell: 15, dil: 1, hole: 120, spur: 250, reach: 160, vmax: 80, vmin: 40 },
@@ -152,12 +152,12 @@ function smooth(p: Flat, it: number): Flat {
   return q;
 }
 
-function importMode(mode: Mode, raw: RawRegion, out: RealNetwork) {
+function importMode(mode: Mode, raw: RawRegion, out: RealNetwork, cfg = CFG[mode]) {
   const src = raw.rails.filter((r) => r[0] === mode);
   if (!src.length) return;
-  const cfg = CFG[mode], lines = src.map((r) => r[2]);
+  const z = cfg.z ?? 1, lines = src.map((r) => r[2]);
   const sk = skeleton(lines, cfg), g = new Graph(sk.nodes, sk.edges);
-  const grid = new SegGrid<number>(60); lines.forEach((p, i) => grid.add(p, i));
+  const grid = new SegGrid<number>(60 * z); lines.forEach((p, i) => grid.add(p, i));
 
   // Gares : regroupe les points de même nom puis les accroche au graphe.
   const byName = new Map<string, { n: string; x: number; y: number; k: number }[]>();
@@ -171,7 +171,7 @@ function importMode(mode: Mode, raw: RawRegion, out: RealNetwork) {
   const keep = new Set<number>(), names = new Map<number, string>();
   for (let it = 0; it < 3; it++) for (const e of g.live()) if (flatLen(e.pts) < cfg.cell * 4 && e.a !== e.b && g.deg(e.a) > 1 && g.deg(e.b) > 1) g.contract(e);
   g.dissolve(keep);
-  const minGap = mode === 'rail' ? 260 : 130;
+  const minGap = (mode === 'rail' ? 260 : 130) * z;
   for (const l of byName.values()) for (const s of l) {
     let be: GEdge | null = null, bs = { d: Infinity, s: 0, x: 0, y: 0 };
     for (const e of g.edges) { if (e.dead) continue; const q = nearestOn(e.pts, s.x, s.y); if (q.d < bs.d) { bs = q; be = e; } }
@@ -192,7 +192,7 @@ function importMode(mode: Mode, raw: RawRegion, out: RealNetwork) {
     ch = false;
     for (const e of g.live()) {
       const loose = [e.a, e.b].some((n) => g.deg(n) === 1 && !keep.has(n) && !(border(n) && flatLen(e.pts) > cfg.spur));
-      if (loose || (e.a === e.b && flatLen(e.pts) < 1500)) { g.kill(e); ch = true; }
+      if (loose || (e.a === e.b && flatLen(e.pts) < 1500 * z)) { g.kill(e); ch = true; }
     }
     g.dissolve(keep);
   }
@@ -208,7 +208,7 @@ function importMode(mode: Mode, raw: RawRegion, out: RealNetwork) {
   for (const e of g.live()) {
     if (cnt[comp.get(e.a)!] < 2) { g.kill(e); continue; }
     const k = e.a < e.b ? `${e.a}_${e.b}` : `${e.b}_${e.a}`, f = pair.get(k);
-    if (f && flatLen(e.pts) < 2500 && flatLen(f.pts) < 2500) g.kill(flatLen(e.pts) > flatLen(f.pts) ? e : f); else pair.set(k, e);
+    if (f && flatLen(e.pts) < 2500 * z && flatLen(f.pts) < 2500 * z) g.kill(flatLen(e.pts) > flatLen(f.pts) ? e : f); else pair.set(k, e);
   }
   g.dissolve(keep);
 
@@ -248,7 +248,7 @@ function importMode(mode: Mode, raw: RawRegion, out: RealNetwork) {
     rs.sort((a, b) => a - b);
     const rq = rs.length ? rs[Math.floor(rs.length * 0.15)] : 400;
     const v = isL ? 300 : Math.min(cfg.vmax, Math.max(cfg.vmin, Math.round((4.6 * Math.sqrt(rq)) / 10) * 10));
-    const s = simplify(p, mode === 'rail' ? 3 : 2).map((k) => Math.round(k));
+    const s = simplify(p, (mode === 'rail' ? 3 : 2) * z).map((k) => Math.round(k));
     // Trois voies et plus : on exige que presque tout le parcours les montre, sinon c'est un faisceau de garage ou une bifurcation.
     const wide = counts.length > 5 ? counts[Math.floor(counts.length * 0.25)] : 2, tracks = med < 2 ? 1 : mode === 'rail' && L > 600 ? Math.min(4, Math.max(2, wide)) : 2;
     const ed: RealEdge = { a: nid(e.a), b: nid(e.b), pts: s, mode, tracks, v };
@@ -264,9 +264,9 @@ function importMode(mode: Mode, raw: RawRegion, out: RealNetwork) {
   }
 }
 
-export function importNetwork(raw: RawRegion): RealNetwork {
+export function importNetwork(raw: RawRegion, cfg?: SkCfg): RealNetwork {
   const out: RealNetwork = { nodes: [], edges: [], stations: [] };
-  for (const m of ['rail', 'metro', 'tram'] as Mode[]) importMode(m, raw, out);
+  if (cfg) importMode('rail', raw, out, cfg); else for (const m of ['rail', 'metro', 'tram'] as Mode[]) importMode(m, raw, out);
   return out;
 }
 
