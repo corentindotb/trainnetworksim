@@ -25,7 +25,7 @@ export interface TrainType {
   id: string; name: string; maker: string; desc: string; modes: Mode[]; elec: boolean; bi?: boolean; old?: boolean; // bi : bimode, roule partout ; old : matériel ancien
   v: number; a: number; b: number; p: number;  // km/h, démarrage m/s², freinage de service m/s², puissance W/kg
   len: number; cars: number; w: number; seats: number; cap: number; doors: number; // doors : voyageurs/s
-  price: number; km: number; fixed: number;    // M€, €/km, k€/mois
+  price: number; km: number; fixed: number;    // M€, €/km, k€/jour de jeu
   dwell: number; turn: number; rev: number;    // s, s, km entre deux révisions
   look: Look; nuit?: true; fret?: Good; // marchandise transportée ; cap et doors sont alors en tonnes et tonnes/s
 }

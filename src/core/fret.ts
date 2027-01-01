@@ -37,5 +37,5 @@ export function flowsOf(S: Site[]): Flow[] {
 }
 /** Prix du transport d'une tonne sur une distance donnée (m). */
 export const haul = (g: Good, d: number) => GOODS[g].px * (4 + (0.14 * Math.min(d, 1e5)) / 1000 + (0.05 * Math.max(0, d - 1e5)) / 1000); // dégressif au-delà de 100 km
-/** Évolution d'un flux en un mois : une desserte fiable attire du trafic, une mauvaise en fait perdre. */
+/** Évolution d'un flux en un jour : une desserte fiable attire du trafic, une mauvaise en fait perdre. */
 export const evolve = (f: Flow) => { const r = f.prev / (f.t * f.k); f.k = Math.max(0.7, Math.min(2.5, f.k * (r > 0.75 ? 1.02 : r < 0.25 ? 0.99 : 1.005))); };

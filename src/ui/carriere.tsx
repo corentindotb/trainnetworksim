@@ -9,6 +9,7 @@ import { PRESETS } from './fleet';
 import type { Game } from './game';
 import { store, type RegionMeta, type SaveMeta } from './io';
 import { eur, Head, nf, pl, Portrait, Seg } from './parts';
+import { Trophee } from './trophee';
 
 /** Étoiles possibles dans une région. */
 const maxi = 8 + CONTRATS_MAX;
@@ -58,5 +59,5 @@ export function PanneauCarriere({ g }: { g: Game }) {
 /** Étoile ou succès obtenu : un bandeau de quelques secondes, l'un après l'autre. */
 export function Annonce({ g }: { g: Game }) {
   const a = g.gains[0], next = () => { if (g.gains[0] === a) g.gains.shift(); g.emit(); }; useEffect(() => { if (!a) return; const t = setTimeout(next, g.gains.length > 2 ? 3000 : 6000); return () => clearTimeout(t); }, [a]);
-  return a ? <button class="annonce" key={a.titre + a.text} onClick={next} aria-live="polite"><Astre s={46} /><span><small>{a.titre}</small><b>{a.text}</b>{a.detail && <small>{a.detail}</small>}</span>{g.gains.length > 1 && <i>+{nf(g.gains.length - 1)}</i>}</button> : null;
+  return a ? <button class="annonce" key={a.titre + a.text} onClick={next} aria-live="polite">{a.metal === undefined ? <Astre s={46} /> : <Trophee m={a.metal} s={52} />}<span><small>{a.titre}</small><b>{a.text}</b>{a.detail && <small>{a.detail}</small>}</span>{g.gains.length > 1 && <i>+{nf(g.gains.length - 1)}</i>}</button> : null;
 }

@@ -6,7 +6,7 @@ import { KINDS, TRAIN, TRAINS } from '../src/core/catalog';
 import { CARNET } from '../src/core/records';
 import type { Region } from '../src/core/region';
 import { Sim } from '../src/core/sim';
-import { reunir, SUCCES, type Palmares } from '../src/core/succes';
+import { completer, gagnes, reunir, SUCCES, TROPHEES, type Faits, type Palmares } from '../src/core/succes';
 
 const lire = (id: string): Region => JSON.parse(gunzipSync(readFileSync(`public/regions/${id}.bin`)).toString()), IDS: string[] = JSON.parse(readFileSync('public/regions/index.json', 'utf8')).map((m: { id: string }) => m.id);
 const partie = (r: Region, lic: string[] = [], opt = {}) => { const s = new Sim(r, 'carriere', false, undefined, { horaires: false, usure: true, evenements: false, chantiers: false, villes: false, contrats: false, ...opt }); s.engager({ lic: [...lic], etapes: [] }); return s; };
@@ -49,8 +49,18 @@ describe('Progression', () => {
 describe('Succès', () => {
   const vide: Palmares = { trains: {}, etoiles: 0, parfaits: 0, carriere: 0, licences: 0, toutes: 11, conduite: { services: 0, parfaits: 0, km: 0, ecole: false, tgv: false } };
   it('aucun n’est donné d’avance, et la première journée en apporte', () => {
-    expect(new Set(SUCCES.map((q) => q.id)).size).toBe(SUCCES.length); const r = lire('brest'), s = partie(r), rien = new Sim(r, 'libre', true); for (const q of SUCCES) for (const x of [s, rien]) expect(q.val(x, vide), q.nom).toBeLessThan(q.but);
-    amorcer(s); jusqu(s, 1); const p = { ...vide, trains: reunir([s.carnet.trains]) }, ok = SUCCES.filter((q) => q.val(s, p) >= q.but).map((q) => q.id); expect(ok).toContain('depart'); expect(ok).toContain('j1'); expect(ok).not.toContain('j3');
+    const r = lire('brest'), s = partie(r), rien = new Sim(r, 'libre', true); for (const x of [s, rien]) expect(gagnes(x, vide, {}).map((g) => g.q.nom)).toEqual([]);
+    amorcer(s); jusqu(s, 1); const p = { ...vide, trains: reunir([s.carnet.trains]) }, ok = gagnes(s, p, {}).flatMap((g) => g.ids); expect(ok).toContain('depart'); expect(ok).toContain('j1'); expect(ok).not.toContain('j3');
+  });
+  it('garde les trophées des versions précédentes, et range les paliers du plus facile au plus difficile', () => {
+    const avant = 'depart j1 j2 j3 j4 total heure part rentable dix lignes tram metro trois quatre lgv tunnel pole gare fret fret2 v200 v300 couple nuit livree musee10 musee30 million conduite parfait parfait5 km100 ecole tgv300 contrat contrat10 defi defi15 carriere carriere2 licences sud'.split(' '), K = TROPHEES.map((q) => q.id);
+    expect(avant.length).toBe(43); expect(avant.filter((k) => !K.includes(k))).toEqual([]); expect(new Set(K).size).toBe(K.length); expect(new Set(SUCCES.map((q) => q.id)).size).toBe(SUCCES.length);
+    for (const q of SUCCES) { expect([1, 3]).toContain(q.paliers.length); if (q.paliers.length === 3) expect(q.paliers.map((x) => x.m)).toEqual([0, 1, 2]); q.paliers.forEach((x, i) => { if (i) expect(x.but, q.nom).toBeGreaterThan(q.paliers[i - 1].but); expect(q.text(x.but)).not.toMatch(/undefined|NaN/); }); }
+  });
+  it('un palier emporte ceux du dessous, et n’est annoncé qu’une fois', () => {
+    expect(completer({ j4: 7, part: 5 })).toEqual({ j4: 7, j3: 7, j2: 7, part: 5, part20: 5, part10: 5 });
+    const s = new Sim(lire('brest'), 'libre', true), p = { ...vide, etoiles: 16 }, F: Faits = {}, a = gagnes(s, p, F); expect(a.map((g) => [g.p.id, g.p.m])).toEqual([['defi15', 1]]); expect(a[0].ids).toEqual(['etoiles5', 'defi15']); for (const k of a[0].ids) F[k] = 1;
+    expect(gagnes(s, p, F)).toEqual([]); expect(gagnes(s, { ...p, etoiles: 30 }, F).map((g) => g.ids)).toEqual([['etoiles30']]); expect(gagnes(s, { ...p, etoiles: 30 }, F, ['ecole'])).toEqual([]);
   });
   it('additionne les carnets de plusieurs parties', () => { const a = CARNET().trains, b = CARNET().trains; a.diesel = { n: 2, km: 100, pax: 50, v: 120, t0: 3 }; b.diesel = { n: 5, km: 30, pax: 10, v: 110, t0: 1 }; expect(reunir([a, b]).diesel).toEqual({ n: 5, km: 130, pax: 60, v: 120, t0: 1 }); expect(a.diesel.km).toBe(100); expect(TRAIN.diesel.v).toBeGreaterThanOrEqual(120); });
 });

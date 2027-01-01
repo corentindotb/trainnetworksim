@@ -5,7 +5,7 @@ import { garesDe, trajet } from './defis';
 import type { Sim } from './sim';
 
 export type Demande = 'desserte' | 'liaison' | 'affluence' | 'fret';
-export interface Contrat { id: number; k: Demande; who: string; x: number; y: number; site?: number; hub?: string; n: number; mois: number; prime: number; peine: number; etat: 'offre' | 'signe' | 'tenu' | 'rate'; fin: number } // fin : jour où l'offre expire, où le contrat arrive à échéance, ou où il s'est conclu
+export interface Contrat { id: number; k: Demande; who: string; x: number; y: number; site?: number; hub?: string; n: number; mois: number; prime: number; peine: number; etat: 'offre' | 'signe' | 'tenu' | 'rate'; fin: number } // mois : délai en jours de jeu (nom gardé pour les parties enregistrées) ; fin : jour où l'offre expire, où le contrat arrive à échéance, ou où il s'est conclu
 const OFFRES = 3, round = (n: number, k: number) => Math.round(n / k) * k, M = (n: number, max = 90) => round(Math.min(max, Math.max(2, n)), 0.5) * 1e6;
 const place = (s: Sim, c: { who: string; x: number; y: number }) => s.region.places.find((p) => p[0] === c.who && p[1] === c.x && p[2] === c.y);
 const gares = (s: Sim, c: { who: string; x: number; y: number }) => { const p = place(s, c); return p ? new Set(garesDe(s, p).map((i) => s.asg!.ids[i])) : new Set<number>(); };

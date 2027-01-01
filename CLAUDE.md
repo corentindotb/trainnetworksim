@@ -10,7 +10,8 @@ Jeu en français (interface, commentaires et messages de commit). Voir `README.m
 - Coordonnées en mètres locaux, x vers l'est, y vers le nord (`Projection` dans `geo.ts`).
 - Après toute modification du réseau, passer par `Sim.changed()` : parcours et réservations y sont recalculés.
 - Une voie unique se réserve d'un bloc jusqu'au prochain point de croisement (`Chain` dans `routing.ts`) ; c'est ce qui évite les interblocages.
-- Un jour simulé vaut un mois dans les comptes (`MONTH`).
+- À l'écran, tout se compte en jours (contrats, défis, comptes), jamais en mois ; dans les calculs, un jour en vaut trente (`MONTH`).
+- Les étoiles récompensent les missions de carrière, les défis et la conduite ; les succès donnent des trophées de bronze, de fer ou d'or (`succes.ts`), dont les identifiants sont enregistrés chez les joueurs et ne changent jamais.
 - L'interface se rafraîchit plusieurs fois par seconde : déclarer les composants hors des panneaux (`parts.tsx`) et garder une saisie en cours dans un état local, sinon champs et curseurs se réinitialisent.
 - Une ligne ne roule qu'avec un dépôt relié (`Line.dep`) ayant assez de places ; `dir` vaut 0 ou 1 en ligne, 2 à 5 pour les trajets de dépôt.
 - Fret (`fret.ts`) : un terminal est une gare avec `Station.site`, et `cap` compte des tonnes si `TrainType.fret` est défini ; voyageurs et marchandises ne partagent ni lignes ni arrêts, sauf garage.

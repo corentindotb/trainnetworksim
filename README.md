@@ -36,7 +36,7 @@ npm start
 - **À bord** : suis un train en 3D depuis la cabine, l'extérieur ou le bord de la voie, regarde à l'intérieur, ou prends les commandes. Décor tiré de la vraie carte, cinq cabines aux commandes animées, clavier et souris, trois niveaux d'aide, météo, incidents et note à l'arrivée.
 - **Conducteur de train** : une école en cinq leçons, puis seize services sur de vraies lignes, du tramway au TGV, avec des étoiles et cinq grades.
 - **Gares** : foule visible sur les quais, bâtiments, commerces, parkings et escaliers à aménager.
-- **Musée et succès** : un album de tous les trains que tu as fait rouler, avec leurs records, et 43 succès, toutes parties réunies.
+- **Musée et succès** : un album de tous les trains que tu as fait rouler, avec leurs records, et 35 succès à récompenser par 79 trophées de bronze, de fer et d'or, toutes parties réunies.
 - **Marche réaliste** : accélération et freinage propres à chaque rame, ralentissement en courbe, en ville, aux aiguilles et à l'entrée des terminus.
 - **Dépôts** : obligatoires, reliés à la ligne et limités en places ; les rames en sortent le matin et y rentrent le soir.
 - **Exploitation** : omnibus et express, rames accouplées, quais attribués par ligne, tableau des départs, graphique de circulation, nuit et météo.
@@ -47,7 +47,7 @@ npm start
 - **Confort** : toutes les touches modifiables, couleurs adaptées aux daltoniens, contraste renforcé, textes agrandis, animations réduites.
 - **Options de partie**, modifiables à tout moment : horaires à la minute, usure et entretien, événements, chantiers, villes qui évoluent, contrats.
 
-Un jour simulé compte pour un mois dans les comptes.
+Tout se compte en jours de jeu. Dans les comptes, un jour en vaut trente.
 
 ## Limites connues
 

@@ -7,6 +7,7 @@ import type { Mode, Region } from '../core/region';
 import { buildPath } from '../core/routing';
 import { DEFI } from '../core/defis';
 import { GANTRY, Sim } from '../core/sim';
+import type { Metal } from '../core/succes';
 import { noter } from './defis';
 import type { Tarif } from '../core/tarif';
 import { Basemap } from './basemap';
@@ -30,7 +31,7 @@ import type { Geste } from './monde/instruments';
 export type Tool = 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'reshape';
 export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | 'objectifs' | 'plan' | 'carriere' | 'musee' | null;
 /** Bonne nouvelle affichée en grand, quelques secondes. */
-export interface Gain { titre: string; text: string; detail?: string }
+export interface Gain { titre: string; text: string; detail?: string; metal?: Metal } // metal : un trophée ; sinon, une étoile
 /** Secondes simulées par seconde réelle : 1 correspond au temps réel. */
 export const SPEEDS = [0, 1, 10, 60, 400, 2000];
 /** Allures du temps quand on conduit. */
@@ -75,7 +76,7 @@ export class Game {
   get scale() { return this.paint?.extra.scale ?? null; }
   /** Vrai quand le fond de carte est dessiné. */
   get shown() { return !!this.base?.ready; }
-  private tinte = -1e9; // dernier son de recette du mois
+  private tinte = -1e9; // dernier son de recette du jour
   unmount() { cancelAnimationFrame(this.raf); this.poste?.fermer(); this.poste = null; this.ecoute.couper(); this.ro.disconnect(); this.off.forEach((f) => f()); this.base.destroy(); this.box.replaceChildren(); }
 
   guide = -1; cibles: { x: number; y: number; t: string }[] = []; // partie guidée : étape en cours, et points à montrer sur la carte
@@ -90,9 +91,9 @@ export class Game {
       while (todo > 1e-4 && performance.now() - t0 < 14) { const s = Math.min(1, todo); this.sim.step(s); todo -= s; }
       if (this.cours) { if (this.cours.suivre(this.sim, dt * (this.saute ? 60 : this.allure))) { jouer('valider', { v: 0.8 }); this.emit(); } if (C && !this.fin && (this.cours.reussie || C.phase === 'fin') && (this.finit += dt) > (this.cours.reussie ? 2.2 : 0.8)) { clore(this); this.setSpeed(0); this.emit(); } }
       if (this.cours) this.lastDay = this.sim.day; this.played += dt; const every = settings.auto === 'jour' ? 0 : settings.auto === 'non' ? Infinity : +settings.auto * 60;
-      if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } if (this.sim.day !== this.lastDay) { const mois = this.sim.hist[this.sim.hist.length - 1], now = performance.now(); if (mois && Object.values(mois.led).reduce((a, x) => a + x, 0) > 0 && now - this.tinte > 20000) { this.tinte = now; jouer('piece', { v: 0.5 }); } noter(this.sim.defi, this.sim.day); this.gains.push(...inscrire(this.region.id, this.sim), ...consigner(this.saveId, this.saveName, this.sim)); } this.lastDay = this.sim.day;
+      if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } if (this.sim.day !== this.lastDay) { const hier = this.sim.hist[this.sim.hist.length - 1], now = performance.now(); if (hier && Object.values(hier.led).reduce((a, x) => a + x, 0) > 0 && now - this.tinte > 20000) { this.tinte = now; jouer('piece', { v: 0.5 }); } noter(this.sim.defi, this.sim.day); this.gains.push(...inscrire(this.region.id, this.sim), ...consigner(this.saveId, this.saveName, this.sim)); } this.lastDay = this.sim.day;
     }
-    if (settings.anim) this.clock += dt; this.ecoute.tic(dt); if (this.gains.length !== this.annonces) { if (this.gains.length > this.annonces) jouer(this.gains[this.gains.length - 1].titre.startsWith(tr`Succès`) ? 'succes' : 'etoile', { v: 0.9 }); this.annonces = this.gains.length; }
+    if (settings.anim) this.clock += dt; this.ecoute.tic(dt); if (this.gains.length !== this.annonces) { if (this.gains.length > this.annonces) jouer(this.gains[this.gains.length - 1].metal !== undefined ? 'succes' : 'etoile', { v: 0.9 }); this.annonces = this.gains.length; }
     const v = 700 * dt; if (this.bord) this.accompagne(dt); else if (this.keys.size) { let x = 0, y = 0; for (const [a, b] of new Set(this.keys.values())) { x += a; y += b; } this.cam.pan(x * v, y * v); }
     if (this.follow && this.sel?.t === 'train') { const f = this.sim.trains.find((q) => q.id === this.sel!.id), t = f && this.sim.leader(f), p = t && t.st !== 'depot' && this.sim.pos(t, 0); if (p) this.cam.follow(p.x, p.y); }
     if (!this.bord) this.cam.tick(dt); if (this.moveDirty) { this.moveDirty = false; this.point(); }

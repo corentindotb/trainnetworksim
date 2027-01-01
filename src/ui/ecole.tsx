@@ -29,7 +29,7 @@ export function clore(g: Game): void {
   const c = g.cours, C = g.sim.cond; if (!c || !C || g.fin) return; const p = permis(), avant = gradeDe(p).g, pts = points(p);
   if (c.lecon) { if (c.reussie && !p.lecons.includes(c.id)) p.lecons.push(c.id); g.fin = { ok: c.reussie, mieux: false, gagne: points(p) - pts, grade: gradeDe(p).g !== avant ? gradeDe(p).g : null }; }
   else { const r = inscrireService(p, c.id, C); g.fin = { ok: bilan(C).etoiles > 0, mieux: r.mieux, gagne: points(p) - pts, grade: r.grade }; }
-  garder(p); g.gains.push(...recompenser(g.sim, ['conduite', 'parfait', 'parfait5', 'km100', 'ecole', 'tgv300'])); jouer(g.fin.grade ? 'succes' : g.fin.ok ? 'etoile' : 'gong', { v: 0.9 });
+  garder(p); g.gains.push(...recompenser(g.sim, ['commandes', 'velours', 'appel', 'ecole', 'tgv300'])); jouer(g.fin.grade ? 'succes' : g.fin.ok ? 'etoile' : 'gong', { v: 0.9 });
 }
 
 // ───────── Au menu ─────────

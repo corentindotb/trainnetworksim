@@ -11,10 +11,10 @@ describe('défis', () => {
   it('chaque région a le sien, avec des lieux qui existent et des réglages sensés', () => {
     expect(new Set(DEFIS.map((d) => d.id)).size).toBe(DEFIS.length); for (const id of ids) expect(DEFIS.some((d) => d.region === id)).toBe(true);
     for (const id of ids) { const L = DEFIS.filter((d) => d.region === id).flatMap((d) => d.buts).filter((b) => b.k === 'liaison'); if (!L.length) continue; const r = JSON.parse(gunzipSync(readFileSync(`public/regions/${id}.bin`)).toString()); for (const b of L) { expect(lieu(r, b.a), `${id} ${b.a}`).toBeTruthy(); expect(lieu(r, b.b), `${id} ${b.b}`).toBeTruthy(); } }
-    for (const d of DEFIS) { expect(d.buts.length).toBe(3); expect(d.mois).toBeGreaterThanOrEqual(36); expect(d.money).toBeGreaterThan(1e8); for (const b of d.buts) expect(intitule(b).length).toBeGreaterThan(8); }
+    for (const d of DEFIS) { expect(d.buts.length).toBe(3); expect(d.jours).toBeGreaterThanOrEqual(36); expect(d.money).toBeGreaterThan(1e8); for (const b of d.buts) expect(intitule(b).length).toBeGreaterThan(8); }
   });
   it('les étoiles se gagnent la nuit, restent acquises, et l’échéance clôt le défi', () => {
-    const s = new Sim(toy(), 'realiste', false, undefined, NO_OPT, DEFIS[0]); expect(s.money).toBe(DEFIS[0].money); expect(s.defi).toMatchObject({ id: DEFIS[0].id, fin: null }); let end = 0; s.onDefi = () => end++; run(s, 20); expect(s.defi!.got).toEqual([null, null, null]); s.day = DEFIS[0].mois - 1; run(s, 24); expect(s.defi!.fin).toBe(DEFIS[0].mois); expect(end).toBe(1); run(s, 24); expect(end).toBe(1);
+    const s = new Sim(toy(), 'realiste', false, undefined, NO_OPT, DEFIS[0]); expect(s.money).toBe(DEFIS[0].money); expect(s.defi).toMatchObject({ id: DEFIS[0].id, fin: null }); let end = 0; s.onDefi = () => end++; run(s, 20); expect(s.defi!.got).toEqual([null, null, null]); s.day = DEFIS[0].jours - 1; run(s, 24); expect(s.defi!.fin).toBe(DEFIS[0].jours); expect(end).toBe(1); run(s, 24); expect(end).toBe(1);
     const p: Partie = { id: DEFIS[0].id, got: [null, null, null], fin: null, vu: false }, q = new Sim(toy(), 'libre', false); q.hist.push({ day: 0, pax: 1e6, money: 0, led: q.led, punct: 0.95 }); expect(juger(q, p).length).toBe(2); expect(p.got[1]).toBeNull(); q.hist[0].pax = 0; juger(q, p); expect(p.got[0]).not.toBeNull();
     const r = new Sim(toy(), 'realiste', false, JSON.parse(JSON.stringify(s.toJSON()))); expect(r.defi).toEqual(s.defi);
   });

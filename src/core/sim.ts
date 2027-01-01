@@ -19,7 +19,7 @@ import { price, TARIF, type Tarif } from './tarif';
 import { growth } from './ville';
 import { buildPath, depotPath, drive, retime, reversePath, stopFront, vmaxAt, type El, type Env, type Path } from './routing';
 
-export const MONTH = 30; // un jour simulé compte pour un mois dans les comptes
+export const MONTH = 30; // dans les comptes, un jour de jeu en vaut trente ; à l'écran, tout se compte en jours
 /** Service d'une ligne : le premier dessert tout, les suivants sautent des arrêts. n : départs par cycle. */
 export interface Svc { name: string; skip: number[]; n: number }
 export const OMNIBUS = (): Svc => ({ name: tr`Omnibus`, skip: [], n: 1 });
@@ -703,7 +703,7 @@ export class Sim {
   /** Effort d'entretien d'une gare. */
   soigner(id: number, e: Amenage['ent']) { const s = this.net.stations.get(id); if (s) { s.am = { ...amenage(s), ent: e }; this.dirty = true; } }
   private commitLight(cost: number) { this.book('travaux', -cost); const u = this.undo[this.undo.length - 1]; if (u) u.cost = cost; this.dirty = true; }
-  /** Loyers, entretien et propreté, une fois par mois. */
+  /** Loyers, entretien et propreté, une fois par jour. */
   private gerer(): number {
     let cost = 0; for (const s of this.net.stations.values()) { if (!s.am) continue; const a = s.am, q = loyers(a, this.stats.get(s.id)?.day ?? 0); this.book('loyers', q.com + q.park); cost += entretien(s, a); a.etat += (VISE[a.ent] - a.etat) * 0.14; } return cost;
   }
@@ -845,7 +845,7 @@ export class Sim {
     this.hist.push({ day: this.day, pax: this.paxDay, money: this.money, led: this.led, punct: nt ? Math.max(0, 1 - lt / nt) : 1 }); if (this.hist.length > 400) this.hist.shift();
     this.led = emptyLedger(); this.paxPrev = this.paxDay; this.paxDay = 0; this.day++; this.usedCache = null; this.fretPrev = this.fretDay; this.fretDay = 0; for (const f of this.cargo) { f.prev = f.got; f.got = 0; if (this.terminals(f.a).length && this.terminals(f.b).length) evolve(f); } for (const [e, f] of this.flow) { f[1] = f[0]; f[0] = 0; if (!this.net.edges.has(e)) this.flow.delete(e); } this.live();
     for (const s of this.stats.values()) { s.prev = s.day; s.day = 0; s.lost = 0; }
-    if (!this.diff.infinite) { if (this.money < 0) { this.red++; this.alert(this.diff.fail ? tr`Trésorerie négative : faillite dans ${Math.max(0, 7 - this.red)} mois` : tr`Trésorerie négative`, 'red'); } else this.red = 0; if (this.diff.fail && this.red >= 7 && !this.over) { this.over = true; this.onGameOver?.(); } }
+    if (!this.diff.infinite) { if (this.money < 0) { this.red++; this.alert(this.diff.fail ? tr`Trésorerie négative : faillite dans ${Math.max(0, 7 - this.red)} jour${7 - this.red > 1 ? 's' : ''}` : tr`Trésorerie négative`, 'red'); } else this.red = 0; if (this.diff.fail && this.red >= 7 && !this.over) { this.over = true; this.onGameOver?.(); } }
     const pas = avancer(this); if (pas.length) { for (const e of pas) this.book('contrats', e.prime); this.onEtape?.(pas); }
     if (this.opt.contrats) for (const m of clore(this, (v) => this.book('contrats', v), () => this.id++)) this.alert(m.t, `ct${this.day}${m.t}`, undefined, m.x, m.y);
     if (this.defi) { const w = this.defi.fin; for (const t of juger(this, this.defi)) this.alert(t, t); if (w === null && this.defi.fin !== null) this.onDefi?.(); }
