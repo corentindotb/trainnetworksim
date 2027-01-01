@@ -1,7 +1,7 @@
 {
   "name": "grand-reseau",
   "productName": "Grand Réseau",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Jeu de construction et de gestion ferroviaire sur des lieux réels",
   "author": "Grand Réseau",
   "license": "MIT",
@@ -36,9 +36,13 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "language": "1036",
       "installerLanguages": [
-        "fr_FR"
+        "en_US",
+        "fr_FR",
+        "de_DE",
+        "es_ES",
+        "it_IT",
+        "pt_BR"
       ],
       "artifactName": "GrandReseau-Installation-${version}.${ext}"
     },

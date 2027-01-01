@@ -1,6 +1,6 @@
 # Installe une ancienne version, y dépose une partie, puis la met à jour de deux façons :
 # à la main avec l'installateur, puis comme le fait le jeu lui-même.
-param([Parameter(Mandatory)][string]$Ancien, [Parameter(Mandatory)][string]$Nouveau, [Parameter(Mandatory)][string]$Version, [string]$Depart = '0.3.0')
+param([Parameter(Mandatory)][string]$Ancien, [Parameter(Mandatory)][string]$Nouveau, [Parameter(Mandatory)][string]$Version, [string]$Depart = '1.0.0')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 $Ancien = (Resolve-Path $Ancien).Path; $Nouveau = (Resolve-Path $Nouveau).Path
@@ -13,6 +13,9 @@ function Photo($nom) { $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds;
 function Fenetre { [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -eq '#32770' -and $_.Current.Name -like '*Grand R*seau*' } | Select-Object -First 1 }
 function Textes($f) { ($f.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ' | ' }
 function Appuyer($f, $motif) { $b = $f.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.IsEnabled -and $_.Current.Name -match $motif } | Select-Object -First 1; if (-not $b) { return $false }; $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $true }
+# L'installateur parle la langue de Windows, l'anglais s'il ne la connaît pas.
+$mots = @{ en = 'Update Grand', 'Next >', 'Finish'; fr = 'Mettre à jour Grand', 'Suivant >', 'Fermer'; de = 'Grand Réseau aktualisieren', 'Weiter >', 'Fertigstellen'; es = 'Actualizar Grand', 'Siguiente >', 'Terminar'; it = 'Aggiorna Grand', 'Avanti >', 'Chiudi'; pt = 'Atualizar Grand', 'Próximo >', 'Concluir' }
+$lg = (Get-UICulture).TwoLetterISOLanguageName; if (-not $mots[$lg]) { $lg = 'en' }; $titre, $suite, $bout = $mots[$lg]; "Windows en $((Get-UICulture).Name), installateur attendu en « $lg »"
 function Attendre($quoi, $s, [scriptblock]$test) { $fin = (Get-Date).AddSeconds($s); while ((Get-Date) -lt $fin) { $v = & $test; if ($v) { return $v }; Start-Sleep -Milliseconds 400 }; Photo 'essai-echec.png'; throw "attente dépassée : $quoi" }
 
 # ancienne version et une partie faite avec elle
@@ -25,10 +28,10 @@ $empreinte = (Get-FileHash "$parties\p-essai.json").Hash
 # 1. à la main : l'installateur doit reconnaître l'ancienne version et la remplacer sans rien demander d'autre
 Start-Process $Nouveau
 $f = Attendre "la fenêtre de l'installateur" 60 { Fenetre }; Start-Sleep 1; Photo 'essai-installateur.png'; $t = Textes $f; "Installateur : $t"
-if ($t -notmatch [regex]::Escape($Depart) -or $t -notmatch 'Mettre') { throw "l'ancienne version n'est pas annoncée" }; if ($t -notmatch 'Suivant >') { throw 'boutons dans une autre langue' }
-Attendre 'le bouton Suivant' 10 { Appuyer (Fenetre) 'Suivant|Installer' } | Out-Null
-$fin = Attendre "la fin de l'installation" 180 { $w = Fenetre; if ($w) { $x = Textes $w; if ($x -match 'Fermer|Terminer') { $x } elseif ($x -match 'Dossier cible|Parcourir|tous les utilisateurs') { throw "question inutile : $x" } } }
-"Fin : $fin"; Photo 'essai-installe.png'; Attendre 'le bouton de fin' 10 { Appuyer (Fenetre) 'Fermer|Terminer' } | Out-Null
+if ($t -notmatch [regex]::Escape($Depart) -or $t -notmatch $titre) { throw "l'ancienne version n'est pas annoncée" }; if ($t -notmatch $suite) { throw 'boutons dans une autre langue' }
+Attendre 'le bouton Suivant' 10 { Appuyer (Fenetre) $suite } | Out-Null
+$fin = Attendre "la fin de l'installation" 180 { $w = Fenetre; if ($w) { $x = Textes $w; if ($x -match $bout) { $x } elseif ($x -match 'Destination Folder|Browse|all users|Dossier cible|Parcourir|tous les utilisateurs') { throw "question inutile : $x" } } }
+"Fin : $fin"; Photo 'essai-installe.png'; Attendre 'le bouton de fin' 10 { Appuyer (Fenetre) $bout } | Out-Null
 "Après mise à jour : $(Installee $Version)"; if ((Dossier) -ne $dir) { throw 'le dossier a changé' }
 if ((Get-FileHash "$parties\p-essai.json").Hash -ne $empreinte) { throw 'la partie a été modifiée' }
 if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Grand Réseau.lnk'))) { throw 'le raccourci du bureau a disparu' }

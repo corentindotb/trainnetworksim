@@ -4,6 +4,9 @@ Jeu en français (interface, commentaires et messages de commit). Voir `README.m
 
 - Vérifier : `npx tsc --noEmit && npm test`. Lancer dans un navigateur : `npm run dev`.
 - `src/core` ne doit jamais dépendre du DOM : les tests l'exécutent dans Node.
+- Textes (`langue.ts`) : la phrase française est la clé. Tout texte affiché passe par `` tr`…` `` (ou `` trx`…` `` avec du JSX, `mot()` pour un nom venu des données) et se traduit dans les cinq fichiers de `src/langues`. `{0?un|des}` accorde, `mot##contexte` sépare deux sens d'un même mot. `node tools/textes.mjs` liste les manques ; `tests/langue.test.ts` refuse un texte oublié.
+- Une traduction est souvent plus longue que le français : regarder l'écran en allemand après avoir changé un bouton ou un panneau.
+- Nombres, pourcentages et montants : `nombre`, `PC` (`langue.ts`) et `eur` (`parts.tsx`), jamais de virgule ni de « % » écrits en dur. La langue est fixée avant le chargement du jeu ; en changer recharge la page.
 - Coordonnées en mètres locaux, x vers l'est, y vers le nord (`Projection` dans `geo.ts`).
 - Après toute modification du réseau, passer par `Sim.changed()` : parcours et réservations y sont recalculés.
 - Une voie unique se réserve d'un bloc jusqu'au prochain point de croisement (`Chain` dans `routing.ts`) ; c'est ce qui évite les interblocages.
@@ -20,3 +23,4 @@ Jeu en français (interface, commentaires et messages de commit). Voir `README.m
 - Confort : tailles de texte en `calc(Npx*var(--texte))` (`tx()` sur la carte), couleurs de bon, moyen et mauvais par `etats()` ou `var(--bon)`, `var(--moyen)`, `var(--rouge)`.
 - Une sauvegarde d'une version précédente doit toujours se rouvrir (`Sim.load`, `tests/donnees`).
 - Publier : monter la version dans `package.json`, ajouter ses nouveautés dans `credits.tsx`, puis créer la version `vX.Y.Z` sur GitHub ; le workflow y joint les fichiers.
+- Installateur (`build/installer.nsh`) : ses textes existent dans les six langues ; l'essai Windows se fait en anglais, langue de la machine, puis passe le jeu en français.

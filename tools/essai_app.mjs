@@ -1,4 +1,5 @@
 // Lance l'application fabriquée et joue une minute : région, ligne, dépôt, trains, sauvegarde, relance.
+// Le premier lancement doit être dans la langue de Windows ; l'essai passe ensuite en français, la langue des libellés qu'il clique.
 // Usage : node tools/essai_app.mjs <exécutable> [arguments…]
 //         node tools/essai_app.mjs <exécutable> --reprendre "<nom d'une partie>"   (données habituelles du joueur)
 import { spawn } from 'node:child_process';
@@ -29,10 +30,19 @@ async function open() {
 
 const shot = async (a, f) => writeFileSync(f, Buffer.from((await a.send('Page.captureScreenshot')).result.data, 'base64'));
 const loaded = (a, what) => a.until("window.__jeu && !document.querySelector('.chargement') && window.__jeu.sim.net.edges.size", what);
+const langue = (a) => a.run("document.documentElement.lang"), accueil = "document.querySelectorAll('.entrees button').length && !document.querySelector('.chargement')";
+// Passe en français depuis le menu : la page se recharge, d'où les lectures qui peuvent échouer un instant.
+const francais = async (a) => {
+  await a.until(accueil, 'le menu'); if ((await langue(a)) === 'fr') return;
+  await a.run("(() => { const s = document.querySelector('.platine select'); s.value = 'fr'; s.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  for (let i = 0; i < 60; i++) { await pause(500); if (await a.run(`document.documentElement.lang === 'fr' && ${accueil}`).catch(() => false)) return; } throw new Error('le jeu ne passe pas en français');
+};
 const same = async (a) => { const v = await a.run('window.bureau.version'); if (v !== version) throw new Error(`version ${v} au lieu de ${version}`); };
 
 try {
-  let a = await open(); await same(a);
+  let a = await open(); await same(a); await a.until(accueil, 'le menu');
+  const pc = await a.run('window.bureau.langues'), connue = pc.map((l) => l.slice(0, 2).toLowerCase()).find((l) => ['fr', 'en', 'de', 'es', 'it', 'pt'].includes(l)) ?? 'en', vue = await langue(a); if (!resume && vue !== connue) throw new Error(`jeu en « ${vue} » sur un ordinateur en ${pc}`);
+  console.log(`Ordinateur en ${pc}, jeu en « ${vue} » : ${await a.run("document.querySelector('.entrees').innerText.replace(/\\n+/g, ', ')")}`); if (!resume) { await pause(1500); await shot(a, 'essai-langue.png'); } await francais(a);
   if (resume) { // partie d'une version précédente
     await a.click('.entrees button', 'Charger une partie'); await a.until(`(() => { const e = document.querySelector('.galerie .image[aria-label="Ouvrir ${resume}"]'); e?.click(); return !!e; })()`, resume); await loaded(a, 'reprise de l’ancienne partie'); await shot(a, 'essai-reprise.png');
     const r = await a.run('(() => { const s = window.__jeu.sim, L = [...s.lines.values()]; for (let i = 0; i < 7200; i++) s.step(1); return { lignes: L.length, rames: s.trains.length, depots: [...s.net.stations.values()].filter((q) => q.depot).length, sansDepot: L.filter((l) => !l.dep && !l.error).length, roulent: s.trains.filter((t) => t.st !== "depot").length }; })()');
@@ -52,7 +62,7 @@ try {
   const [time, out] = await a.run('[window.__jeu.sim.time, window.__jeu.sim.trains.filter((t) => t.st !== "depot").length]'); if (!(time > 0) || !out) throw new Error('aucun train ne circule');
   await a.run('window.bureau.zoom(1.15)'); await pause(400); await a.run('window.bureau.zoom(1)'); await a.run('window.bureau.fullscreen(true)'); await pause(900); await a.run('window.bureau.fullscreen(false)'); await pause(900); await shot(a, 'essai.png');
   await a.click('.top button', 'Menu'); await a.click('.pause button', 'Enregistrer et revenir'); await a.until("document.querySelector('.accueil') && !document.querySelector('.chargement')", 'retour à l’accueil'); await a.close();
-  a = await open(); await a.click('.entrees button', 'Continuer'); await loaded(a, 'reprise');
+  a = await open(); await a.until(accueil, 'le menu'); if ((await langue(a)) !== 'fr') throw new Error('langue oubliée à la fermeture'); await a.click('.entrees button', 'Continuer'); await loaded(a, 'reprise');
   const again = await a.run('[window.__jeu.sim.net.edges.size, window.__jeu.sim.time, window.__jeu.sim.trains.length]');
   if (again[0] <= edges || Math.abs(again[1] - time) > 1 || !again[2]) throw new Error(`reprise différente : ${again} au lieu de plus de ${edges},${time}`);
   // carrière : la compagnie vit hors des sauvegardes, elle doit survivre à la fermeture de l'application

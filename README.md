@@ -8,6 +8,8 @@ Jeu de construction et de gestion ferroviaire sur des lieux réels : trace des v
 
 **Débuter** : à la première ouverture, le jeu propose une partie guidée, de la première voie au premier retard. Elle reste accessible ensuite dans « Nouvelle partie », puis « Partie guidée ».
 
+**Langues** : français, anglais, allemand, espagnol, italien et portugais du Brésil. Le jeu et l'installateur prennent la langue de l'ordinateur, ou l'anglais s'ils ne la parlent pas. Pour en changer : en bas du menu principal, ou Réglages, puis Jeu.
+
 **Mettre à jour** : lance le nouvel installateur. S'il trouve le jeu, il remplace l'ancienne version au même endroit et garde les parties et les réglages. Le jeu sait aussi le faire lui-même (menu principal ou Réglages), à condition que la page des versions soit publique.
 
 **Depuis le code** (Node.js 22) :
@@ -53,6 +55,7 @@ Un jour simulé compte pour un mois dans les comptes.
 - Les emplois sont estimés à partir des commerces, services et zones d'activité.
 - Sur la carte de France, seules les voies principales et 451 gares sont reprises ; une ligne à grande vitesse existante n'accepte que les trains d'au moins 250 km/h.
 - Les voies parallèles réelles sont fusionnées en lignes à une ou deux voies ; tu peux en ajouter.
+- Les annonces en gare restent en français, et les gares gardent leur nom d'origine, quelle que soit la langue du jeu.
 - Les tonnages des sites de fret sont estimés d'après leur activité et leur surface.
 
 ## Organisation du code
@@ -61,11 +64,14 @@ Un jour simulé compte pour un mois dans les comptes.
 |---|---|
 | `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`), marchandises (`fret.ts`), chantiers, tarifs, défis (`defis.ts`), contrats, carrière (`carriere.ts`), conduite (`conduite.ts`), gares (`gares.ts`), succès (`succes.ts`) et plan schématique (`schema.ts`) |
 | `src/ui` | Menu (`accueil.tsx`, `nuit.tsx`), carte, dessin des trains, outils et panneaux, sons (`son.ts`, `ambiance.ts`), touches et réglages |
+| `src/langues` | Traductions, une par langue ; le moteur est dans `src/core/langue.ts` |
 | `public/sons` | Musique, ambiances, effets et voix des annonces, préparés par `tools/build_sons.py` |
 | `electron` | Application de bureau, sauvegardes et mise à jour (`maj.cjs`) |
 | `build` | Icône et réglages de l'installateur (`installer.nsh`) |
 | `tools` | Préparation des régions hors ligne, essais de l'application et de l'installateur Windows |
 | `tests` | Tests automatiques (`npm test`) |
+
+Modifier un texte : écris-le en français dans le code avec `tr`, puis ajoute sa traduction dans chaque fichier de `src/langues`. `node tools/textes.mjs` liste ce qui manque.
 
 Ajouter une région : complète `tools/regions.json`, puis lance `tools/fetch_overture.py`, `tools/export_raw.py` et `npm run regions -- DOSSIER_BRUT`. La carte de France se refait à part, avec `tools/export_france.py` puis `tools/build_france.ts` ; l'en-tête du premier liste les fichiers à télécharger.
 
