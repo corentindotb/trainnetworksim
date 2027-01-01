@@ -13,7 +13,7 @@ let win;
 function create() {
   win = new BrowserWindow({
     width: 1500, height: 940, minWidth: 1050, minHeight: 680, backgroundColor: '#17233b', show: false, title: 'Grand Réseau',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
   win.once('ready-to-show', () => { win.maximize(); win.show(); });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\/(www\.)?(openstreetmap\.org|overturemaps\.org|dataforgood\.facebook\.com)\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });

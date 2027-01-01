@@ -18,6 +18,7 @@ import { Play } from './panels';
 import { Check, eur, Head, nf, Seg } from './parts';
 import { Preview } from './preview';
 import { settings, startSettings } from './settings';
+import { startSon } from './son';
 import { guideFini, REGION_GUIDE } from './tuto';
 import { UpdateBox } from './update';
 
@@ -89,5 +90,5 @@ function App() {
   };
   return <>{g ? <Play key={g.saveId} g={g} quit={quit} /> : <Menu open={open} />}{job && <Loading text={job.t} f={job.f} out={job.out} />}</>;
 }
-startSettings();
+startSettings(); startSon();
 render(<App />, document.getElementById('app')!);

@@ -14,9 +14,12 @@ import { consigner } from './palmares';
 import { guideDe } from './tuto';
 import { eur } from './parts';
 import { Camera } from './camera';
-import { Painter, type Sel, type View } from './draw';
+import { Painter, type Sel, type Temps, type View } from './draw';
 import { store, type SaveMeta } from './io';
-import { settings } from './settings';
+import { setSetting, settings } from './settings';
+import { Ecoute } from './ambiance';
+import { jouer, morceau, musique, suivante } from './son';
+import { acte, clef, type Acte } from './touches';
 
 export type Tool = 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'reshape';
 export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | 'objectifs' | 'plan' | 'carriere' | 'musee' | null;
@@ -26,6 +29,7 @@ export interface Gain { titre: string; text: string; detail?: string }
 export const SPEEDS = [0, 1, 10, 60, 400, 2000];
 /** Allures du temps quand on conduit. */
 export const ALLURES = [1, 2, 4, 8];
+const PAN: Partial<Record<Acte, [number, number]>> = { haut: [0, 1], bas: [0, -1], gauche: [1, 0], droite: [-1, 0] };
 
 export class Game {
   cam = new Camera(); speed = 0; lastSpeed = 2; tool: Tool = 'select'; sel: Sel = null; hover: Sel = null; follow = false;
@@ -39,23 +43,25 @@ export class Game {
   edit: { id: number; own: Map<number, [number, number]>; moves: Map<number, [number, number]>; r: Reshape | null; on: number } | null = null; private played = 0; private clock = 0;
   toasts: { id: number; text: string; bad: boolean }[] = []; saveId: string; saveName: string; savedAt = 0; unsaved = false; fps = 0;
   bord = 0; regard = 1; dedans = true; allure = 1; saute = false; conseil = true; private avant: { x: number; y: number; k: number; speed: number } | null = null; // train à bord duquel on est, zoom choisi, vue d'avant
-  private subs = new Set<() => void>(); private base!: Basemap; private paint!: Painter; private raf = 0; private last = 0; private lastDay = 0; private box!: HTMLElement; private cv!: HTMLCanvasElement; private ro!: ResizeObserver; private moveDirty = false; private mouse = { x: 0, y: 0, in: false }; private keys = new Set<string>(); private off: (() => void)[] = []; private acc = 0;
+  private subs = new Set<() => void>(); private base!: Basemap; private paint!: Painter; private raf = 0; private last = 0; private lastDay = 0; private box!: HTMLElement; private cv!: HTMLCanvasElement; private ro!: ResizeObserver; private moveDirty = false; private mouse = { x: 0, y: 0, in: false }; private keys = new Map<string, [number, number]>(); private off: (() => void)[] = []; private acc = 0;
 
   constructor(readonly region: Region, readonly sim: Sim, save?: SaveMeta) {
     this.saveId = save?.id ?? `p-${Date.now()}`; this.saveName = save?.name ?? region.name; this.lastDay = sim.day; if (save) this.panel = null;
     this.layers.ghost = !!sim.car || ![...sim.net.edges.values()].some((e) => e.imported);
     if (save) this.guide = guideDe(save.id);
     if (sim.car) { if (!save) { this.saveId = idCarriere(region.id); this.saveName = compagnie()?.nom ?? region.name; this.panel = 'carriere'; } this.track = { ...this.track, tracks: 1, elec: sim.car.lic.includes('ter') }; this.line.type = sim.autorise([this.line.type]); sim.onEtape = (e) => { this.gains.push(...e.map((q) => ({ titre: 'Étape franchie', text: q.text, detail: `Une étoile et ${eur(q.prime)} de prime` }))); this.emit(); }; }
-    sim.onGameOver = () => { this.setSpeed(0); this.emit(); }; sim.onDefi = () => { this.setSpeed(0); this.emit(); }; if (sim.defi && !save) this.panel = 'objectifs';
+    sim.onGameOver = () => { jouer('gong', { v: 0.9 }); this.setSpeed(0); this.emit(); }; sim.onDefi = () => { jouer('gong', { v: 0.9 }); this.setSpeed(0); this.emit(); }; if (sim.defi && !save) this.panel = 'objectifs';
   }
   on(f: () => void) { this.subs.add(f); return () => { this.subs.delete(f); }; }
   emit() { for (const f of this.subs) f(); }
-  toast(text: string, bad = false) { const id = Date.now() + Math.random(); this.toasts = [...this.toasts.slice(-3), { id, text, bad }]; setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); this.emit(); }, 4200); this.emit(); }
+  toast(text: string, bad = false, son = bad ? 'refus' : 'valider') { if (son) jouer(son, { v: 0.8 }); const id = Date.now() + Math.random(); this.toasts = [...this.toasts.slice(-3), { id, text, bad }]; setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); this.emit(); }, 4200); this.emit(); }
 
+  private taille = () => {};
   mount(box: HTMLElement) {
+    musique('jeu');
     this.box = box; const m = document.createElement('div'); m.className = 'fond'; this.cv = document.createElement('canvas'); this.cv.className = 'reseau'; this.cv.tabIndex = 0; this.cv.setAttribute('aria-label', 'Carte du réseau'); box.append(m, this.cv);
     this.base = new Basemap(m, this.region, new Projection(this.region.lon, this.region.lat)); this.paint = new Painter(this.cv.getContext('2d')!, this.region);
-    const size = () => { const w = box.clientWidth, h = box.clientHeight, d = Math.min(2, devicePixelRatio); this.cam.w = w; this.cam.h = h; this.cv.width = w * d; this.cv.height = h * d; this.paint.g.setTransform(d, 0, 0, d, 0, 0); this.base.resize(); };
+    const size = (this.taille = () => { const w = box.clientWidth, h = box.clientHeight, d = Math.min(2, devicePixelRatio); this.cam.w = w; this.cam.h = h; this.cv.width = w * d; this.cv.height = h * d; this.paint.g.setTransform(d, 0, 0, d, 0, 0); this.base.resize(); });
     size(); this.cam.setup(this.region.half, this.region.grand ? 1.35 : 2.2); this.line.omni = !this.region.grand;
     const c = this.region.places.find((p) => this.region.name.startsWith(p[0]) && p[3] < 2), z = c ?? [...this.region.zones].sort((a, b) => b.pop / b.size - a.pop / a.size).map((q) => ['', q.x, q.y] as const)[0]; if (z) this.cam.follow(z[1], z[2]); this.ro = new ResizeObserver(size); this.ro.observe(box); this.input(); this.last = performance.now(); this.raf = requestAnimationFrame(this.loop);
   }
@@ -63,10 +69,10 @@ export class Game {
   get scale() { return this.paint?.extra.scale ?? null; }
   /** Vrai quand le fond de carte est dessiné. */
   get shown() { return !!this.base?.ready; }
-  unmount() { cancelAnimationFrame(this.raf); this.ro.disconnect(); this.off.forEach((f) => f()); this.base.destroy(); this.box.replaceChildren(); }
+  unmount() { cancelAnimationFrame(this.raf); this.ecoute.couper(); this.ro.disconnect(); this.off.forEach((f) => f()); this.base.destroy(); this.box.replaceChildren(); }
 
   guide = -1; cibles: { x: number; y: number; t: string }[] = []; // partie guidée : étape en cours, et points à montrer sur la carte
-  gains: Gain[] = []; // étoiles et succès à annoncer, l'un après l'autre
+  private ecoute = new Ecoute(this); private annonces = 0; gains: Gain[] = []; // étoiles et succès à annoncer, l'un après l'autre
   private loop = (now: number) => {
     this.raf = requestAnimationFrame(this.loop); const dt = Math.min(0.1, (now - this.last) / 1000); this.last = now; if (dt > 0) this.fps = this.fps * 0.95 + (1 / dt) * 0.05;
     if (this.speed && !this.sim.over) {
@@ -77,14 +83,15 @@ export class Game {
       this.played += dt; const every = settings.auto === 'jour' ? 0 : settings.auto === 'non' ? Infinity : +settings.auto * 60;
       if (every ? this.played > every : this.sim.day !== this.lastDay) { this.played = 0; void this.save(true); } if (this.sim.day !== this.lastDay) { noter(this.sim.defi, this.sim.day); this.gains.push(...inscrire(this.region.id, this.sim), ...consigner(this.saveId, this.saveName, this.sim)); } this.lastDay = this.sim.day;
     }
-    if (settings.anim) this.clock += dt;
-    const v = 700 * dt; if (this.bord) this.accompagne(dt); else if (this.keys.size) this.cam.pan((this.keys.has('ArrowLeft') ? v : 0) - (this.keys.has('ArrowRight') ? v : 0), (this.keys.has('ArrowUp') ? v : 0) - (this.keys.has('ArrowDown') ? v : 0));
+    if (settings.anim) this.clock += dt; this.ecoute.tic(dt); if (this.gains.length !== this.annonces) { if (this.gains.length > this.annonces) jouer(this.gains[this.gains.length - 1].titre.startsWith('Succès') ? 'succes' : 'etoile', { v: 0.9 }); this.annonces = this.gains.length; }
+    const v = 700 * dt; if (this.bord) this.accompagne(dt); else if (this.keys.size) { let x = 0, y = 0; for (const [a, b] of new Set(this.keys.values())) { x += a; y += b; } this.cam.pan(x * v, y * v); }
     if (this.follow && this.sel?.t === 'train') { const f = this.sim.trains.find((q) => q.id === this.sel!.id), t = f && this.sim.leader(f), p = t && t.st !== 'depot' && this.sim.pos(t, 0); if (p) this.cam.follow(p.x, p.y); }
     if (!this.bord) this.cam.tick(dt); if (this.moveDirty) { this.moveDirty = false; this.point(); }
     this.base.sync(this.cam); this.paint.frame(this.sim, this.cam, this.view());
     this.acc += dt; if (this.acc > (this.bord ? 0.07 : 0.25)) { this.acc = 0; this.emit(); }
   };
   private view(): View {
+    const F = this.photo; if (F) return { heure: F.heure, temps: F.temps, pur: true, layers: { ghost: false, density: false, lines: true, labels: F.noms, fret: false }, sel: null, hover: null, plan: null, pts: [], cursor: null, stationGhost: null, linePick: [], linePath: null, tool: 'select', magnet: false, ray: null, reshape: null, depot: null, night: true, anim: settings.anim, filet: false, t: this.clock, carte: null, zones: null, ring: false, bord: 0, dedans: false, cibles: [] };
     const T = this.tool, l = this.sel?.t === 'line' ? this.sim.paths.get(this.sel.id)?.[0].legs : null;
     const c = this.cursor, seen = this.mouse.in, l0 = this.anchors[this.anchors.length - 1], E = this.edit && this.sim.net.edges.get(this.edit.id);
     const ring = T === 'station' && !!this.station.fret, freight = ring || (T === 'line' && !!TRAIN[this.line.type].fret && this.line.picks.length > 0);
@@ -122,7 +129,7 @@ export class Game {
   replan() { const a = this.cursor && this.mouse.in ? [...this.anchors, this.cursor] : this.anchors; this.plan = a.length > 1 ? this.sim.net.plan(a, this.track) : null; }
   build() {
     if (this.anchors.length < 2) return; const p = this.sim.net.plan(this.anchors, this.track), e = this.sim.buildTrack(p);
-    if (e) this.toast(e, true); else { this.moveDirty = true; this.toast(`Voie construite : ${(p.len / 1000).toFixed(1).replace('.', ',')} km`); this.anchors = []; this.plan = null; } this.emit();
+    if (e) this.toast(e, true); else { this.moveDirty = true; jouer('gravier', { v: 0.6 }); this.toast(`Voie construite : ${(p.len / 1000).toFixed(1).replace('.', ',')} km`, false, 'metal'); this.anchors = []; this.plan = null; } this.emit();
   }
   undo() { if (this.tool === 'track' && this.anchors.length) { this.anchors.pop(); this.replan(); } else { const l = this.sim.undoLast(); this.toast(l ? `Annulé : ${l}` : 'Rien à annuler'); if (this.sel && this.sel.t !== 'train' && this.sel.t !== 'line') this.sel = null; } this.emit(); }
 
@@ -177,12 +184,12 @@ export class Game {
   private click() {
     this.point(); const T = this.tool; if (T === 'reshape') return;
     if (T === 'depot') { const p = this.depotPlan, D = this.depot; if (!p) return; if (p.error) return this.toast(p.error, true); const r = this.sim.buildDepot(this.sim.net.planDepot(this.cursor!.x, this.cursor!.y, D.mode, D.slots, D.bays), D.slots, D.bays); if (typeof r === 'string') return this.toast(r, true); this.toast(`${r.name} construit : ${D.slots} places`); this.setTool('select'); this.select({ t: 'station', id: r.id }); return; }
-    if (T === 'select') { this.select(this.hover); return; }
-    if (T === 'track') { const a = this.cursor!, l = this.anchors[this.anchors.length - 1]; if (l && Math.hypot(l.x - a.x, l.y - a.y) * this.cam.k < 6) { this.build(); return; } this.anchors.push(a); this.replan(); this.emit(); return; }
+    if (T === 'select') { if (this.hover) jouer('clic', { v: 0.7 }); this.select(this.hover); return; }
+    if (T === 'track') { const a = this.cursor!, l = this.anchors[this.anchors.length - 1]; if (l && Math.hypot(l.x - a.x, l.y - a.y) * this.cam.k < 6) { this.build(); return; } this.anchors.push(a); jouer('clic', { v: 0.7, vite: 0.8 }); this.replan(); this.emit(); return; }
     if (T === 'station') { if (!this.stationInfo) return this.toast(this.stationWhy || 'Hors de la région', true); const r = this.sim.buildStation(this.cursor!, this.station.mode, this.station.platforms, this.station.len, this.under, this.stationInfo.site); typeof r === 'string' ? this.toast(r, true) : r.site !== undefined ? this.toast(`${r.name} construit`) : this.toast(`${STATION[r.mode].label} créé${r.mode === 'tram' ? '' : 'e'} : ${r.name}`); this.moveDirty = true; return; }
     if (!this.hover) return;
     if (T === 'line') return this.pickLine(this.hover.id);
-    if (T === 'demolish' && (this.hover.t === 'edge' || this.hover.t === 'station')) { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast('Démoli. Ctrl+Z pour annuler'); this.hover = null; }
+    if (T === 'demolish' && (this.hover.t === 'edge' || this.hover.t === 'station')) { this.sim.demolish(this.hover.t as 'edge' | 'station', this.hover.id); this.toast('Démoli. Ctrl+Z pour annuler', false, 'gravier'); this.hover = null; }
   }
   /** Ajoute une gare à la ligne en cours, ou retire la dernière ; le modèle suit : tramway, métro, train ou fret. */
   pickLine(id: number) {
@@ -203,22 +210,48 @@ export class Game {
     on(cv, 'contextmenu', (e: Event) => e.preventDefault());
     on(cv, 'wheel', (e: WheelEvent) => { e.preventDefault(); const r = cv.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY; if (this.bord) { this.regard = Math.max(0.15, Math.min(4, this.regard * Math.exp(-dy * 0.0015))); return; } this.cam.zoom(Math.exp(-dy * (e.ctrlKey && Math.abs(dy) < 50 ? 0.01 : 0.0022)), e.clientX - r.left, e.clientY - r.top); this.moveDirty = true; }, { passive: false });
     on(window, 'keydown', (e: KeyboardEvent) => {
-      mods(e); if ((e.target as HTMLElement).closest?.('input,select,textarea')) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; } const k = e.key;
+      mods(e); if ((e.target as HTMLElement).closest?.('input,select,textarea')) { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; } const k = e.key, c = clef(e);
+      if (this.photo) { const a = acte(c, 'jeu'); if (k === 'Escape' || a === 'photo') this.finPhoto(); else if (a && a in PAN) { this.keys.set(e.code, PAN[a]!); e.preventDefault(); } else if (a === 'plus' || a === 'moins') this.cam.zoom(a === 'plus' ? 1.25 : 0.8, this.cam.w / 2, this.cam.h / 2); return; }
       const plein = this.panel === 'fleet' || this.panel === 'plan' || this.panel === 'musee'; if (this.menu || this.graph || this.gare || plein) { if (k === 'Escape') { if (plein) this.panel = null; else if (this.gare) this.gare = 0; else if (this.graph) this.graph = 0; else if (this.menu === 'pause') this.closeMenu(); else this.menu = 'pause'; this.emit(); } return; }
-      if (this.bord && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const C = this.sim.cond, on = C && C.phase !== 'fin'; if (k === 'Escape') { this.descendre(); return; } if (k.toLowerCase() === 'p') { this.setSpeed(this.speed ? 0 : this.lastSpeed); return; }
-        if (on) { const m = ({ ArrowUp: 1, ArrowDown: -1, z: 1, s: -1, w: 1 } as Record<string, number>)[k.length > 1 ? k : k.toLowerCase()]; if (m) { e.preventDefault(); this.sim.manier(C.cran + m); this.emit(); return; } if (k.toLowerCase() === 'n' || k === '0') { this.sim.manier(0); this.emit(); return; } if (k === 'Backspace') { this.sim.manier(-6); this.emit(); return; } if (k === ' ') { e.preventDefault(); if (!e.repeat) this.portes(); return; } if (/^[1-4]$/.test(k)) { this.allure = ALLURES[+k - 1]; this.emit(); return; } return; }
-        if (k === 'ArrowLeft' || k === 'ArrowRight') { this.suivant(k === 'ArrowLeft' ? -1 : 1); return; } if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.lastSpeed); } else if (/^[1-3]$/.test(k)) this.setSpeed(+k); return;
+      const C = this.bord && this.sim.cond?.phase !== 'fin' ? this.sim.cond : null, a = e.altKey ? null : acte(c, C ? 'conduite' : this.bord ? 'bord' : 'jeu'); if (a) e.preventDefault(); const neuf = !e.repeat;
+      if (this.bord && k === 'Escape') { this.descendre(); return; }
+      switch (a) {
+        case 'muet': if (neuf) { setSetting('muet', !settings.muet); this.toast(settings.muet ? 'Son coupé' : 'Son remis'); } return;
+        case 'morceau': if (neuf) { suivante(); const m = morceau(); if (m) this.toast(`Musique : ${m}`); } return;
+        case 'photo': if (neuf) this.debutPhoto(); return;
+        case 'pause': case 'halte': if (neuf) this.setSpeed(this.speed ? 0 : this.lastSpeed); return;
+        case 'tirer': case 'freiner': this.sim.manier(C!.cran + (a === 'tirer' ? 1 : -1)); this.emit(); return;
+        case 'neutre': case 'urgence': this.sim.manier(a === 'neutre' ? 0 : -6); this.emit(); return;
+        case 'portes': if (neuf) this.portes(); return;
+        case 'klaxon': if (neuf) jouer(this.sim.typeOf(this.sim.trains.find((t) => t.id === C!.id)!).fret ? 'klaxon-lourd' : 'klaxon', { sur: 'trains', v: 0.9 }); return;
+        case 'avant': case 'apres': this.suivant(a === 'avant' ? -1 : 1); return;
+        case 'annuler': this.undo(); return;
+        case 'enregistrer': if (neuf) void this.save(); return;
+        case 'plus': case 'moins': this.cam.zoom(a === 'plus' ? 1.5 : 1 / 1.5, this.cam.w / 2, this.cam.h / 2); return;
+        case 'haut': case 'bas': case 'gauche': case 'droite': this.keys.set(e.code, PAN[a]!); return;
+        case 'v1': case 'v2': case 'v3': case 'v4': case 'v5': { const n = +a[1]; if (C) { this.allure = ALLURES[n - 1]; this.emit(); } else if (!this.bord || n < 4) this.setSpeed(n); return; }
+        case 'select': case 'track': case 'station': case 'depot': case 'line': case 'demolish': if (neuf) this.setTool(a); return;
       }
-      if (k.startsWith('Arrow')) { this.keys.add(k); e.preventDefault(); return; }
-      if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); this.undo(); return; } if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 's') { e.preventDefault(); void this.save(); return; } if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (k === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : this.lastSpeed); } else if (/^[1-5]$/.test(k)) this.setSpeed(+k);
-      else if (k === 'Escape') { if (this.tool === 'track' && this.anchors.length) { this.anchors = []; this.plan = null; this.emit(); } else if (this.tool === 'reshape') this.endEdit(false); else if (this.tool !== 'select') this.setTool('select'); else if (this.panel || this.sel) { this.panel = null; this.select(null); } else this.openMenu(); }
+      if (this.bord) return;
+      if (k === 'Escape') { if (this.tool === 'track' && this.anchors.length) { this.anchors = []; this.plan = null; this.emit(); } else if (this.tool === 'reshape') this.endEdit(false); else if (this.tool !== 'select') this.setTool('select'); else if (this.panel || this.sel) { this.panel = null; this.select(null); } else this.openMenu(); }
       else if (k === 'Enter' && !(e.target as HTMLElement).closest?.('button')) this.tool === 'track' ? this.build() : this.tool === 'reshape' ? this.endEdit(true) : this.tool === 'line' && this.finishLine(); else if (k === 'Backspace' && this.tool === 'track') this.undo();
-      else { const t = ({ v: 'track', g: 'station', d: 'depot', l: 'line', x: 'demolish', s: 'select' } as Record<string, Tool>)[k.toLowerCase()]; if (t) this.setTool(t); else if (k === '+' || k === '=') this.cam.zoom(1.5, this.cam.w / 2, this.cam.h / 2); else if (k === '-') this.cam.zoom(1 / 1.5, this.cam.w / 2, this.cam.h / 2); }
     });
-    on(window, 'keyup', (e: KeyboardEvent) => { mods(e); this.keys.delete(e.key); }); on(window, 'blur', () => { this.keys.clear(); this.shift = this.ctrl = false; this.moveDirty = true; });
+    on(window, 'keyup', (e: KeyboardEvent) => { mods(e); this.keys.delete(e.code); }); on(window, 'blur', () => { this.keys.clear(); this.shift = this.ctrl = false; this.moveDirty = true; });
   }
+
+  // ───────── Mode photo ─────────
+  photo: { heure: number; temps: Temps; noms: boolean } | null = null; private vitesse = 0;
+  debutPhoto() { if (this.photo || this.sim.cond) return; this.vitesse = this.speed; this.speed = 0; this.menu = null; this.keys.clear(); this.tip = null; this.tool = 'select'; this.hover = null; this.carte = null; this.photo = { heure: this.sim.hour, temps: this.sim.events.some((e) => e.on && e.k === 'pluie') ? 'pluie' : this.sim.events.some((e) => e.on && e.k === 'neige') ? 'neige' : this.sim.events.some((e) => e.on && e.k === 'tempete') ? 'tempete' : 'clair', noms: false }; this.emit(); }
+  /** Photo de la vue, sans l'interface, sur environ 3 840 points de large. */
+  async cliche(): Promise<Blob | null> {
+    const w = this.cam.w, h = this.cam.h, D = Math.min(4, 4096 / w, 4096 / h, Math.max(2, 3840 / w)), o = document.createElement('canvas'), x = o.getContext('2d')!; o.width = Math.round(w * D); o.height = Math.round(h * D); await this.base.image(x, o.width, o.height, D);
+    this.cv.width = o.width; this.cv.height = o.height; this.paint.g.setTransform(D, 0, 0, D, 0, 0); this.paint.frame(this.sim, this.cam, this.view()); x.drawImage(this.cv, 0, 0); this.taille(); this.paint.frame(this.sim, this.cam, this.view()); return new Promise((f) => o.toBlob(f, 'image/png'));
+  }
+  /** Petite image de la partie, pour la liste des sauvegardes. */
+  async vignette(): Promise<string | undefined> {
+    try { const o = document.createElement('canvas'), x = o.getContext('2d')!, r = Math.max(320 / this.cam.w, 180 / this.cam.h), W = this.cam.w * r, H = this.cam.h * r; o.width = 320; o.height = 180; await this.base.image(x, W, H, 0, (320 - W) / 2, (180 - H) / 2); x.drawImage(this.cv, (320 - W) / 2, (180 - H) / 2, W, H); return o.toDataURL('image/jpeg', 0.72); } catch { return undefined; }
+  }
+  finPhoto() { this.photo = null; this.keys.clear(); this.speed = this.vitesse; this.emit(); }
 
   private resume = 0;
   openMenu() { this.resume = this.speed; this.speed = 0; this.menu = 'pause'; this.emit(); }

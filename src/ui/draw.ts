@@ -13,7 +13,10 @@ import { Couches } from './couches';
 import { drawCars, drawFar, pose, type Car } from './train3d';
 
 export type Sel = { t: 'station' | 'edge' | 'train' | 'line' | 'site'; id: number } | null;
+/** Temps qu'il fait, tel qu'on peut le choisir pour une photo. */
+export type Temps = 'clair' | 'pluie' | 'neige' | 'tempete';
 export interface View {
+  heure?: number; temps?: Temps; pur?: boolean; // mode photo : heure et temps choisis, sans repères ni panneaux
   layers: { ghost: boolean; density: boolean; lines: boolean; labels: boolean; fret: boolean };
   sel: Sel; hover: Sel; plan: Plan | null; pts: { x: number; y: number; real?: any }[]; cursor: { x: number; y: number; on: boolean; real: boolean } | null; stationGhost: { x: number; y: number; ok: boolean } | null;
   linePick: number[]; linePath: { e: number }[] | null; tool: string; magnet: boolean; ray: { x0: number; y0: number; x1: number; y1: number; turn: number } | null;
@@ -53,16 +56,16 @@ export class Painter {
   private lit = 0; private then = 0;
   frame(sim: Sim, c: Camera, v: View) {
     const g = this.g, now = performance.now(), want = v.tool === 'select' ? 0 : 1; this.lit = v.anim ? this.lit + Math.sign(want - this.lit) * Math.min(Math.abs(want - this.lit), (now - this.then) / 350) : want; this.then = now; // on construit toujours en plein jour
-    const n = (this.n = v.night ? nightAt(sim.hour) * (1 - this.lit) : 0), near = c.k > 0.9; g.clearRect(0, 0, c.w, c.h); g.lineJoin = 'round'; g.lineCap = 'round';
+    const hr = v.heure ?? sim.hour, n = (this.n = v.night || v.pur ? nightAt(hr) * (1 - this.lit) : 0), near = c.k > 0.9; g.clearRect(0, 0, c.w, c.h); g.lineJoin = 'round'; g.lineCap = 'round';
     if (n > 0.01) { g.fillStyle = `rgba(13,20,44,${0.66 * n})`; g.fillRect(0, 0, c.w, c.h); this.lights(c, n); }
-    const dusk = v.night ? (1 - this.lit) * Math.max(0, 1 - Math.abs(sim.hour - 20) / 0.9, 1 - Math.abs(sim.hour - 5.4) / 0.8) : 0; if (dusk > 0) { g.fillStyle = `rgba(236,120,60,${0.13 * dusk})`; g.fillRect(0, 0, c.w, c.h); }
+    const dusk = v.night || v.pur ? (1 - this.lit) * Math.max(0, 1 - Math.abs(hr - 20) / 0.9, 1 - Math.abs(hr - 5.4) / 0.8) : 0; if (dusk > 0) { g.fillStyle = `rgba(236,120,60,${0.13 * dusk})`; g.fillRect(0, 0, c.w, c.h); }
     if (v.layers.density) this.density(c);
     if (v.layers.ghost || v.magnet) { g.setLineDash(v.magnet ? [] : [5, 5]); g.lineWidth = v.magnet ? 3.4 : 1.6; const a = v.magnet ? 0.75 : 0.55; for (const e of this.ghost) if (this.seen(e.b, c)) { g.strokeStyle = v.magnet ? `rgba(224,139,26,${a})` : n > 0.5 ? 'rgba(190,200,225,.5)' : e.m === 'rail' ? `rgba(70,60,80,${a})` : e.m === 'metro' ? `rgba(130,60,120,${a})` : `rgba(30,110,130,${a})`; this.trace(c.k > 0.05 ? e.p[0] : e.p[1], c); g.stroke(); } g.setLineDash([]); }
     if (v.linePath) { g.lineWidth = near ? 12 * c.k + 8 : 13; g.strokeStyle = 'rgba(255,194,51,.85)'; for (const l of v.linePath) { const e = sim.net.edges.get(l.e); if (e) { this.trace(this.edgeLod(e, c.k), c); g.stroke(); } } }
     if (v.carte) this.extra.under(sim, c, v.carte); if (v.zones) this.extra.zones(v.zones, c); if (!v.carte) { this.extra.houses(sim, c); this.extra.plants(sim, c); }
     this.tracks(sim, c, v); if (v.carte) this.extra.over(sim, c, v.carte); if (near) this.places(sim, c, v); if (near && n > 0.01) { g.fillStyle = `rgba(13,20,44,${0.42 * n})`; g.fillRect(0, 0, c.w, c.h); this.lamps(sim, c, n); }
     if (v.plan) this.plan(v, c); if (v.depot) this.depotGhost(v.depot, c); if (v.reshape) this.reshape(v, c);
-    this.links(sim, c); this.stations(sim, c, v); this.trains(sim, c, v); if (near && !v.carte) for (const s of sim.net.stations.values()) if (s.site !== undefined && !shut(s)) { const m = (s.len / 2 + 60) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x > -m && y > -m && x < c.w + m && y < c.h + m) this.extra.gantry(sim, s.id, c, v.t); } if (v.layers.fret || v.sel?.t === 'site') this.sites(sim, c, v); this.marks(sim, c, v); if (v.anim) this.weather(sim, c, v.t);
+    this.links(sim, c); this.stations(sim, c, v); this.trains(sim, c, v); if (near && !v.carte) for (const s of sim.net.stations.values()) if (s.site !== undefined && !shut(s)) { const m = (s.len / 2 + 60) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x > -m && y > -m && x < c.w + m && y < c.h + m) this.extra.gantry(sim, s.id, c, v.t); } if (v.layers.fret || v.sel?.t === 'site') this.sites(sim, c, v); if (!v.pur) this.marks(sim, c, v); if (v.anim || v.pur) this.weather(sim, c, v.t, v.temps);
     if (v.layers.labels) this.labels(sim, c, v); this.kept = [];
     for (const q of v.cibles) { const x = c.sx(q.x), y = c.sy(q.y), w = v.anim ? (performance.now() / 1400) % 1 : 0.4; g.lineWidth = 3; g.strokeStyle = `rgba(232,150,0,${1 - w})`; g.beginPath(); g.arc(x, y, 13 + 22 * w, 0, 7); g.stroke(); g.strokeStyle = '#e08b1a'; g.fillStyle = 'rgba(255,194,51,.35)'; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill(); g.stroke(); this.tag(q.t, x + 22, y - 8, '#a35f00'); }
     if (v.stationGhost) { const q = v.stationGhost; g.beginPath(); g.arc(c.sx(q.x), c.sy(q.y), 9, 0, 7); g.fillStyle = q.ok ? 'rgba(255,255,255,.95)' : 'rgba(209,56,46,.4)'; g.fill(); g.lineWidth = 3; g.strokeStyle = q.ok ? '#1c6fb0' : '#d1382e'; g.stroke(); }
@@ -295,8 +298,8 @@ export class Painter {
     for (const e of sim.events) { if (e.x === undefined) continue; const x = c.sx(e.x), y = c.sy(e.y!), b = v.anim && e.on ? 1 + 0.12 * Math.sin(v.t * 4) : 1; if (x < -20 || y < -20 || x > c.w + 20 || y > c.h + 20) continue; g.globalAlpha = e.on ? 1 : 0.6; this.sign(x, y - 18, e.k === 'affluence' ? '#7a4fb0' : e.k === 'travaux' ? '#e08b1a' : '#d1382e', e.k === 'affluence' ? '★' : '!', b); g.globalAlpha = 1; }
   }
   private sign(x: number, y: number, col: string, s: string, z = 1) { const g = this.g, r = 11 * z; g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y + r * 0.8); g.lineTo(x - r, y + r * 0.8); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = col; g.fill(); g.lineWidth = 1.5; g.strokeStyle = col; g.stroke(); g.fillStyle = '#fff'; g.font = `800 ${12 * z}px ${FONT}`; g.textAlign = 'center'; g.fillText(s, x, y + r * 0.55); g.textAlign = 'left'; }
-  private weather(sim: Sim, c: Camera, t: number) {
-    const e = sim.events.find((q) => q.on && ['pluie', 'neige', 'tempete', 'canicule'].includes(q.k)); if (!e) return; const g = this.g, W = c.w, H = c.h;
+  private weather(sim: Sim, c: Camera, t: number, choix?: Temps) {
+    const e = choix ? { k: choix } : sim.events.find((q) => q.on && ['pluie', 'neige', 'tempete', 'canicule'].includes(q.k)); if (!e || e.k === 'clair') return; const g = this.g, W = c.w, H = c.h;
     if (e.k === 'canicule') { g.fillStyle = 'rgba(255,150,40,.07)'; g.fillRect(0, 0, W, H); return; }
     g.fillStyle = e.k === 'neige' ? 'rgba(235,242,250,.16)' : `rgba(40,56,80,${e.k === 'tempete' ? 0.2 : 0.12})`; g.fillRect(0, 0, W, H); const n = Math.round((W * H) / (e.k === 'neige' ? 9000 : 11000));
     if (e.k === 'neige') { g.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < n; i++) { const z = 0.5 + ((i * 0.754) % 1), x = (((i * 137.5 + Math.sin(t * 0.8 + i) * 14 + t * 12 * z) % W) + W) % W, y = (i * 91.7 + t * 42 * z) % H; g.beginPath(); g.arc(x, y, 1.1 * z + 0.4, 0, 7); g.fill(); } return; }

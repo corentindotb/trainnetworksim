@@ -1,14 +1,29 @@
 // Réglages de l'application, communs à toutes les parties.
-export interface Settings { scale: number; anim: boolean; night: boolean; filet: boolean; auto: 'jour' | '5' | '15' | 'non'; full: boolean; update: boolean }
-const KEY = 'grand-reseau.reglages', BASE: Settings = { scale: 1, anim: !matchMedia('(prefers-reduced-motion: reduce)').matches, night: true, filet: false, auto: 'jour', full: false, update: true };
-export const settings: Settings = { ...BASE, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+export type Bus = 'musique' | 'ambiance' | 'trains' | 'annonces' | 'interface';
+export type Couleurs = 'normal' | 'rougevert' | 'bleujaune';
+export interface Settings {
+  scale: number; anim: boolean; night: boolean; filet: boolean; auto: 'jour' | '5' | '15' | 'non'; full: boolean; update: boolean;
+  vol: Record<Bus | 'general', number>; muet: boolean; fond: boolean;   // volumes de 0 à 1 ; fond : continuer en arrière-plan
+  couleurs: Couleurs; contraste: boolean; texte: number; touches: Record<string, string>; // touches : raccourcis changés par le joueur
+}
+const KEY = 'grand-reseau.reglages';
+export const BASE: Settings = {
+  scale: 1, anim: !matchMedia('(prefers-reduced-motion: reduce)').matches, night: true, filet: false, auto: 'jour', full: false, update: true,
+  vol: { general: 0.8, musique: 0.5, ambiance: 0.7, trains: 0.7, annonces: 0.7, interface: 0.6 }, muet: false, fond: false, couleurs: 'normal', contraste: matchMedia('(prefers-contrast: more)').matches, texte: 1, touches: {},
+};
+const lu = (): Partial<Settings> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } }, L = lu();
+export const settings: Settings = { ...BASE, ...L, vol: { ...BASE.vol, ...L.vol }, touches: { ...L.touches } };
+const subs = new Set<() => void>(), suivi = new Set<() => void>();
+/** Prévient à chaque changement de réglage. */
+export const onSettings = (f: () => void) => { suivi.add(f); return () => { suivi.delete(f); }; };
 function apply() {
-  document.documentElement.dataset.anim = settings.anim ? 'oui' : 'non';
-  window.bureau?.zoom(settings.scale);
+  const d = document.documentElement; d.dataset.anim = settings.anim ? 'oui' : 'non'; d.dataset.contraste = settings.contraste ? 'oui' : 'non'; d.style.setProperty('--texte', String(settings.texte));
+  window.bureau?.zoom(settings.scale); suivi.forEach((f) => f());
 }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* stockage indisponible : le réglage vaut pour cette session */ } };
 export function setSetting<K extends keyof Settings>(k: K, v: Settings[K]) { settings[k] = v; keep(); if (k === 'full') void fullscreen(v as boolean); apply(); }
-const subs = new Set<() => void>();
+/** Remet une page de réglages comme à l'installation. */
+export function remettre(k: (keyof Settings)[]) { for (const q of k) (settings as any)[q] = structuredClone(BASE[q]); keep(); apply(); }
 /** Prévient quand le plein écran change sans passer par les réglages (F11, Échap). */
 export const onFull = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 export function startSettings() {

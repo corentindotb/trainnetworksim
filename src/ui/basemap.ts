@@ -44,5 +44,11 @@ export class Basemap {
     const key = `${c.x.toFixed(2)},${c.y.toFixed(2)},${c.k}`; if (key === this.last) return; this.last = key;
     const zoom = Math.log2((c.k * this.pr.c * 40075016.68) / 512); this.map.jumpTo({ center: this.pr.inv(c.x, c.y), zoom }); this.map.redraw();
   }
+  /** Recopie le fond de carte. `net` : points par pixel d'écran voulus, 0 pour garder ceux de l'écran. */
+  async image(x: CanvasRenderingContext2D, w: number, h: number, net = 0, dx = 0, dy = 0) {
+    const m = this.map, d0 = m.getPixelRatio(); if (net) { m.setPixelRatio(net); this.last = ''; }
+    // la toile n'est lisible que pendant le dessin : on recopie à ce moment-là
+    await new Promise<void>((f) => { const t = setTimeout(f, 2500); m.once('render', () => { clearTimeout(t); x.drawImage(m.getCanvas(), dx, dy, w, h); f(); }); m.triggerRepaint(); }); if (net) { m.setPixelRatio(d0); this.last = ''; }
+  }
   destroy() { this.map.remove(); }
 }
