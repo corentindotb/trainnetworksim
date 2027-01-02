@@ -22,10 +22,11 @@ export interface View {
   layers: { ghost: boolean; density: boolean; lines: boolean; labels: boolean; fret: boolean };
   sel: Sel; hover: Sel; plan: Plan | null; pts: { x: number; y: number; real?: any }[]; cursor: { x: number; y: number; on: boolean; real: boolean } | null; stationGhost: { x: number; y: number; ok: boolean } | null;
   linePick: number[]; linePath: { e: number }[] | null; tool: string; magnet: boolean; ray: { x0: number; y0: number; x1: number; y1: number; turn: number } | null;
-  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null; ring: boolean; bord: number; dedans: boolean; cibles: { x: number; y: number; t: string }[]; // bord : train suivi de près ; dedans : toits ôtés ; ring : portée des sites de fret, quand on place un terminal
+  reshape: { r: Reshape | null; id: number; pts: [number, number][]; on: number } | null; depot: DepotPlan | null; night: boolean; anim: boolean; filet: boolean; t: number; carte: Carte | null; zones: Tarif | null; ring: boolean; bord: number; dedans: boolean; cibles: { x: number; y: number; t: string }[]; reperes: { x: number; y: number; n: number; e: number; on: boolean }[]; // bord : train suivi de près ; dedans : toits ôtés ; ring : portée des sites de fret, quand on place un terminal
 }
 import { Vie } from './vie';
 import { tx } from './couleurs';
+import { teinteEtat } from './teintes';
 import { settings } from './settings';
 const FONT = '"Overpass Variable", sans-serif';
 const INK = '#17233b';
@@ -70,10 +71,22 @@ export class Painter {
     if (v.plan) this.plan(v, c); if (v.depot) this.depotGhost(v.depot, c); if (v.reshape) this.reshape(v, c);
     this.links(sim, c); this.stations(sim, c, v); this.trains(sim, c, v); if (near && !v.carte) for (const s of sim.net.stations.values()) if (s.site !== undefined && !shut(s)) { const m = (s.len / 2 + 60) * c.k, x = c.sx(s.x), y = c.sy(s.y); if (x > -m && y > -m && x < c.w + m && y < c.h + m) this.extra.gantry(sim, s.id, c, v.t); } if (v.layers.fret || v.sel?.t === 'site') this.sites(sim, c, v); if (!v.pur) this.marks(sim, c, v); if (v.anim || v.pur) this.weather(sim, c, v.t, v.temps);
     if (v.layers.labels) this.labels(sim, c, v); this.kept = [];
+    if (v.reperes.length) this.reperes(v.reperes, c);
     for (const q of v.cibles) { const x = c.sx(q.x), y = c.sy(q.y), w = v.anim ? (performance.now() / 1400) % 1 : 0.4; g.lineWidth = 3; g.strokeStyle = `rgba(232,150,0,${1 - w})`; g.beginPath(); g.arc(x, y, 13 + 22 * w, 0, 7); g.stroke(); g.strokeStyle = '#e08b1a'; g.fillStyle = 'rgba(255,194,51,.35)'; g.beginPath(); g.arc(x, y, 13, 0, 7); g.fill(); g.stroke(); this.tag(q.t, x + 22, y - 8, '#a35f00'); }
     if (v.stationGhost) { const q = v.stationGhost; g.beginPath(); g.arc(c.sx(q.x), c.sy(q.y), 9, 0, 7); g.fillStyle = q.ok ? 'rgba(255,255,255,.95)' : 'rgba(209,56,46,.4)'; g.fill(); g.lineWidth = 3; g.strokeStyle = q.ok ? '#1c6fb0' : '#d1382e'; g.stroke(); }
     if (v.ray) { const r = v.ray, x0 = c.sx(r.x0), y0 = c.sy(r.y0), x1 = c.sx(r.x1), y1 = c.sy(r.y1), l = Math.hypot(x1 - x0, y1 - y0) || 1, f = 4000 / l; g.setLineDash([9, 7]); g.lineWidth = 1.4; g.strokeStyle = 'rgba(28,111,176,.8)'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); g.stroke(); g.setLineDash([]); this.tag(r.turn ? `${r.turn > 0 ? tr`à gauche` : tr`à droite`} ${Math.abs(r.turn)}°` : tr`tout droit`, x1 + 14, y1 - 14, '#1c6fb0'); }
     if (v.cursor) { g.beginPath(); g.arc(c.sx(v.cursor.x), c.sy(v.cursor.y), v.cursor.on || v.cursor.real ? 8 : 4, 0, 7); g.lineWidth = 2.5; g.strokeStyle = v.cursor.on || v.cursor.real ? '#e08b1a' : n > 0.5 ? '#fff' : INK; g.stroke(); if (v.cursor.real) this.tag(tr`sur la ligne réelle`, c.sx(v.cursor.x) + 14, c.sy(v.cursor.y) - 14, '#b56c0c'); }
+  }
+  /** Numéros des points faibles du diagnostic. Deux constats au même endroit se placent côte à côte. */
+  private reperes(R: View['reperes'], c: Camera) {
+    const g = this.g, r = tx(13), P: [number, number][] = []; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const q of R) { let x = c.sx(q.x); const y = c.sy(q.y) - r - 9; for (let k = 0; k < 12 && P.some(([a, b]) => Math.hypot(a - x, b - y) < r * 2 + 2); k++) x += r * 2 + 3; P.push([x, y]); }
+    for (const [q, [x, y]] of R.map((q, i) => [q, P[i]] as const).sort((a, b) => +a[0].on - +b[0].on || b[0].n - a[0].n)) {
+      const m = q.on ? r * 1.35 : r;
+      g.beginPath(); g.arc(x, y, m, 0, 7); g.fillStyle = teinteEtat(q.e); g.fill(); g.lineWidth = q.on ? 4 : 2.5; g.strokeStyle = '#fff'; g.stroke(); g.lineWidth = 1; g.strokeStyle = 'rgba(23,35,59,.55)'; g.beginPath(); g.arc(x, y, m + (q.on ? 2.5 : 1.8), 0, 7); g.stroke();
+      g.font = `700 ${q.on ? tx(17) : tx(14)}px ${FONT}`; g.fillStyle = '#fff'; g.lineWidth = 3; g.strokeStyle = 'rgba(23,35,59,.55)'; g.strokeText(`${q.n}`, x, y + 1.5); g.fillText(`${q.n}`, x, y + 1.5);
+    }
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
   }
   private tag(s: string, x: number, y: number, col: string) { const g = this.g, f = `650 ${tx(12.5)}px ${FONT}`, w = this.width(s, f); g.fillStyle = col; g.beginPath(); g.roundRect(x - 7, y - 13, w + 14, 19, 5); g.fill(); g.font = f; g.fillStyle = '#fff'; g.fillText(s, x, y + 1); }
 

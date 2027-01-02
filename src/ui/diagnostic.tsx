@@ -1,0 +1,80 @@
+// Diagnostic du réseau : commande, puis rapport. Chaque point faible dit ce qui ne va pas, pourquoi, et quoi faire ; son numéro se retrouve sur la carte.
+import { useState } from 'preact/hooks';
+import { de, PC, tr } from '../core/langue';
+import { mesurable, prixDiagnostic, taille, type Axe, type Constat, type Faible, type Fort, type Rapport } from '../core/diagnostic';
+import type { Cause } from '../core/journal';
+import type { Game } from './game';
+import { eur, Head, hm, mn, nf, pl, Stat } from './parts';
+import { teinteEtat } from './teintes';
+
+const pc = (x: number) => `${nf(x * 100)}${PC}`, duree = (s: number) => { const m = Math.round(s / 60); return m < 90 ? tr`${nf(m)} min` : tr`${nf(Math.floor(m / 60))} h ${String(m % 60).padStart(2, '0')}`; };
+const AXES: Record<Axe, string> = { ponctualite: tr`Ponctualité`, fluidite: tr`Fluidité`, places: tr`Places à bord`, desserte: tr`Part des trajets`, finances: tr`Finances`, materiel: tr`Matériel` };
+export const CAUSES: Record<Cause, string> = { suivi: tr`Train précédent trop proche`, croisement: tr`Croisement sur voie unique`, quai: tr`Quai occupé`, noeud: tr`Bifurcation occupée`, double: tr`Passage d’un train plus rapide`, panne: tr`Pannes`, foule: tr`Montées trop longues`, chaine: tr`Rame rentrée trop tard`, allure: tr`Météo et aiguillages` };
+const verdict = (n: number) => (n >= 85 ? tr`Excellent réseau` : n >= 70 ? tr`Bon réseau` : n >= 50 ? tr`Réseau correct` : n >= 30 ? tr`Réseau fragile` : tr`Réseau en difficulté`), etat = (n: number) => (n >= 70 ? 0 : n >= 40 ? 1 : 2);
+export const grave = (w: number) => (w >= 0.55 ? 2 : w >= 0.25 ? 1 : 0), NIVEAUX = [tr`léger`, tr`à surveiller`, tr`grave`];
+type Dit = { t: string; d: string; a?: string };
+const entre = (n: string[]) => (n.length > 1 ? tr`entre ${n[0]} et ${n[1]}` : tr`près ${de(n[0] ?? '')}`), perdu = (v: Record<string, number>) => tr`Temps perdu : ${duree(v.s)}, soit ${pc(v.part)} du total.`;
+
+const FAIBLES: Record<Faible, (v: Record<string, number>, n: string[]) => Dit> = {
+  croisement: (v, n) => ({ t: tr`Voie unique ${entre(n)}`, d: `${tr`Les trains s’y attendent pour se croiser.`} ${perdu(v)}`, a: tr`Double la voie (${nf(v.km, 1)} km, environ ${eur(v.prix)}), ou ajoute au milieu une gare à deux voies pour s’y croiser.` }),
+  suivi: (v, n) => ({ t: tr`Trains trop rapprochés ${entre(n)}`, d: `${tr`Chaque train y rattrape celui de devant et doit ralentir.`} ${perdu(v)}`, a: v.sig ? tr`Renforce la signalisation (environ ${eur(v.prix)}) : les trains pourront se suivre de plus près. Sinon, espace les départs.` : v.ecart >= 35 && v.prix ? tr`Des trains rapides y suivent des trains lents : ajoute une voie pour doubler (environ ${eur(v.prix)}).` : v.prix ? tr`Espace les départs, ou ajoute une voie (environ ${eur(v.prix)}).` : tr`Espace les départs, ou fais passer une ligne ailleurs.` }),
+  quai: (v, n) => ({ t: tr`Quais saturés à ${n[0]}`, d: `${tr`Les trains attendent dehors qu’un quai se libère.`}${v.term ? ` ${tr`Des lignes y font demi-tour, ce qui occupe les quais plus longtemps.`}` : ''} ${perdu(v)}`, a: v.plus ? tr`Ajoute une voie à quai (environ ${eur(v.prix)}), ou espace les départs.` : tr`La gare est à sa taille maximale : espace les départs, ou déplace un terminus.` }),
+  noeud: (v, n) => ({ t: tr`Bifurcation encombrée près ${de(n[0])}`, d: `${tr`Des chemins s’y coupent : un train attend que l’autre soit passé.`} ${perdu(v)}`, a: v.st ? tr`Ouvre le plan des voies de la gare et donne ses propres quais à chaque ligne, pour que leurs chemins ne se coupent plus.` : tr`Décale les départs des lignes qui s’y croisent, ou ajoute une voie aux abords.` }),
+  double: (v, n) => ({ t: tr`Trains retenus à ${n[0]} pour se laisser doubler`, d: perdu(v), a: tr`C’est voulu : les plus rapides passent devant. Une voie de plus en ligne éviterait cet arrêt.` }),
+  foule: (v, n) => ({ t: tr`Montées trop longues à ${n[0]}`, d: tr`Il y a tant de monde que les trains repartent ${nf(v.moy)} s trop tard.`, a: v.prix ? tr`Fais passer plus de trains, ou installe des escalators (environ ${eur(v.prix)}).` : tr`Fais passer plus de trains, ou choisis un matériel avec plus de portes.` }),
+  panne: (v, n) => ({ t: tr`Pannes sur ${n[0]}`, d: `${tr`Des rames usées tombent en panne et bloquent la voie.`} ${perdu(v)}`, a: n[1] ? tr`Ajoute un poste d’entretien à ${n[1]} (environ ${eur(v.prix)}).` : undefined }),
+  chaine: (v, n) => ({ t: tr`Pas assez de marge aux terminus de ${n[0]}`, d: `${tr`Les rames rentrent trop juste pour repartir à l’heure.`} ${perdu(v)}`, a: tr`Ajoute une rame (${eur(v.prix)}), ou espace un peu les départs.` }),
+  arret: (v, n) => ({ t: tr`${n[0]} ne roule pas`, d: v.err ? tr`Aucune voie ne permet de faire son parcours.` : !v.dep ? tr`Aucun dépôt ne lui est relié.` : tr`Elle n’a aucune rame.`, a: tr`Ouvre sa fiche : elle dit quoi faire.` }),
+  rames: (v, n) => ({ t: tr`Rames manquantes sur ${n[0]}`, d: `${tr`${v.fleet} sur ${v.need} pour tenir l’horaire prévu.`}${v.sup > 2 ? ` ${tr`Départs supprimés : ${nf(v.sup)}.`}` : ''}`, a: v.vide ? tr`Elle roule presque à vide : espace plutôt les départs.` : v.place ? tr`Agrandis d’abord le dépôt, puis achète-les (${eur(v.prix)}).` : tr`Achète-les (${eur(v.prix)}), ou espace les départs.` }),
+  supprimes: (v, n) => ({ t: tr`Départs supprimés : ${nf(v.sup)}`, d: v.l > 1 ? tr`Sur ${nf(v.l)} lignes, les rames restent bloquées en route et ne reviennent pas à temps.` : tr`Les rames de ${n[0]} restent bloquées en route et ne reviennent pas à temps.`, a: tr`Règle d’abord les attentes signalées ici : les départs reviendront d’eux-mêmes.` }),
+  plein: (v, n) => ({ t: tr`${n[0]} déborde`, d: `${tr`Trains partis pleins en laissant du monde à quai : ${nf(v.f)}, surtout à ${n[1]}.`}${v.partis > 20 ? ` ${tr`Voyageurs qui ont renoncé : ${nf(v.partis)}.`}` : ''}`, a: v.manque ? tr`Achète d’abord les rames qui lui manquent.` : v.dort > 1 ? tr`Des rames dorment au dépôt (${nf(v.dort)}) : resserre les départs en pointe, ou accouple-les.` : v.h ? tr`Passe de ${nf(v.peak)} à ${nf(v.h)} min entre deux trains en pointe.` : v.um ? tr`Accouple ${nf(v.um)} rames par train en pointe.` : tr`Choisis un matériel avec plus de places.` }),
+  vide: (v, n) => ({ t: tr`${n[0]} roule presque à vide`, d: tr`Places occupées : ${pc(v.occ)} en moyenne.`, a: tr`Espace les départs, ou choisis un matériel plus petit.` }),
+  perte: (v, n) => ({ t: tr`${n[0]} perd de l’argent`, d: tr`${eur(-v.r)} perdus hier. Places occupées : ${pc(v.occ)} en moyenne.`, a: v.fret ? tr`Fais partir les trains moins souvent, pour qu’ils se remplissent.` : v.occ < 0.3 ? tr`Espace les départs, ou choisis un matériel plus petit et moins cher.` : tr`Ses trains sont bien remplis : ce sont les prix qui sont trop bas. Regarde les tarifs.` }),
+  dort: (v, n) => ({ t: tr`Rames inutilisées sur ${n[0]}`, d: tr`${v.need} suffisent pour cet horaire, il y en a ${v.need + v.a}.`, a: tr`Revends les autres (${eur(v.prix)}), ou resserre les départs.` }),
+  partis: (v, n) => ({ t: tr`Voyageurs découragés à ${n[0]}`, d: tr`Ils ont renoncé après 45 minutes d’attente : ${nf(v.n)}.`, a: tr`Fais passer des trains plus souvent dans cette gare.` }),
+  sature: (v, n) => ({ t: tr`Peu de marge ${entre(n)}`, d: tr`Trains par heure en pointe et par sens : ${nf(v.n, 1)}, pour environ ${nf(v.cap, 1)} possibles sans risque.`, a: v.voies < 2 ? tr`Avant d’y ajouter des trains, double la voie.` : tr`Avant d’y ajouter des trains, renforce la signalisation ou ajoute une voie.` }),
+  usure: (v, n) => ({ t: tr`Entretien insuffisant`, d: v.n ? tr`Rames à réviser d’urgence : ${nf(v.n)} sur ${nf(v.sur)}.` : tr`Certaines rames ne pourront jamais être révisées.`, a: v.sans ? tr`${n[0]} n’a aucun poste d’entretien : ajoutes-en un.` : tr`Ajoute des postes d’entretien, et une rame de réserve par ligne.` }),
+  deficit: (v) => ({ t: tr`Le réseau perd de l’argent`, d: tr`${eur(-v.r)} perdus hier. Plus grosse dépense : ${([['trains', tr`les trains`], ['infra', tr`les voies`], ['gares', tr`les gares et dépôts`], ['interets', tr`les intérêts`]] as const).map(([k, t]) => [v[k], t] as const).sort((a, b) => b[0] - a[0])[0][1]}.`, a: tr`Commence par les lignes qui perdent de l’argent, puis regarde les tarifs.` }),
+  inutile: (v) => ({ t: tr`Voies sans aucun train : ${nf(v.km, 1)} km`, d: tr`Leur entretien coûte ${eur(v.prix)} par jour.`, a: tr`Démolis ce qui ne servira plus, ou fais-y passer une ligne.` }),
+};
+const FORTS: Record<Fort, (v: Record<string, number>, n: string[]) => Dit> = {
+  ponctuel: (v) => ({ t: tr`Des trains à l’heure`, d: tr`Arrivées à l’heure au terminus : ${pc(v.p)}.` }),
+  fluide: (v) => ({ t: tr`Une circulation fluide`, d: v.s < 1 ? tr`Aucun train n’a dû attendre.` : tr`Les trains ne se gênent presque jamais : ${nf(v.s)} s perdues par trajet.` }),
+  vedette: (v, n) => ({ t: tr`${n[0]} rapporte le plus`, d: tr`${eur(v.r)} de bénéfice hier.` }),
+  remplie: (v, n) => ({ t: tr`${n[0]} est bien remplie`, d: tr`Places occupées : ${pc(v.occ)} en moyenne, sans déborder.` }),
+  part: (v) => ({ t: tr`Une vraie alternative à la voiture`, d: tr`Trajets de la zone desservie faits en train : ${pc(v.p)}.` }),
+  reserve: (v, n) => ({ t: tr`De la place pour grandir`, d: tr`Même la section la plus chargée, ${entre(n)}, n’est utilisée qu’à ${pc(v.r)}.` }),
+  accueil: (v, n) => ({ t: tr`${n[0]} tient le choc`, d: tr`C’est la gare la plus fréquentée, avec ${nf(v.n)} montées par jour, et les trains n’y attendent pas.` }),
+  confort: () => ({ t: tr`De la place pour tous`, d: tr`Presque aucun voyageur n’est resté à quai.` }),
+  parc: (v) => ({ t: tr`Un matériel en bon état`, d: tr`Aucune des ${nf(v.sur)} rames n’approche de sa révision.` }),
+  benefice: (v) => ({ t: tr`Des comptes sains`, d: tr`${eur(v.r)} gagnés hier, soit ${pc(v.part)} des recettes.` }),
+};
+const piste = (c: Constat): Dit => ({ t: `${c.n[0]} – ${c.n[1]}`, d: tr`Trajets encore faits en voiture : ${nf(c.v.n)} par jour.`, a: c.v.a && c.v.b ? tr`Les deux bouts ont une gare : il faut un trajet plus rapide, plus fréquent ou moins cher.` : c.v.a || c.v.b ? tr`Il manque une gare desservie près ${de(c.n[c.v.a ? 1 : 0])}.` : tr`Aucun des deux bouts n’est desservi.` });
+export const dire = (c: Constat): Dit => (c.k === 'voiture' ? piste(c) : c.k in FAIBLES ? FAIBLES[c.k as Faible](c.v, c.n) : FORTS[c.k as Fort](c.v, c.n));
+
+const Point = ({ g, c, i }: { g: Game; c: Constat; i: number }) => { const q = dire(c), e = grave(c.w), on = g.repere === i, s = c.sel, la = s && (s.t === 'line' ? g.sim.lines : s.t === 'station' ? g.sim.net.stations : g.sim.net.edges).has(s.id);
+  return <li class={on ? 'on' : ''}><button onClick={() => g.viser(c, i)}><em style={{ background: teinteEtat(e) }}>{i + 1}</em><b>{q.t}</b><small>{NIVEAUX[e]}</small></button><p>{q.d}</p>{q.a && <p class="faire">{q.a}</p>}{la && <button class="lien" onClick={() => g.select(s!, true)}>{s!.t === 'line' ? tr`Ouvrir la ligne` : s!.t === 'station' ? tr`Ouvrir la gare` : tr`Ouvrir la voie`}</button>}</li>; };
+/** Notes sur cent : une barre par domaine, avec son chiffre. */
+const Notes = ({ r }: { r: Rapport }) => <dl class="notes">{r.notes.map(([k, n]) => <div key={k}><dt>{AXES[k]}</dt><dd><i><u style={{ width: `${Math.max(2, n)}%`, background: teinteEtat(etat(n)) }} /></i><b>{n}</b></dd></div>)}</dl>;
+/** D'où viennent les retards : des barres d'une seule couleur, de la plus longue à la plus courte. */
+function Causes({ r }: { r: Rapport }) {
+  const tot = r.causes.reduce((a, q) => a + q.s, 0), mx = r.causes[0]?.s ?? 1;
+  return <><h3>{tr`D’où viennent les retards`}</h3>{tot < 300 ? <p class="note">{tr`Presque aucun temps perdu sur la période.`}</p> : <dl class="causes">{r.causes.filter((q) => q.s > tot * 0.005).slice(0, 7).map((q) => <div key={q.c} title={tr`${CAUSES[q.c]} : ${duree(q.s)}`}><dt>{CAUSES[q.c]}</dt><dd><i><u style={{ width: `${Math.max(1.5, (100 * q.s) / mx)}%` }} /></i><b>{duree(q.s)}</b><small>{pc(q.s / tot)}</small></dd></div>)}</dl>}</>;
+}
+const Lignes = ({ g, r }: { g: Game; r: Rapport }) => <table class="tab"><thead><tr><th>{tr`Ligne`}</th><th>{tr`À l’heure`}</th><th>{tr`Retard moyen`}</th><th>{tr`Places occupées`}</th></tr></thead><tbody>{r.lignes.map((l) => <tr key={l.id}><td><button disabled={!g.sim.lines.has(l.id)} onClick={() => g.select({ t: 'line', id: l.id }, true)}><i style={{ background: l.color }} />{l.nom}</button>{l.c && l.ret > 60 && <small>{CAUSES[l.c]}</small>}</td><td class={l.ponct !== null && l.ponct < 0.7 ? 'bad' : ''}>{l.ponct === null ? '–' : pc(l.ponct)}</td><td>{l.ponct === null ? '–' : mn(l.ret)}</td><td>{l.ponct === null ? '–' : pc(l.occ)}</td></tr>)}</tbody></table>;
+
+export function Diagnostic({ g }: { g: Game }) {
+  const s = g.sim, r = s.rapport, [detail, setDetail] = useState(false), T = taille(s), prix = prixDiagnostic(s), ok = mesurable(s), vieux = r && s.time - r.t > 86400;
+  const go = () => { const e = s.diagnostic(); g.repere = -1; if (e) g.toast(e, true); else g.toast(tr`Diagnostic terminé`); document.querySelector('aside>.fiche')?.scrollTo(0, 0); g.emit(); };
+  const devis = <><div class="stats"><Stat l={tr`Voies parcourues`} v={`${nf(T.km)} km`} /><Stat l={tr`Gares desservies`} v={nf(T.gares)} /><Stat l={tr`Prix`} v={eur(prix)} bad={!s.afford(prix)} /></div>{!ok && <p class="conseil">{tr`Fais d’abord rouler des trains jusqu’à leur terminus : il n’y a encore rien à mesurer`}.</p>}</>;
+  if (!r) return <section class="fiche large diag"><Head kicker={tr`Étude payante, au prix selon la taille du réseau`} close={() => g.show(null)}><h2>{tr`Diagnostic du réseau`}</h2></Head><p>{tr`Une équipe analyse les dernières 24 heures : où les trains perdent du temps et pourquoi, ce qui marche bien, ce qui coûte trop cher, et quoi faire.`}</p>{devis}<p class="note">{tr`Plus tes trains ont roulé, plus le diagnostic est juste : une journée entière est l’idéal. Le rapport reste ensuite consultable gratuitement.`}</p><footer><button class="ok" disabled={!ok || !s.afford(prix)} onClick={go}>{tr`Lancer le diagnostic (${eur(prix)})`}</button></footer></section>;
+  const d = r.avant ? r.note - r.avant.note : 0, h = Math.max(1, Math.round((r.t - r.depuis) / 3600));
+  return <section class="fiche large diag"><Head kicker={tr`Jour ${Math.floor(r.t / 86400) + 1} à ${hm(r.t)}, sur ${nf(h)} h de mesures`} close={() => g.show(null)}><h2>{tr`Diagnostic du réseau`}</h2></Head>
+    <div class="verdict"><b style={{ borderColor: teinteEtat(etat(r.note)) }}>{r.note}<small>/100</small></b><div><strong>{verdict(r.note)}</strong><span>{r.avant ? d ? d > 0 ? tr`${nf(d)} de plus qu’au diagnostic précédent` : tr`${nf(-d)} de moins qu’au diagnostic précédent` : tr`Comme au diagnostic précédent` : h < 20 ? tr`Peu de mesures : refais-le après une journée entière.` : tr`Commence par le premier point faible.`}</span></div></div>
+    <Notes r={r} /><Causes r={r} />{vieux && <p class="conseil">{tr`Ce rapport a plus d’un jour : ton réseau a pu changer depuis.`}</p>}
+    <h3>{tr`Points faibles`}</h3>{r.faibles.length ? <ol class="points">{r.faibles.map((c, i) => <Point key={i} g={g} c={c} i={i} />)}</ol> : <p class="note">{tr`Rien à signaler. Beau travail !`}</p>}
+    <h3>{tr`Points forts`}</h3>{r.forts.length ? <ul class="forts">{r.forts.map((c, i) => { const q = dire(c); return <li key={i}><b>{q.t}</b><span>{q.d}</span></li>; })}</ul> : <p class="note">{tr`Pas encore de vrai point fort : règle d’abord les points faibles.`}</p>}
+    {r.pistes.length > 0 && <><h3>{tr`Voyageurs à gagner`}</h3><ul class="forts pistes">{r.pistes.map((c, i) => { const q = dire(c); return <li key={i}><button onClick={() => g.viser(c, -1)}><b>{q.t}</b></button><span>{q.d} {q.a}</span></li>; })}</ul></>}
+    <button class="lien" aria-expanded={detail} onClick={() => setDetail(!detail)}>{detail ? tr`Masquer le détail par ligne` : tr`Voir le détail par ligne`}</button>{detail && <Lignes g={g} r={r} />}
+    <h3>{tr`Nouveau diagnostic`}</h3>{devis}<footer><button class="ok" disabled={!ok || !s.afford(prix)} onClick={go}>{tr`Refaire le diagnostic (${eur(prix)})`}</button></footer></section>;
+}

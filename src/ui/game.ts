@@ -13,6 +13,8 @@ import type { Tarif } from '../core/tarif';
 import { Basemap } from './basemap';
 import { compagnie, idCarriere, inscrire } from './compagnie';
 import { consigner } from './palmares';
+import type { Constat } from '../core/diagnostic';
+import { grave } from './diagnostic';
 import { guideDe } from './tuto';
 import { eur } from './parts';
 import { Camera } from './camera';
@@ -25,7 +27,7 @@ import { jouer, morceau, musique, suivante } from './son';
 import { acte, clef, ecrit, touche, type Acte } from './touches';
 
 export type Tool = 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'reshape';
-export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | 'objectifs' | 'plan' | 'carriere' | 'musee' | null;
+export type Panel = 'lines' | 'money' | 'help' | 'fleet' | 'events' | 'tarifs' | 'objectifs' | 'plan' | 'carriere' | 'musee' | 'diagnostic' | null;
 /** Bonne nouvelle affichée en grand, quelques secondes. */
 export interface Gain { titre: string; text: string; detail?: string; metal?: Metal } // metal : un trophée ; sinon, une étoile
 /** Secondes simulées par seconde réelle : 1 correspond au temps réel. */
@@ -96,12 +98,12 @@ export class Game {
     this.acc += dt; if (this.acc > (this.bord ? 0.07 : 0.25)) { this.acc = 0; this.emit(); }
   };
   private view(): View {
-    const F = this.photo; if (F) return { heure: F.heure, temps: F.temps, pur: true, layers: { ghost: false, density: false, lines: true, labels: F.noms, fret: false }, sel: null, hover: null, plan: null, pts: [], cursor: null, stationGhost: null, linePick: [], linePath: null, tool: 'select', magnet: false, ray: null, reshape: null, depot: null, night: true, anim: settings.anim, filet: false, t: this.clock, carte: null, zones: null, ring: false, bord: 0, dedans: false, cibles: [] };
+    const F = this.photo; if (F) return { heure: F.heure, temps: F.temps, pur: true, layers: { ghost: false, density: false, lines: true, labels: F.noms, fret: false }, sel: null, hover: null, plan: null, pts: [], cursor: null, stationGhost: null, linePick: [], linePath: null, tool: 'select', magnet: false, ray: null, reshape: null, depot: null, night: true, anim: settings.anim, filet: false, t: this.clock, carte: null, zones: null, ring: false, bord: 0, dedans: false, cibles: [], reperes: [] };
     const T = this.tool, l = this.sel?.t === 'line' ? this.sim.paths.get(this.sel.id)?.[0].legs : null;
     const c = this.cursor, seen = this.mouse.in, l0 = this.anchors[this.anchors.length - 1], E = this.edit && this.sim.net.edges.get(this.edit.id);
     const ring = T === 'station' && !!this.station.fret, freight = ring || (T === 'line' && !!TRAIN[this.line.type].fret && this.line.picks.length > 0);
     return { ring, layers: freight ? { ...this.layers, fret: true } : this.layers, sel: this.sel, hover: this.hover, plan: T === 'track' ? this.plan : null, pts: T === 'track' ? this.anchors : [], cursor: T === 'track' && c && seen ? { x: c.x, y: c.y, on: !!c.snap, real: !!c.real } : null, stationGhost: T === 'station' && c && seen ? { x: c.x, y: c.y, ok: !!this.stationInfo } : null, linePick: T === 'line' ? this.lineStops : [], linePath: T === 'line' ? this.linePath : l ?? null, tool: T,
-      magnet: T === 'track' && this.ctrl, ray: T === 'track' && this.shift && !this.ctrl && l0 && c && seen ? { x0: l0.x, y0: l0.y, x1: c.x, y1: c.y, turn: this.turn } : null, depot: T === 'depot' && seen ? this.depotPlan : null, night: settings.night, anim: settings.anim, filet: settings.filet, cibles: this.cibles, bord: this.bord, dedans: this.bord > 0 && this.dedans, t: this.clock, carte: this.carte, zones: this.zones,
+      magnet: T === 'track' && this.ctrl, ray: T === 'track' && this.shift && !this.ctrl && l0 && c && seen ? { x0: l0.x, y0: l0.y, x1: c.x, y1: c.y, turn: this.turn } : null, depot: T === 'depot' && seen ? this.depotPlan : null, night: settings.night, anim: settings.anim, filet: settings.filet, cibles: this.cibles, reperes: this.reperes(), bord: this.bord, dedans: this.bord > 0 && this.dedans, t: this.clock, carte: this.carte, zones: this.zones,
       reshape: T === 'reshape' && this.edit && E ? { r: this.edit.r, id: E.id, pts: this.grips(), on: this.edit.on } : null };
   }
 
@@ -127,6 +129,13 @@ export class Game {
     if (this.bord) { if (s?.t === 'train') { const q = this.sim.trains.find((t) => t.id === s.id); if (q) this.monter(this.sim.leader(q).id); } return; } this.sel = s; this.follow = false; if (s && this.panel) this.panel = null;
     if (center && s) { if (s.t === 'station') { const q = this.sim.net.stations.get(s.id)!; this.cam.goto(q.x, q.y, Math.max(this.cam.k, 0.12)); } if (s.t === 'site') { const q = this.sim.sites[s.id]; this.cam.goto(q.x, q.y, this.cam.k); } if (s.t === 'line') { const l = this.sim.lines.get(s.id)!, S = l.stops.map((i) => this.sim.net.stations.get(i)!).filter(Boolean); if (S.length) this.cam.fit(Math.min(...S.map((q) => q.x)), Math.min(...S.map((q) => q.y)), Math.max(...S.map((q) => q.x)), Math.max(...S.map((q) => q.y))); } }
     this.emit();
+  }
+  /** Points faibles du dernier diagnostic, numérotés sur la carte tant que le rapport est ouvert. */
+  repere = -1;
+  private reperes() { const R = this.panel === 'diagnostic' ? this.sim.rapport : null; return R ? R.faibles.flatMap((c, i) => (c.x === undefined ? [] : [{ x: c.x, y: c.y!, n: i + 1, e: grave(c.w), on: i === this.repere }])) : []; }
+  /** Montre un constat du diagnostic sans fermer le rapport : la vue se décale pour que le panneau ne le cache pas. */
+  viser(c: Constat, i: number) {
+    this.repere = i; if (c.x !== undefined) { const k = Math.max(this.cam.k, this.region.grand ? 0.004 : 0.06), w = this.cam.w, libre = (288 + 74 * settings.texte + w - 482) / 2; this.cam.goto(c.x + (w / 2 - libre) / k, c.y! + (this.cam.h * 0.08) / k, k); } // entre « Mes lignes » et le rapport, sous les alertes this.emit();
   }
   setKind(k: TrackKind) { this.track.kind = k; const m = KINDS[k].mode; this.station = { mode: m, platforms: 2, len: STATION[m].len }; this.depot.mode = m; if (this.anchors.length) this.replan(); this.emit(); }
   replan() { const a = this.cursor && this.mouse.in ? [...this.anchors, this.cursor] : this.anchors; this.plan = a.length > 1 ? this.sim.net.plan(a, this.track) : null; }
@@ -225,6 +234,7 @@ export class Game {
         case 'pause': if (neuf) this.setSpeed(this.speed ? 0 : this.lastSpeed); return;
         case 'avant': case 'apres': this.suivant(a === 'avant' ? -1 : 1); return;
         case 'satellite': if (neuf) this.satellite(); return;
+        case 'diagnostic': if (neuf) { this.setTool('select'); this.show('diagnostic'); } return;
         case 'annuler': this.undo(); return;
         case 'enregistrer': if (neuf) void this.save(); return;
         case 'plus': case 'moins': this.cam.zoom(a === 'plus' ? 1.5 : 1 / 1.5, this.cam.w / 2, this.cam.h / 2); return;

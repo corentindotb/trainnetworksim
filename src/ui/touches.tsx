@@ -3,7 +3,7 @@ import { tr } from '../core/langue';
 import { setSetting, settings } from './settings';
 
 export type Lieu = 'jeu' | 'bord';
-export type Acte = 'pause' | 'v1' | 'v2' | 'v3' | 'v4' | 'v5' | 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'annuler' | 'enregistrer' | 'plus' | 'moins' | 'haut' | 'bas' | 'gauche' | 'droite' | 'photo' | 'satellite' | 'muet' | 'morceau' | 'avant' | 'apres';
+export type Acte = 'pause' | 'v1' | 'v2' | 'v3' | 'v4' | 'v5' | 'select' | 'track' | 'station' | 'depot' | 'line' | 'demolish' | 'annuler' | 'enregistrer' | 'plus' | 'moins' | 'haut' | 'bas' | 'gauche' | 'droite' | 'photo' | 'satellite' | 'diagnostic' | 'muet' | 'morceau' | 'avant' | 'apres';
 export interface Action { id: Acte; nom: string; groupe: string; ou: Lieu[]; base: string }
 const T: Lieu[] = ['jeu', 'bord'], J: Lieu[] = ['jeu'], B: Lieu[] = ['bord'];
 const A = (groupe: string, ou: Lieu[], L: [Acte, string, string][]): Action[] => L.map(([id, nom, base]) => ({ id, nom, groupe, ou, base }));
@@ -11,7 +11,7 @@ export const ACTIONS: Action[] = [
   ...A(tr`Temps`, T, [['pause', tr`Pause ou reprise`, ' '], ['v1', tr`Vitesse ×1`, '1'], ['v2', tr`Vitesse ×10`, '2'], ['v3', tr`Vitesse ×60`, '3']]), ...A(tr`Temps`, J, [['v4', tr`Vitesse ×400`, '4'], ['v5', tr`Vitesse ×2000`, '5']]),
   ...A(tr`Outils`, J, [['select', tr`Choisir`, 's'], ['track', tr`Voie`, 'v'], ['station', tr`Gare`, 'g'], ['depot', tr`Dépôt`, 'd'], ['line', tr`Ligne`, 'l'], ['demolish', tr`Démolir`, 'x'], ['annuler', tr`Annuler##défaire`, 'ctrl+z']]),
   ...A(tr`Carte`, J, [['haut', tr`Aller vers le haut`, 'ArrowUp'], ['bas', tr`Aller vers le bas`, 'ArrowDown'], ['gauche', tr`Aller à gauche`, 'ArrowLeft'], ['droite', tr`Aller à droite`, 'ArrowRight'], ['plus', tr`Zoomer`, '+'], ['moins', tr`Dézoomer`, '-']]),
-  ...A(tr`Carte`, T, [['satellite', tr`Photos satellite`, 'c']]),
+  ...A(tr`Carte`, T, [['satellite', tr`Photos satellite`, 'c']]), ...A(tr`Carte`, J, [['diagnostic', tr`Diagnostic du réseau`, 'r']]),
   ...A(tr`À bord`, B, [['avant', tr`Train précédent`, 'ArrowLeft'], ['apres', tr`Train suivant`, 'ArrowRight']]),
   ...A(tr`Partie`, J, [['enregistrer', tr`Enregistrer`, 'ctrl+s']]), ...A(tr`Partie`, T, [['photo', tr`Mode photo`, 'f8'], ['muet', tr`Couper ou remettre le son`, 'm'], ['morceau', tr`Morceau suivant`, 'j']]),
 ];

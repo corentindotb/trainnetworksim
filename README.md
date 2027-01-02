@@ -30,6 +30,7 @@ npm start
 - **Tracé assisté** : Maj pour poser droit, Ctrl pour suivre la ligne réelle, voies déjà posées modifiables à la poignée, courbes lissées (une courbe serrée ralentit les trains), ponts sur l'eau et sur les voies croisées, viaducs, tunnels, coût du foncier selon la densité.
 - **Sections de 1 à 6 voies**, chantiers qui durent plusieurs jours, passages à pied entre gares voisines.
 - **Signalisation** : cantons, voie unique et croisements, bifurcations, occupation des quais, retards en chaîne.
+- **Diagnostic du réseau** (R) : une étude payante, au prix proportionnel à la taille du réseau. Elle donne une note, la vraie cause de chaque retard, les points faibles numérotés sur la carte avec que faire pour chacun, et les points forts.
 - **Voyageurs** : population réelle, domicile-travail, heures de pointe, correspondances, choix entre train et voiture ; tarifs au kilomètre, par zones ou au forfait ; quartiers bien desservis qui grandissent.
 - **Fret** : ports, usines et entrepôts réels à relier par des terminaux, avec conteneurs, citernes, vrac, automobiles et acier.
 - **46 matériels**, du Citadis au TGV M, dont 10 pour le fret et 2 trains de nuit, dessinés en 2,5D d'après leurs vraies caisses, avec livrées à personnaliser. Leurs caractéristiques sont arrondies ; les prix et les coûts sont des valeurs de jeu.
@@ -65,7 +66,7 @@ Tout se compte en jours de jeu. Dans les comptes, un jour en vaut trente.
 
 | Dossier | Rôle |
 |---|---|
-| `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`), marchandises (`fret.ts`), chantiers, tarifs, défis (`defis.ts`), contrats, carrière (`carriere.ts`), photos satellite (`photos.ts`), gares (`gares.ts`), succès (`succes.ts`) et plan schématique (`schema.ts`) |
+| `src/core` | Le jeu sans interface : réseau (`network.ts`), itinéraires et cantons (`routing.ts`), simulation (`sim.ts`), demande (`demand.ts`), import de cartes (`importer.ts`, `osm.ts`), catalogue des trains et des voies (`catalog.ts`), marchandises (`fret.ts`), chantiers, tarifs, défis (`defis.ts`), contrats, carrière (`carriere.ts`), mesures d'exploitation (`journal.ts`) et diagnostic (`diagnostic.ts`), photos satellite (`photos.ts`), gares (`gares.ts`), succès (`succes.ts`) et plan schématique (`schema.ts`) |
 | `src/ui` | Menu (`accueil.tsx`, `nuit.tsx`), carte, dessin des trains, outils et panneaux, sons (`son.ts`, `ambiance.ts`), touches et réglages |
 | `src/langues` | Traductions, une par langue ; le moteur est dans `src/core/langue.ts` |
 | `public/sons` | Musique, ambiances, effets et voix des annonces, préparés par `tools/build_sons.py` |
